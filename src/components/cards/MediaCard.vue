@@ -843,24 +843,31 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-if="props.media?.collection_id" class="media-card__collection-spacer" @click.stop="" />
-            <div v-else class="media-card__actions">
-              <IconBtn
+            <div
+              v-else
+              class="media-card__actions"
+              :class="{ 'media-card__actions--single': !userStore.superUser }"
+            >
+              <button
                 v-if="userStore.superUser"
-                icon="mdi-magnify"
-                color="white"
-                size="x-small"
-                class="media-card__action-btn"
+                type="button"
+                class="media-card__action-btn media-card__action-btn--search"
+                aria-label="搜索"
                 @click.stop="clickSearch"
-              />
-              <VSpacer />
-              <IconBtn
-                :icon="isSubscribed ? 'mdi-heart' : 'mdi-heart-outline'"
-                :color="isSubscribed ? 'error' : 'white'"
-                size="x-small"
-                class="media-card__action-btn"
-                :class="{ 'media-card__action-btn--subscribed': isSubscribed }"
+              >
+                <VIcon icon="mdi-magnify" size="13" />
+                <span>搜索</span>
+              </button>
+              <button
+                type="button"
+                class="media-card__action-btn media-card__action-btn--subscribe"
+                :class="{ 'media-card__action-btn--subscribed text-error': isSubscribed }"
+                :aria-label="isSubscribed ? '已订阅' : '订阅'"
                 @click.stop="handleSubscribe"
-              />
+              >
+                <VIcon :icon="isSubscribed ? 'mdi-heart' : 'mdi-heart-outline'" size="13" />
+                <span>{{ isSubscribed ? '已订阅' : '订阅' }}</span>
+              </button>
             </div>
           </VCardText>
 
@@ -1127,28 +1134,61 @@ onBeforeUnmount(() => {
 }
 
 .media-card__actions {
-  display: flex;
-  align-items: center;
-  margin-block-start: 2px;
-  min-block-size: 24px;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block-start: 4px;
+}
+
+.media-card__actions--single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .media-card__action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px !important;
-  background: rgba(15, 23, 42, 0.78) !important;
-  block-size: 26px !important;
-  inline-size: 26px !important;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.09);
+  block-size: 26px;
+  color: rgba(248, 250, 252, 0.92);
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 500;
+  gap: 4px;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  min-inline-size: 0;
+  white-space: nowrap;
   transition:
-    background-color 0.18s ease,
-    border-color 0.18s ease,
-    transform 0.18s ease;
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .media-card__action-btn:hover {
-  border-color: rgba(255, 255, 255, 0.32);
-  background: rgba(30, 41, 59, 0.94) !important;
-  transform: scale(1.06);
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.17);
+  color: #fff;
+}
+
+.media-card__action-btn:focus-visible {
+  outline: 2px solid rgba(var(--v-theme-primary), 0.7);
+  outline-offset: 1px;
+}
+
+.media-card__action-btn--subscribed {
+  border-color: rgba(244, 63, 94, 0.42);
+  background: rgba(244, 63, 94, 0.2);
+  color: #fda4af !important;
+}
+
+.media-card__action-btn--subscribed:hover {
+  border-color: rgba(244, 63, 94, 0.62);
+  background: rgba(244, 63, 94, 0.3);
+  color: #fecdd3 !important;
 }
 
 .media-card__action-btn--subscribed {

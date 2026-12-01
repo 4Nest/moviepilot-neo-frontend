@@ -555,7 +555,7 @@ onUnmounted(() => {
   overflow: hidden;
   flex-direction: column;
   padding: 1.5rem !important;
-  min-block-size: 34rem;
+  block-size: min(74vh, 38rem);
   scrollbar-width: none;
 }
 
@@ -912,6 +912,12 @@ onUnmounted(() => {
   .queue-detail {
     overflow: visible;
     padding-inline-start: 0;
+  }
+
+  .transfer-queue-content {
+    flex: 1 1 auto;
+    block-size: auto;
+    min-block-size: 0;
   }
 
   .active-media {

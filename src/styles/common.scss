@@ -2811,6 +2811,13 @@ html[data-theme-radius='extra'] {
   margin-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
 }
 
+// 修复 Vuetify 3 `.v-dialog--scrollable` 默认 `flex: 1 1 100%` 在父容器高度为 auto 时
+// 架空 `.v-card` 的 `block-size`（导致高级设置、插件市场设置等固定高度多视图弹窗切换时高度跳动）
+.v-dialog--scrollable:not(.v-dialog--fullscreen) > .v-overlay__content > .v-card,
+.v-dialog--scrollable:not(.v-dialog--fullscreen) > .v-overlay__content > form > .v-card {
+  flex: 0 1 auto;
+}
+
 // 全屏弹窗由内部顶栏与动作栏分别承接顶部/底部安全区，此处清零避免双重叠加。
 .v-dialog--fullscreen > .v-overlay__content {
   display: flex;

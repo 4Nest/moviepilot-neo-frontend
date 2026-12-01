@@ -149,5 +149,15 @@ describe('setting workbench page', () => {
     await waitFor(() => {
       expect(mocks.openAdvancedTab).toHaveBeenCalledWith('network')
     })
+
+    await fireEvent.focus(searchInput)
+    await fireEvent.update(searchInput, 'RECOGNIZE_SOURCE')
+
+    const mediaHit = await screen.findByText('高级设置 · 媒体与 TMDB')
+    await fireEvent.mouseDown(mediaHit)
+
+    await waitFor(() => {
+      expect(mocks.openAdvancedTab).toHaveBeenCalledWith('media')
+    })
   })
 })

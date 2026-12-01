@@ -9,11 +9,13 @@ import MediaServerCard from '@/components/cards/MediaServerCard.vue'
 import { copyToClipboard } from '@/@core/utils/navigator'
 import { useI18n } from '@/composables/useChineseText'
 import { downloaderOptions, mediaServerOptions } from '@/api/constants'
+import { useGlobalSettingsStore } from '@/stores'
 import { useDisplay } from 'vuetify'
 
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 
 const display = useDisplay()
+const globalSettingsStore = useGlobalSettingsStore()
 
 // 国际化
 const { t } = useI18n()
@@ -57,6 +59,7 @@ const SystemSettings = ref<any>({
     DATA_CLEANUP_SITE_USERDATA_DAYS: 180,
     DATA_CLEANUP_TRANSFER_HISTORY_DAYS: 365 * 3,
     // 媒体
+    RECOGNIZE_SOURCE: 'themoviedb',
     RECOGNIZE_PLUGIN_FIRST: false,
     MEDIA_RECOGNIZE_SHARE: true,
     TMDB_API_DOMAIN: null,
@@ -229,7 +232,7 @@ const advancedNavItems = computed(() => [
     value: 'media',
     icon: 'mdi-movie-open-outline',
     title: t('setting.system.media'),
-    desc: 'TMDB 元数据接口、语言偏好与刮削策略',
+    desc: '识别数据源、TMDB 元数据接口、语言偏好与刮削策略',
   },
   {
     value: 'network',
@@ -265,6 +268,14 @@ const cancelLabel = computed(() => {
   const label = t('common.cancel')
   return label === 'common.cancel' ? '取消' : label
 })
+
+// 识别数据源选项
+const recognizeSourceItems = [
+  { title: 'TheMovieDb', value: 'themoviedb' },
+  { title: '豆瓣', value: 'douban' },
+  { title: 'Bangumi', value: 'bangumi' },
+  { title: 'AniList', value: 'anilist' },
+]
 
 // 元数据语言
 const tmdbLanguageItems = [
@@ -424,6 +435,9 @@ async function loadSystemSettings() {
           if (result.data.hasOwnProperty(key)) (SystemSettings.value[sectionKey] as any)[key] = result.data[key]
         })
       }
+      if (!SystemSettings.value.Advanced.RECOGNIZE_SOURCE) {
+        SystemSettings.value.Advanced.RECOGNIZE_SOURCE = 'themoviedb'
+      }
       const accelAvailable = Boolean(result.data.RUST_ACCEL_AVAILABLE ?? result.data.RUST_ACCEL_ENABLED)
       rustAccelAvailable.value = accelAvailable
       if (!accelAvailable) SystemSettings.value.Advanced.RUST_ACCEL = false
@@ -438,6 +452,10 @@ async function saveSystemSetting(value: { [key: string]: any }) {
   try {
     const result: { [key: string]: any } = await api.post('system/env', value)
     if (result.success) {
+      globalSettingsStore.setData({
+        ...globalSettingsStore.globalSettings,
+        ...value,
+      })
       return true
     } else {
       $toast.error(t('setting.system.saveFailed', { message: result?.message }))
@@ -1208,9 +1226,18 @@ defineExpose({
 
               <!-- 2. 媒体 -->
               <div v-show="activeTab === 'media'" data-advanced-tab="media" class="advanced-pane">
-                <div class="setting-group-label">TMDB 元数据服务</div>
+                <div class="setting-group-label">识别数据源与 TMDB 服务</div>
                 <div class="setting-fields-card">
                   <VRow>
+                    <VCol cols="12" md="6">
+                      <VSelect
+                        v-model="SystemSettings.Advanced.RECOGNIZE_SOURCE"
+                        :label="t('setting.system.recognizeSource')"
+                        :hint="t('setting.system.recognizeSourceHint')"
+                        :items="recognizeSourceItems"
+                        prepend-inner-icon="mdi-database-search-outline"
+                      />
+                    </VCol>
                     <VCol cols="12" md="6">
                       <VCombobox
                         v-model="SystemSettings.Advanced.TMDB_API_DOMAIN"
@@ -1886,7 +1913,10 @@ defineExpose({
 }
 
 .advanced-dialog--desktop {
+  flex: 0 1 auto !important;
   block-size: min(80vh, 640px);
+  max-block-size: min(80vh, 640px);
+  min-block-size: min(80vh, 640px);
 }
 
 .advanced-dialog__body {

@@ -531,8 +531,10 @@ onMounted(() => {
 
 .plugin-market-dialog-card {
   display: flex;
+  flex: 0 1 auto !important;
   flex-direction: column;
-  block-size: min(82vh, 50rem);
+  block-size: min(80vh, 46rem);
+  max-block-size: min(80vh, 46rem);
 }
 
 .plugin-market-card-item {

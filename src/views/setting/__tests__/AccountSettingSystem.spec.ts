@@ -1,4 +1,5 @@
 import AccountSettingSystem from '@/views/setting/AccountSettingSystem.vue'
+import { useGlobalSettingsStore } from '@/stores'
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
 import { computed } from 'vue'
@@ -73,6 +74,7 @@ describe('AccountSettingSystem 高级设置双栏面板', () => {
           data: {
             DB_TYPE: 'sqlite',
             GLOBAL_IMAGE_CACHE: false,
+            RECOGNIZE_SOURCE: 'douban',
             RUST_ACCEL_AVAILABLE: true,
             RUST_ACCEL: false,
           },
@@ -168,5 +170,68 @@ describe('AccountSettingSystem 高级设置双栏面板', () => {
       expect(mocks.toastError).toHaveBeenCalled()
     })
     expect(mocks.apiPost).not.toHaveBeenCalledWith('system/env', expect.anything())
+  })
+
+  it('回显 RECOGNIZE_SOURCE 配置并在保存高级设置后提交且同步刷新 globalSettingsStore', async () => {
+    await renderWithProviders(AccountSettingSystem, {
+      stubActions: false,
+      initialState: {
+        globalSettings: {
+          data: { RECOGNIZE_SOURCE: 'douban' },
+          initialized: true,
+        },
+      },
+      global: {
+        stubs: {
+          VDialogCloseBtn: {
+            emits: ['click'],
+            template: '<button type="button" aria-label="关闭" @click="$emit(`click`)" />',
+          },
+          VSelect: {
+            props: ['modelValue', 'label', 'items'],
+            emits: ['update:modelValue'],
+            template: `
+              <label>
+                <span>{{ label }}</span>
+                <select
+                  :aria-label="label"
+                  :value="modelValue"
+                  @change="$emit('update:modelValue', $event.target.value)"
+                >
+                  <option v-for="item in items" :key="item.value" :value="item.value">{{ item.title }}</option>
+                </select>
+              </label>
+            `,
+          },
+        },
+      },
+    })
+
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/env'))
+    await fireEvent.click(screen.getByRole('button', { name: /高级设置/ }))
+
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dialog).getByRole('tab', { name: /媒体/ }))
+
+    const mediaPane = dialog.querySelector('[data-advanced-tab="media"]') as HTMLElement
+    const sourceSelect = within(mediaPane).getByLabelText('识别数据源') as HTMLSelectElement
+    expect(sourceSelect.value).toBe('douban')
+
+    await fireEvent.update(sourceSelect, 'themoviedb')
+    await fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(mocks.apiPost).toHaveBeenCalledWith(
+        'system/env',
+        expect.objectContaining({
+          RECOGNIZE_SOURCE: 'themoviedb',
+        }),
+      )
+    })
+
+    const globalSettingsStore = useGlobalSettingsStore()
+    await waitFor(() => {
+      expect(globalSettingsStore.globalSettings.RECOGNIZE_SOURCE).toBe('themoviedb')
+    })
   })
 })

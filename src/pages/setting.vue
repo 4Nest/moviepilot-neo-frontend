@@ -98,7 +98,20 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
         id: 'sec-system-advanced',
         label: '高级参数与网络',
         icon: 'mdi-tune-vertical',
-        keywords: ['高级设置', '代理', 'proxy', 'tmdb', 'doh', '日志', '缓存', '清理', '刮削开关', 'rust'],
+        keywords: [
+          '高级设置',
+          '代理',
+          'proxy',
+          '识别数据源',
+          'recognize_source',
+          'tmdb',
+          'doh',
+          '日志',
+          '缓存',
+          '清理',
+          '刮削开关',
+          'rust',
+        ],
       },
       {
         id: 'sec-system-downloaders',
@@ -326,9 +339,23 @@ const advancedDeepEntries = [
     key: 'adv-media',
     advancedTab: 'media',
     title: '高级设置 · 媒体与 TMDB',
-    subtitle: 'TMDB API 域名/Key、元数据语言、Fanart 与 NFO/图片刮削策略',
+    subtitle: '识别数据源、TMDB API 域名/Key、元数据语言、Fanart 与 NFO/图片刮削策略',
     icon: 'mdi-movie-open-outline',
-    keywords: ['tmdb', 'api key', '图片域名', 'fanart', 'nfo', '刮削开关', '元数据缓存'],
+    keywords: [
+      '识别数据源',
+      'recognize_source',
+      '数据源',
+      '豆瓣',
+      'bangumi',
+      'anilist',
+      'tmdb',
+      'api key',
+      '图片域名',
+      'fanart',
+      'nfo',
+      '刮削开关',
+      '元数据缓存',
+    ],
   },
   {
     key: 'adv-network',
@@ -745,6 +772,8 @@ onUnmounted(() => {
 
 /* ===== 左侧常驻导航栏 ===== */
 .settings-sidebar {
+  position: relative;
+  z-index: 30;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -754,6 +783,7 @@ onUnmounted(() => {
 @media (width >= 1080px) {
   .settings-sidebar {
     position: sticky;
+    z-index: 30;
     inset-block-start: 78px;
   }
 }
@@ -825,6 +855,7 @@ onUnmounted(() => {
 
 .settings-search-dropdown {
   position: absolute;
+  z-index: 40;
   inset-block-start: calc(100% + 6px);
   inset-inline: 0;
   overflow: hidden;
