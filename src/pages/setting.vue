@@ -160,8 +160,8 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
     tab: 'site',
     group: 'automation',
     title: t('settingTabs.site.title'),
-    shortHint: 'CookieCloud · 防盾仿真 · 数据重置',
-    description: '配置 CookieCloud 账号自动同步、站点数据定时刷新、FlareSolverr 仿真防盾及站点重置。',
+    shortHint: 'CookieCloud · 防盾仿真 · 熔断保护 · 重置',
+    description: '配置 CookieCloud 账号自动同步、站点数据定时刷新、FlareSolverr 仿真防盾、健康熔断保护及站点重置。',
     icon: 'mdi-web',
     accent: 'primary',
     sections: [
@@ -175,7 +175,13 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
         id: 'sec-site-options',
         label: '访问与防盾策略',
         icon: 'mdi-earth',
-        keywords: ['flaresolverr', '浏览器仿真', 'ocr', '验证码', '站内信', '哨兵', '刷新间隔'],
+        keywords: ['flaresolverr', '浏览器仿真', 'ocr', '验证码', '站内信', '刷新间隔'],
+      },
+      {
+        id: 'sec-site-sentinel',
+        label: '健康与熔断保护',
+        icon: 'mdi-shield-alert-outline',
+        keywords: ['熔断', '熔断保护', '哨兵', '健康预警', '失败阈值', '冷却时长', '解除熔断'],
       },
       {
         id: 'sec-site-danger',

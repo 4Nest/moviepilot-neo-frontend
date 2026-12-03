@@ -38,6 +38,7 @@ describe('AccountSettingSite', () => {
 
     mocks.apiGet.mockImplementation((url: string) => {
       if (url === 'system/env') return Promise.resolve({ success: true, data: {} })
+      if (url === 'site/statistic' || url === 'site/') return Promise.resolve([])
       return Promise.resolve({ success: true })
     })
   })
@@ -45,6 +46,7 @@ describe('AccountSettingSite', () => {
   it('recovers resetSites button state in finally and shows error toast when reset throws', async () => {
     mocks.apiGet.mockImplementation((url: string) => {
       if (url === 'site/reset') return Promise.reject(new Error('站点数据库正忙'))
+      if (url === 'site/statistic' || url === 'site/') return Promise.resolve([])
       return Promise.resolve({ success: true, data: {} })
     })
 
@@ -70,12 +72,80 @@ describe('AccountSettingSite', () => {
 
     await renderWithProviders(AccountSettingSite)
     const saveButtons = await screen.findAllByRole('button', { name: '保存' })
-    expect(saveButtons).toHaveLength(2)
+    expect(saveButtons).toHaveLength(3)
 
     await fireEvent.click(saveButtons[0])
 
     await waitFor(() => {
       expect(mocks.toastError).toHaveBeenCalledWith('设置保存失败：CookieCloud 地址格式错误！')
     })
+  })
+
+  it('saves sentinel circuit breaker settings and resets open circuit sites', async () => {
+    let circuitCleared = false
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'system/env') {
+        return Promise.resolve({
+          success: true,
+          data: {
+            SITE_CIRCUIT_BREAKER_ENABLED: true,
+            SITE_SENTINEL_ALERT: true,
+            SITE_CIRCUIT_BREAKER_THRESHOLD: 4,
+            SITE_CIRCUIT_BREAKER_COOLDOWN: 45,
+          },
+        })
+      }
+      if (url === 'site/') {
+        return Promise.resolve([{ id: 1, name: '测试站点', domain: 'broken.example.org' }])
+      }
+      if (url === 'site/statistic') {
+        return Promise.resolve(
+          circuitCleared
+            ? []
+            : [
+                {
+                  domain: 'broken.example.org',
+                  circuit_open: true,
+                  circuit_until: '2026-12-03 18:00:00',
+                  consecutive_fails: 4,
+                  last_error: '502 Bad Gateway',
+                },
+              ],
+        )
+      }
+      return Promise.resolve({ success: true })
+    })
+    mocks.apiPost.mockImplementation((url: string) => {
+      if (url === 'site/circuit/reset') {
+        circuitCleared = true
+        return Promise.resolve({ success: true, message: '已解除 broken.example.org 的熔断与异常状态' })
+      }
+      return Promise.resolve({ success: true })
+    })
+
+    await renderWithProviders(AccountSettingSite)
+
+    expect(await screen.findByText('测试站点')).toBeInTheDocument()
+    expect(screen.getByText('熔断保护中')).toBeInTheDocument()
+
+    const saveButtons = await screen.findAllByRole('button', { name: '保存' })
+    await fireEvent.click(saveButtons[2])
+    await waitFor(() => {
+      expect(mocks.apiPost).toHaveBeenCalledWith('system/env', {
+        SITE_CIRCUIT_BREAKER_ENABLED: true,
+        SITE_SENTINEL_ALERT: true,
+        SITE_CIRCUIT_BREAKER_THRESHOLD: 4,
+        SITE_CIRCUIT_BREAKER_COOLDOWN: 45,
+      })
+    })
+
+    const resetOneBtn = screen.getByRole('button', { name: '解除' })
+    await fireEvent.click(resetOneBtn)
+    await waitFor(() => {
+      expect(mocks.apiPost).toHaveBeenCalledWith('site/circuit/reset', null, {
+        params: { domain: 'broken.example.org' },
+      })
+    })
+    expect(await screen.findByText(/当前所有站点运行健康/)).toBeInTheDocument()
   })
 })

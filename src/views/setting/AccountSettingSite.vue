@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { useToast } from 'vue-toastification'
 import api, { getApiErrorMessage } from '@/api'
+import type { ApiResponse, Site, SiteStatistic } from '@/api/types'
 import { useI18n } from '@/composables/useChineseText'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 
@@ -29,13 +30,54 @@ const resetSitesDisabled = ref(false)
 // 各卡片独立的保存加载锁
 const savingCookieCloud = ref(false)
 const savingSiteOptions = ref(false)
+const savingSentinel = ref(false)
+const loadingCircuitStatus = ref(false)
+const resettingCircuitDomain = ref<string | null>(null)
+const resettingAllCircuits = ref(false)
+
+interface CircuitSiteItem {
+  domain: string
+  name: string
+  circuit_open: boolean
+  circuit_until: string | null
+  consecutive_fails: number
+  last_error: string | null
+}
+
+// 当前存在熔断或连续异常的站点列表
+const abnormalCircuitSites = ref<CircuitSiteItem[]>([])
 
 const isPasswordVisible = ref(false)
 
 const isCookieCloudAuthHeaderVisible = ref(false)
 
+interface SiteSettingState {
+  CookieCloud: {
+    COOKIECLOUD_HOST: string
+    COOKIECLOUD_KEY: string
+    COOKIECLOUD_PASSWORD: string
+    COOKIECLOUD_AUTH_HEADER: string
+    COOKIECLOUD_INTERVAL: number
+    COOKIECLOUD_ENABLE_LOCAL: boolean
+    COOKIECLOUD_BLACKLIST: string
+  }
+  Site: {
+    SITEDATA_REFRESH_INTERVAL: number
+    SITE_MESSAGE: boolean
+    BROWSER_EMULATION: string
+    OCR_HOST: string
+    FLARESOLVERR_URL: string
+  }
+  Sentinel: {
+    SITE_CIRCUIT_BREAKER_ENABLED: boolean
+    SITE_SENTINEL_ALERT: boolean
+    SITE_CIRCUIT_BREAKER_THRESHOLD: number
+    SITE_CIRCUIT_BREAKER_COOLDOWN: number
+  }
+}
+
 // 站点设置默认值
-const siteSetting = ref<any>({
+const siteSetting = ref<SiteSettingState>({
   CookieCloud: {
     COOKIECLOUD_HOST: '',
     COOKIECLOUD_KEY: '',
@@ -48,10 +90,15 @@ const siteSetting = ref<any>({
   Site: {
     SITEDATA_REFRESH_INTERVAL: 0,
     SITE_MESSAGE: false,
-    SITE_SENTINEL_ALERT: true,
     BROWSER_EMULATION: 'cloakbrowser',
     OCR_HOST: '',
     FLARESOLVERR_URL: '',
+  },
+  Sentinel: {
+    SITE_CIRCUIT_BREAKER_ENABLED: true,
+    SITE_SENTINEL_ALERT: true,
+    SITE_CIRCUIT_BREAKER_THRESHOLD: 3,
+    SITE_CIRCUIT_BREAKER_COOLDOWN: 30,
   },
 })
 
@@ -89,7 +136,7 @@ async function resetSites() {
     resetSitesDisabled.value = true
     resetSitesText.value = t('setting.site.resettingSites')
 
-    const result: { [key: string]: any } = await api.get('site/reset')
+    const result: ApiResponse = await api.get('site/reset')
     if (result.success) $toast.success(t('setting.site.resetSuccess'))
     else $toast.error(result.message || t('setting.site.resetFailed'))
   } catch (error) {
@@ -104,12 +151,16 @@ async function resetSites() {
 // 加载站点设置
 async function loadSiteSettings() {
   try {
-    const result: { [key: string]: any } = await api.get('system/env')
-    if (result.success) {
+    const result: ApiResponse<Record<string, unknown>> = await api.get('system/env')
+    if (result.success && result.data) {
+      const envData = result.data
       // 将API返回的值赋值给SystemSettings
-      for (const sectionKey of Object.keys(siteSetting.value) as Array<keyof typeof siteSetting.value>) {
-        Object.keys(siteSetting.value[sectionKey]).forEach((key: string) => {
-          if (result.data.hasOwnProperty(key)) (siteSetting.value[sectionKey] as any)[key] = result.data[key]
+      for (const sectionKey of Object.keys(siteSetting.value) as Array<keyof SiteSettingState>) {
+        const section = siteSetting.value[sectionKey] as Record<string, unknown>
+        Object.keys(section).forEach((key: string) => {
+          if (Object.prototype.hasOwnProperty.call(envData, key)) {
+            section[key] = envData[key]
+          }
         })
       }
     }
@@ -118,15 +169,102 @@ async function loadSiteSettings() {
   }
 }
 
+// 加载当前熔断与异常站点状态
+async function loadCircuitStatuses() {
+  loadingCircuitStatus.value = true
+  try {
+    const [statsResult, sitesResult] = await Promise.all([
+      api.get<SiteStatistic[], SiteStatistic[]>('site/statistic'),
+      api.get<Site[], Site[]>('site/'),
+    ])
+    const statsList = Array.isArray(statsResult) ? statsResult : []
+    const sitesList = Array.isArray(sitesResult) ? sitesResult : []
+    const siteNameMap = new Map<string, string>()
+    for (const site of sitesList) {
+      if (site?.domain) {
+        siteNameMap.set(String(site.domain).toLowerCase(), site.name || site.domain)
+      }
+    }
+
+    const items: CircuitSiteItem[] = []
+    for (const stat of statsList) {
+      const domain = String(stat?.domain || '').trim()
+      if (!domain) continue
+      const fails = Number(stat?.consecutive_fails || 0)
+      const isOpen = Boolean(stat?.circuit_open)
+      if (!isOpen && fails <= 0) continue
+      items.push({
+        domain,
+        name: siteNameMap.get(domain.toLowerCase()) || domain,
+        circuit_open: isOpen,
+        circuit_until: stat?.circuit_until || null,
+        consecutive_fails: fails,
+        last_error: stat?.last_error || null,
+      })
+    }
+    items.sort((a, b) => {
+      if (a.circuit_open !== b.circuit_open) return a.circuit_open ? -1 : 1
+      return b.consecutive_fails - a.consecutive_fails
+    })
+    abnormalCircuitSites.value = items
+  } catch (error) {
+    console.log(error)
+  } finally {
+    loadingCircuitStatus.value = false
+  }
+}
+
+// 手动解除单个或全部站点熔断状态
+async function resetCircuit(domain?: string) {
+  if (domain) {
+    if (resettingCircuitDomain.value) return
+    resettingCircuitDomain.value = domain
+  } else {
+    if (resettingAllCircuits.value) return
+    resettingAllCircuits.value = true
+  }
+  try {
+    const result: ApiResponse = await api.post('site/circuit/reset', null, domain ? { params: { domain } } : undefined)
+    if (result?.success) {
+      $toast.success(result.message || t('setting.site.circuitResetSuccess'))
+      await loadCircuitStatuses()
+    } else {
+      $toast.error(result?.message || t('setting.site.circuitResetFailed'))
+    }
+  } catch (error) {
+    console.log(error)
+    $toast.error(getApiErrorMessage(error) || t('setting.site.circuitResetFailed'))
+  } finally {
+    if (domain) resettingCircuitDomain.value = null
+    else resettingAllCircuits.value = false
+  }
+}
+
 // 调用API保存设置
-async function saveSiteSetting(value: { [key: string]: any }, section: 'cookieCloud' | 'site' = 'site') {
-  const lockRef = section === 'cookieCloud' ? savingCookieCloud : savingSiteOptions
+async function saveSiteSetting(value: Record<string, unknown>, section: 'cookieCloud' | 'site' | 'sentinel' = 'site') {
+  const lockRef =
+    section === 'cookieCloud' ? savingCookieCloud : section === 'sentinel' ? savingSentinel : savingSiteOptions
   if (lockRef.value) return
   lockRef.value = true
   try {
-    const result: { [key: string]: any } = await api.post('system/env', value)
+    let payload: Record<string, unknown> = value
+    if (section === 'sentinel') {
+      const threshold = Math.min(20, Math.max(1, Math.trunc(Number(value.SITE_CIRCUIT_BREAKER_THRESHOLD)) || 3))
+      const cooldown = Math.min(1440, Math.max(1, Math.trunc(Number(value.SITE_CIRCUIT_BREAKER_COOLDOWN)) || 30))
+      siteSetting.value.Sentinel.SITE_CIRCUIT_BREAKER_THRESHOLD = threshold
+      siteSetting.value.Sentinel.SITE_CIRCUIT_BREAKER_COOLDOWN = cooldown
+      payload = {
+        ...value,
+        SITE_CIRCUIT_BREAKER_THRESHOLD: threshold,
+        SITE_CIRCUIT_BREAKER_COOLDOWN: cooldown,
+      }
+    }
+    const result: ApiResponse = await api.post('system/env', payload)
     if (result.success) {
       $toast.success(t('setting.site.saveSuccess'))
+      if (section === 'sentinel') {
+        await loadCircuitStatuses()
+      }
     } else {
       $toast.error(result.message || t('setting.site.saveFailed'))
     }
@@ -141,12 +279,13 @@ async function saveSiteSetting(value: { [key: string]: any }, section: 'cookieCl
 // 加载数据
 onMounted(() => {
   loadSiteSettings()
+  loadCircuitStatuses()
 })
 
 useSilentSettingRefresh(
   async () => {
-    if (savingCookieCloud.value || savingSiteOptions.value || resetSitesDisabled.value) return
-    await loadSiteSettings()
+    if (savingCookieCloud.value || savingSiteOptions.value || savingSentinel.value || resetSitesDisabled.value) return
+    await Promise.all([loadSiteSettings(), loadCircuitStatuses()])
   },
   {
     active: computed(() => props.active),
@@ -272,7 +411,7 @@ useSilentSettingRefresh(
           </div>
         </template>
         <VCardTitle>{{ t('setting.site.siteOptions') }}</VCardTitle>
-        <VCardSubtitle>配置站点数据定时刷新、浏览器防盾仿真、验证码识别与告警推送</VCardSubtitle>
+        <VCardSubtitle>配置站点数据定时刷新、浏览器防盾仿真、验证码识别与站内信读取</VCardSubtitle>
       </VCardItem>
       <VCardText>
         <VForm>
@@ -329,19 +468,6 @@ useSilentSettingRefresh(
                 />
               </div>
             </VCol>
-            <VCol cols="12" md="6">
-              <div class="mp-switch-card" :title="t('setting.site.sentinelAlertHint')">
-                <VSwitch
-                  v-model="siteSetting.Site.SITE_SENTINEL_ALERT"
-                  :label="t('setting.site.sentinelAlert')"
-                  :hint="t('setting.site.sentinelAlertHint')"
-                  color="primary"
-                  density="compact"
-                  inset
-                  persistent-hint
-                />
-              </div>
-            </VCol>
           </VRow>
         </VForm>
 
@@ -357,6 +483,172 @@ useSilentSettingRefresh(
             :disabled="savingSiteOptions"
             class="px-4"
             @click="saveSiteSetting(siteSetting.Site, 'site')"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </VForm>
+      </VCardText>
+    </VCard>
+
+    <VCard id="sec-site-sentinel" class="mp-setting-card">
+      <VCardItem>
+        <template #prepend>
+          <div class="mp-setting-card__icon mp-setting-card__icon--warning">
+            <VIcon icon="mdi-shield-alert-outline" size="18" />
+          </div>
+        </template>
+        <VCardTitle>{{ t('setting.site.sentinelTitle') }}</VCardTitle>
+        <VCardSubtitle>{{ t('setting.site.sentinelDesc') }}</VCardSubtitle>
+      </VCardItem>
+      <VCardText>
+        <VForm>
+          <VRow>
+            <VCol cols="12" md="6">
+              <div class="mp-switch-card" :title="t('setting.site.circuitBreakerEnabledHint')">
+                <VSwitch
+                  v-model="siteSetting.Sentinel.SITE_CIRCUIT_BREAKER_ENABLED"
+                  :label="t('setting.site.circuitBreakerEnabled')"
+                  :hint="t('setting.site.circuitBreakerEnabledHint')"
+                  color="primary"
+                  density="compact"
+                  inset
+                  persistent-hint
+                />
+              </div>
+            </VCol>
+            <VCol cols="12" md="6">
+              <div class="mp-switch-card" :title="t('setting.site.sentinelAlertHint')">
+                <VSwitch
+                  v-model="siteSetting.Sentinel.SITE_SENTINEL_ALERT"
+                  :label="t('setting.site.sentinelAlert')"
+                  :hint="t('setting.site.sentinelAlertHint')"
+                  color="primary"
+                  density="compact"
+                  inset
+                  persistent-hint
+                />
+              </div>
+            </VCol>
+          </VRow>
+          <VRow>
+            <VCol cols="12" md="6">
+              <VTextField
+                v-model.number="siteSetting.Sentinel.SITE_CIRCUIT_BREAKER_THRESHOLD"
+                type="number"
+                min="1"
+                max="20"
+                :disabled="!siteSetting.Sentinel.SITE_CIRCUIT_BREAKER_ENABLED"
+                :label="t('setting.site.circuitBreakerThreshold')"
+                :hint="t('setting.site.circuitBreakerThresholdHint')"
+                prepend-inner-icon="mdi-counter"
+              />
+            </VCol>
+            <VCol cols="12" md="6">
+              <VTextField
+                v-model.number="siteSetting.Sentinel.SITE_CIRCUIT_BREAKER_COOLDOWN"
+                type="number"
+                min="1"
+                max="1440"
+                :disabled="!siteSetting.Sentinel.SITE_CIRCUIT_BREAKER_ENABLED"
+                :label="t('setting.site.circuitBreakerCooldown')"
+                :hint="t('setting.site.circuitBreakerCooldownHint')"
+                prepend-inner-icon="mdi-timer-sand"
+              />
+            </VCol>
+          </VRow>
+        </VForm>
+
+        <div class="sentinel-status-panel mt-4">
+          <div class="sentinel-status-panel__header">
+            <div class="sentinel-status-panel__title">
+              <VIcon
+                :icon="abnormalCircuitSites.length > 0 ? 'mdi-alert-circle-outline' : 'mdi-check-circle-outline'"
+                :color="abnormalCircuitSites.length > 0 ? 'warning' : 'success'"
+                size="18"
+              />
+              <span>{{ t('setting.site.circuitStatusTitle') }}</span>
+              <VChip v-if="abnormalCircuitSites.length > 0" size="x-small" color="warning" variant="tonal">
+                {{ abnormalCircuitSites.length }}
+              </VChip>
+            </div>
+            <div class="sentinel-status-panel__actions">
+              <VBtn
+                size="x-small"
+                variant="text"
+                prepend-icon="mdi-refresh"
+                :loading="loadingCircuitStatus"
+                @click="loadCircuitStatuses"
+              >
+                {{ t('setting.site.circuitStatusRefresh') }}
+              </VBtn>
+              <VBtn
+                v-if="abnormalCircuitSites.length > 0"
+                size="x-small"
+                color="warning"
+                variant="tonal"
+                rounded="lg"
+                prepend-icon="mdi-lock-open-variant-outline"
+                :loading="resettingAllCircuits"
+                :disabled="resettingAllCircuits"
+                @click="resetCircuit()"
+              >
+                {{ t('setting.site.circuitResetAll') }}
+              </VBtn>
+            </div>
+          </div>
+
+          <div v-if="abnormalCircuitSites.length === 0" class="sentinel-status-panel__empty">
+            {{ t('setting.site.circuitStatusHealthy') }}
+          </div>
+          <div v-else class="sentinel-status-list">
+            <div v-for="item in abnormalCircuitSites" :key="item.domain" class="sentinel-status-item">
+              <div class="sentinel-status-item__info">
+                <div class="sentinel-status-item__head">
+                  <span class="font-weight-medium">{{ item.name }}</span>
+                  <span class="text-caption text-medium-emphasis">{{ item.domain }}</span>
+                  <VChip size="x-small" :color="item.circuit_open ? 'error' : 'warning'" variant="tonal">
+                    {{
+                      item.circuit_open
+                        ? t('site.circuitOpen')
+                        : t('setting.site.circuitFailsCount', { count: item.consecutive_fails })
+                    }}
+                  </VChip>
+                </div>
+                <div
+                  v-if="item.circuit_until || item.last_error"
+                  class="sentinel-status-item__meta text-caption text-medium-emphasis"
+                >
+                  <span v-if="item.circuit_until">{{ t('site.circuitUntil', { time: item.circuit_until }) }}</span>
+                  <span v-if="item.last_error">{{ t('site.circuitLastError', { reason: item.last_error }) }}</span>
+                </div>
+              </div>
+              <VBtn
+                size="x-small"
+                color="primary"
+                variant="tonal"
+                rounded="lg"
+                :loading="resettingCircuitDomain === item.domain"
+                :disabled="resettingAllCircuits || resettingCircuitDomain === item.domain"
+                @click="resetCircuit(item.domain)"
+              >
+                {{ t('setting.site.circuitResetOne') }}
+              </VBtn>
+            </div>
+          </div>
+        </div>
+
+        <VForm class="mp-card-footer" @submit.prevent="() => {}">
+          <VBtn
+            type="submit"
+            size="small"
+            color="primary"
+            variant="flat"
+            rounded="lg"
+            prepend-icon="mdi-content-save-outline"
+            :loading="savingSentinel"
+            :disabled="savingSentinel"
+            class="px-4"
+            @click="saveSiteSetting(siteSetting.Sentinel, 'sentinel')"
           >
             {{ t('common.save') }}
           </VBtn>
@@ -422,8 +714,81 @@ useSilentSettingRefresh(
   min-inline-size: 0;
 }
 
+.sentinel-status-panel {
+  padding: 12px 14px;
+  border: 1px solid var(--mp-border-card);
+  border-radius: 10px;
+  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.02));
+}
+
+.sentinel-status-panel__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sentinel-status-panel__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.sentinel-status-panel__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sentinel-status-panel__empty {
+  margin-top: 8px;
+  color: rgba(var(--v-theme-on-surface), 0.65);
+  font-size: 0.8125rem;
+}
+
+.sentinel-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.sentinel-status-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--mp-border-card);
+  border-radius: 8px;
+  background: rgb(var(--v-theme-surface));
+}
+
+.sentinel-status-item__info {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.sentinel-status-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sentinel-status-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 3px;
+}
+
 @media (width <= 600px) {
-  .site-reset-box {
+  .site-reset-box,
+  .sentinel-status-item {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;

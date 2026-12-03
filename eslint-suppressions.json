@@ -673,14 +673,6 @@
       "count": 1
     }
   },
-  "src/views/setting/AccountSettingSite.vue": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 6
-    },
-    "no-prototype-builtins": {
-      "count": 1
-    }
-  },
   "src/views/setting/AccountSettingSubscribe.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 12
