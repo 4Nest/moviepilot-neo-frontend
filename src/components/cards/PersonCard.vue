@@ -105,6 +105,7 @@ function goPersonDetail() {
 
 <style lang="scss" scoped>
 .person-card-hover-area {
+  container-type: inline-size;
   inline-size: 100%;
 }
 
@@ -160,5 +161,23 @@ function goPersonDetail() {
   margin-block-start: 2px;
   text-overflow: ellipsis;
   word-break: break-all;
+}
+
+/* 移动端三列窄卡紧凑文字区，避免窄屏标题与角色挤压换行。 */
+@container (width < 136px) {
+  .person-card__meta {
+    min-block-size: 40px;
+    padding: 5px 6px 6px;
+  }
+
+  .person-card__name {
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+
+  .person-card__role {
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
 }
 </style>

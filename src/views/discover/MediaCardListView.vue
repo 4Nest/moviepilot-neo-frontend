@@ -5,8 +5,10 @@ import MediaCard from '@/components/cards/MediaCard.vue'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import { useI18n } from '@/composables/useChineseText'
+import { usePosterCardLayout } from '@/composables/usePosterCardLayout'
 
 const { t } = useI18n()
+const { minItemWidth: gridMinItemWidth, gap: gridGap } = usePosterCardLayout()
 
 const props = defineProps({
   apipath: {
@@ -168,6 +170,8 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading
     <ProgressiveCardGrid
       v-if="dataList.length > 0"
       :items="dataList"
+      :min-item-width="gridMinItemWidth"
+      :gap="gridGap"
       :item-aspect-ratio="1.5"
       :get-item-key="getMediaIdentity"
       tabindex="0"

@@ -266,7 +266,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
   server: {
     proxy: {
       '/api/v1': {
-        target: 'http://localhost:3001',
+        target: process.env.VITE_API_PROXY_TARGET || 'http://localhost:3001',
         changeOrigin: true,
         secure: false,
         cookieDomainRewrite: 'localhost',

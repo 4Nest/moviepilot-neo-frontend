@@ -10,6 +10,7 @@ import ProgressDialog from '@/components/dialog/ProgressDialog.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { formatFileSize } from '@/@core/utils/formatters'
+import { copyToClipboard } from '@/@core/utils/navigator'
 import { useI18n } from '@/composables/useChineseText'
 import { useConfirm } from '@/composables/useConfirm'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
@@ -988,7 +989,7 @@ function getHistoryStorageName(storage?: string) {
 }
 
 /** 拆分完整路径为「目录前缀 + 末尾完整文件名」，既完整保留路径又突出核心文件名。 */
-function splitHistoryPath(rawPath?: string): { dir: string; file: string } {
+function splitHistoryPath(rawPath?: string | null): { dir: string; file: string } {
   const text = rawPath || ''
   const slashIdx = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'))
   if (slashIdx < 0 || slashIdx === text.length - 1) {
@@ -997,6 +998,26 @@ function splitHistoryPath(rawPath?: string): { dir: string; file: string } {
   return {
     dir: text.slice(0, slashIdx + 1),
     file: text.slice(slashIdx + 1),
+  }
+}
+
+/** 判断是否需要展示独立的云盘路径行（存在且与目标路径不同）。 */
+function shouldShowCloudPath(item?: TransferHistory): boolean {
+  const cloudPath = item?.cloud_path?.trim()
+  return Boolean(cloudPath && cloudPath !== item?.dest)
+}
+
+/** 复制路径到剪贴板并给出提示。 */
+async function copyHistoryPath(path?: string | null) {
+  if (!path) return
+
+  try {
+    const success = await copyToClipboard(path)
+    if (success) $toast.success(t('transferHistory.copyPathSuccess'))
+    else $toast.error(t('transferHistory.copyPathFailed'))
+  } catch (error) {
+    console.error(error)
+    $toast.error(t('transferHistory.copyPathFailed'))
   }
 }
 
@@ -1446,6 +1467,66 @@ onUnmounted(() => {
               }}</span>
             </span>
           </div>
+          <div v-if="shouldShowCloudPath(item)" class="history-paths__row history-paths__row--cloud">
+            <VIcon
+              icon="mdi-subdirectory-arrow-right"
+              size="14"
+              class="history-paths__arrow history-paths__arrow--cloud"
+            />
+            <span class="history-storage-badge history-storage-badge--cloud">
+              <VIcon icon="mdi-cloud-outline" size="12" class="history-storage-badge__icon" />
+              {{ t('transferHistory.cloudPathLabel') }}
+            </span>
+            <VTooltip :text="item.cloud_path || ''" max-width="520">
+              <template #activator="{ props }">
+                <span v-bind="props" class="history-paths__cloud" :title="item.cloud_path || ''">
+                  <span class="history-paths__dir">{{ splitHistoryPath(item.cloud_path).dir }}</span
+                  ><span class="history-paths__file history-paths__file--cloud">{{
+                    splitHistoryPath(item.cloud_path).file
+                  }}</span>
+                </span>
+              </template>
+            </VTooltip>
+            <button
+              type="button"
+              class="history-path-copy-btn history-path-copy-btn--cloud"
+              :title="t('transferHistory.copyPath')"
+              :aria-label="t('transferHistory.copyPath')"
+              @click.stop="copyHistoryPath(item.cloud_path)"
+            >
+              <VIcon icon="mdi-content-copy" size="13" />
+            </button>
+          </div>
+          <div v-if="item?.strm_path" class="history-paths__row history-paths__row--strm">
+            <VIcon
+              icon="mdi-subdirectory-arrow-right"
+              size="14"
+              class="history-paths__arrow history-paths__arrow--strm"
+            />
+            <span class="history-storage-badge history-storage-badge--strm">
+              <VIcon icon="mdi-view-grid-outline" size="12" class="history-storage-badge__icon" />
+              {{ t('transferHistory.strmPathLabel') }}
+            </span>
+            <VTooltip :text="item.strm_path" max-width="520">
+              <template #activator="{ props }">
+                <span v-bind="props" class="history-paths__strm" :title="item.strm_path">
+                  <span class="history-paths__dir">{{ splitHistoryPath(item.strm_path).dir }}</span
+                  ><span class="history-paths__file history-paths__file--strm">{{
+                    splitHistoryPath(item.strm_path).file
+                  }}</span>
+                </span>
+              </template>
+            </VTooltip>
+            <button
+              type="button"
+              class="history-path-copy-btn history-path-copy-btn--strm"
+              :title="t('transferHistory.copyPath')"
+              :aria-label="t('transferHistory.copyPath')"
+              @click.stop="copyHistoryPath(item.strm_path)"
+            >
+              <VIcon icon="mdi-content-copy" size="13" />
+            </button>
+          </div>
         </div>
       </template>
       <template #item.size="{ item }">
@@ -1758,11 +1839,14 @@ onUnmounted(() => {
               </IconBtn>
             </header>
 
-            <button
-              type="button"
+            <div
+              role="button"
+              tabindex="0"
               class="transfer-history-mobile-record__paths"
               :class="{ 'transfer-history-mobile-record__paths--expanded': isMobilePathExpanded(item) }"
               @click.stop="handleMobilePathClick(item)"
+              @keydown.enter.prevent="handleMobilePathClick(item)"
+              @keydown.space.prevent="handleMobilePathClick(item)"
             >
               <div class="transfer-history-mobile-record__path-row transfer-history-mobile-record__path-row--src">
                 <span class="transfer-history-mobile-record__storage">
@@ -1797,7 +1881,77 @@ onUnmounted(() => {
                   >
                 </p>
               </div>
-            </button>
+              <template v-if="shouldShowCloudPath(item)">
+                <div
+                  class="transfer-history-mobile-record__path-arrow transfer-history-mobile-record__path-arrow--cloud"
+                >
+                  <VIcon icon="mdi-arrow-down" size="14" />
+                </div>
+                <div
+                  class="transfer-history-mobile-record__path-row transfer-history-mobile-record__path-row--cloud transfer-history-mobile-record__path-row--copyable"
+                >
+                  <span class="transfer-history-mobile-record__storage transfer-history-mobile-record__storage--cloud">
+                    <VIcon icon="mdi-cloud-outline" size="12" class="transfer-history-mobile-record__storage-icon" />
+                    {{ t('transferHistory.cloudPathLabel') }}
+                  </span>
+                  <p>
+                    <span class="transfer-history-mobile-record__path-dir">{{
+                      splitHistoryPath(item.cloud_path).dir
+                    }}</span
+                    ><span
+                      class="transfer-history-mobile-record__path-file transfer-history-mobile-record__path-file--cloud"
+                      >{{ splitHistoryPath(item.cloud_path).file }}</span
+                    >
+                  </p>
+                  <button
+                    type="button"
+                    class="transfer-history-mobile-record__copy-btn transfer-history-mobile-record__copy-btn--cloud"
+                    :title="t('transferHistory.copyPath')"
+                    :aria-label="t('transferHistory.copyPath')"
+                    @click.stop="copyHistoryPath(item.cloud_path)"
+                  >
+                    <VIcon icon="mdi-content-copy" size="14" />
+                  </button>
+                </div>
+              </template>
+              <template v-if="item?.strm_path">
+                <div
+                  class="transfer-history-mobile-record__path-arrow transfer-history-mobile-record__path-arrow--strm"
+                >
+                  <VIcon icon="mdi-arrow-down" size="14" />
+                </div>
+                <div
+                  class="transfer-history-mobile-record__path-row transfer-history-mobile-record__path-row--strm transfer-history-mobile-record__path-row--copyable"
+                >
+                  <span class="transfer-history-mobile-record__storage transfer-history-mobile-record__storage--strm">
+                    <VIcon
+                      icon="mdi-view-grid-outline"
+                      size="12"
+                      class="transfer-history-mobile-record__storage-icon"
+                    />
+                    {{ t('transferHistory.strmPathLabel') }}
+                  </span>
+                  <p>
+                    <span class="transfer-history-mobile-record__path-dir">{{
+                      splitHistoryPath(item.strm_path).dir
+                    }}</span
+                    ><span
+                      class="transfer-history-mobile-record__path-file transfer-history-mobile-record__path-file--strm"
+                      >{{ splitHistoryPath(item.strm_path).file }}</span
+                    >
+                  </p>
+                  <button
+                    type="button"
+                    class="transfer-history-mobile-record__copy-btn transfer-history-mobile-record__copy-btn--strm"
+                    :title="t('transferHistory.copyPath')"
+                    :aria-label="t('transferHistory.copyPath')"
+                    @click.stop="copyHistoryPath(item.strm_path)"
+                  >
+                    <VIcon icon="mdi-content-copy" size="14" />
+                  </button>
+                </div>
+              </template>
+            </div>
 
             <div v-if="!item?.status && item?.errmsg" class="transfer-history-mobile-record__error">
               <VIcon icon="mdi-alert-circle" size="16" />
@@ -2091,7 +2245,9 @@ onUnmounted(() => {
 }
 
 .history-paths__src,
-.history-paths__dest {
+.history-paths__dest,
+.history-paths__cloud,
+.history-paths__strm {
   flex: 1 1 auto;
   font-size: 12px;
   line-height: 1.4;
@@ -2099,6 +2255,30 @@ onUnmounted(() => {
   overflow-wrap: anywhere;
   white-space: normal;
   word-break: break-word;
+}
+
+.history-paths__arrow--strm {
+  color: rgba(147, 112, 219, 0.72);
+}
+
+.history-paths__arrow--cloud {
+  color: rgba(6, 182, 212, 0.72);
+}
+
+.history-storage-badge__icon {
+  margin-inline-end: 3px;
+}
+
+.history-storage-badge--strm {
+  border-color: rgba(147, 112, 219, 0.36);
+  background: rgba(147, 112, 219, 0.12);
+  color: #8b5cf6;
+}
+
+.history-storage-badge--cloud {
+  border-color: rgba(6, 182, 212, 0.36);
+  background: rgba(6, 182, 212, 0.12);
+  color: #0891b2;
 }
 
 .history-paths__dir {
@@ -2112,6 +2292,48 @@ onUnmounted(() => {
 .history-paths__file--dest {
   color: rgba(var(--v-theme-on-surface), 0.96);
   font-weight: 500;
+}
+
+.history-paths__file--strm {
+  color: #8b5cf6;
+  font-weight: 500;
+}
+
+.history-paths__file--cloud {
+  color: #0891b2;
+  font-weight: 500;
+}
+
+.history-path-copy-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  block-size: 20px;
+  color: rgba(var(--v-theme-on-surface), 0.48);
+  cursor: pointer;
+  inline-size: 20px;
+  margin-block-start: 1px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.history-path-copy-btn--strm:hover {
+  border-color: rgba(147, 112, 219, 0.32);
+  background: rgba(147, 112, 219, 0.12);
+  color: #8b5cf6;
+}
+
+.history-path-copy-btn--cloud:hover {
+  border-color: rgba(6, 182, 212, 0.32);
+  background: rgba(6, 182, 212, 0.12);
+  color: #0891b2;
 }
 
 /* 转移方式与状态 22px 小胶囊 */
@@ -2484,6 +2706,10 @@ onUnmounted(() => {
   grid-template-columns: var(--transfer-history-mobile-storage-width) minmax(0, 1fr);
 }
 
+.transfer-history-mobile-record__path-row--copyable {
+  grid-template-columns: var(--transfer-history-mobile-storage-width) minmax(0, 1fr) 26px;
+}
+
 .transfer-history-mobile-record__path-arrow {
   display: flex;
   align-items: center;
@@ -2491,6 +2717,14 @@ onUnmounted(() => {
   color: rgba(var(--v-theme-on-surface), 0.42);
   inline-size: var(--transfer-history-mobile-storage-width);
   margin-block: -2px;
+}
+
+.transfer-history-mobile-record__path-arrow--strm {
+  color: rgba(147, 112, 219, 0.72);
+}
+
+.transfer-history-mobile-record__path-arrow--cloud {
+  color: rgba(6, 182, 212, 0.72);
 }
 
 .transfer-history-mobile-record__storage {
@@ -2513,10 +2747,27 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+.transfer-history-mobile-record__storage-icon {
+  flex-shrink: 0;
+  margin-inline-end: 3px;
+}
+
 .transfer-history-mobile-record__storage--dest {
   border-color: rgba(var(--v-theme-primary), 0.28);
   background: rgba(var(--v-theme-primary), 0.08);
   color: rgb(var(--v-theme-primary));
+}
+
+.transfer-history-mobile-record__storage--strm {
+  border-color: rgba(147, 112, 219, 0.36);
+  background: rgba(147, 112, 219, 0.12);
+  color: #8b5cf6;
+}
+
+.transfer-history-mobile-record__storage--cloud {
+  border-color: rgba(6, 182, 212, 0.36);
+  background: rgba(6, 182, 212, 0.12);
+  color: #0891b2;
 }
 
 .transfer-history-mobile-record__path-row p {
@@ -2548,6 +2799,41 @@ onUnmounted(() => {
 .transfer-history-mobile-record__path-file--dest {
   color: rgb(var(--v-theme-on-surface));
   font-weight: 600;
+}
+
+.transfer-history-mobile-record__path-file--strm {
+  color: #8b5cf6;
+  font-weight: 600;
+}
+
+.transfer-history-mobile-record__path-file--cloud {
+  color: #0891b2;
+  font-weight: 600;
+}
+
+.transfer-history-mobile-record__copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--mp-border-subtle);
+  border-radius: 6px;
+  background: rgb(var(--v-theme-surface));
+  block-size: 24px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  cursor: pointer;
+  inline-size: 26px;
+  margin-block-start: 1px;
+}
+
+.transfer-history-mobile-record__copy-btn--strm {
+  border-color: rgba(147, 112, 219, 0.28);
+  color: #8b5cf6;
+}
+
+.transfer-history-mobile-record__copy-btn--cloud {
+  border-color: rgba(6, 182, 212, 0.28);
+  color: #0891b2;
 }
 
 .transfer-history-mobile-record__paths--expanded .transfer-history-mobile-record__path-dir {

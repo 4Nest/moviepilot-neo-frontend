@@ -328,6 +328,10 @@ export interface TransferHistory {
   date?: string
   // 源文件项
   src_fileitem?: FileItem
+  // STRM 文件路径（由插件动态补齐）
+  strm_path?: string | null
+  // 云盘文件路径（由插件动态补齐）
+  cloud_path?: string | null
 }
 
 // 下载历史记录

@@ -138,4 +138,44 @@ describe('DownloaderInfoDialog', () => {
     expect(change.mock.calls[0][0].default).toBe(false)
     expect(change.mock.calls[0][0].bt_default).toBe(false)
   })
+
+  it.each(['F:\\downloads\\qb', 'F:/downloads/qb'])('保存 Windows 下载器路径 %s', async downloadPath => {
+    const editing = createDownloader('qb-test', {
+      path_mapping: [['/incoming/', downloadPath]],
+    })
+    const { change } = await renderDialog(editing, [editing])
+    await fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() => expect(change).toHaveBeenCalledOnce())
+    expect(change.mock.calls[0][0].path_mapping).toEqual([['/incoming/', downloadPath]])
+  })
+
+  it('本地存储路径支持 Windows 绝对路径', async () => {
+    const editing = createDownloader('qb-test', {
+      path_mapping: [['C:\\Movies\\', '/downloads/']],
+    })
+    const { change } = await renderDialog(editing, [editing])
+    await fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() => expect(change).toHaveBeenCalledOnce())
+    expect(change.mock.calls[0][0].path_mapping).toEqual([['C:\\Movies\\', '/downloads/']])
+  })
+
+  it.each(['relative/path', 'F:downloads'])('拒绝下载器相对路径 %s', async downloadPath => {
+    const editing = createDownloader('qb-test', {
+      path_mapping: [['/incoming/', downloadPath]],
+    })
+    const { change } = await renderDialog(editing, [editing])
+    await fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    expect(await screen.findByText('请输入绝对路径，如 /downloads 或 F:\\downloads')).toBeInTheDocument()
+    expect(change).not.toHaveBeenCalled()
+  })
+
+  it('远端存储路径仍要求 POSIX 绝对路径', async () => {
+    const editing = createDownloader('qb-test', {
+      path_mapping: [['smb:F:\\downloads', '/downloads/']],
+    })
+    const { change } = await renderDialog(editing, [editing])
+    await fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
+    expect(await screen.findByText('必须以 / 开头')).toBeInTheDocument()
+    expect(change).not.toHaveBeenCalled()
+  })
 })

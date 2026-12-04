@@ -38,6 +38,10 @@ const VirtualSlideViewStub = defineComponent({
       type: Function as PropType<(item: MediaInfo, index: number) => string | number>,
       required: true,
     },
+    itemGap: {
+      type: Number,
+      default: undefined,
+    },
     items: {
       type: Array as PropType<MediaInfo[]>,
       required: true,
@@ -45,6 +49,10 @@ const VirtualSlideViewStub = defineComponent({
     loading: {
       type: Boolean,
       required: true,
+    },
+    minItemWidth: {
+      type: Number,
+      default: undefined,
     },
   },
   setup(props, { slots }) {
@@ -54,7 +62,9 @@ const VirtualSlideViewStub = defineComponent({
         {
           'aria-label': '媒体横向列表',
           'data-item-count': String(props.items.length),
+          'data-item-gap': props.itemGap === undefined ? undefined : String(props.itemGap),
           'data-loading': String(props.loading),
+          'data-min-item-width': props.minItemWidth === undefined ? undefined : String(props.minItemWidth),
         },
         [
           h(
@@ -79,7 +89,7 @@ const MediaCardStub = defineComponent({
     },
     width: {
       type: String,
-      required: true,
+      default: undefined,
     },
   },
   setup(props) {
@@ -115,18 +125,20 @@ function installLoadTriggerControls() {
     animationFrameCallbacks.push(callback)
     return animationFrameCallbacks.length
   })
-  vi.spyOn(window, 'setTimeout').mockImplementation(
-    ((handler: TimerHandler, timeout?: number, ...args: unknown[]): TimeoutHandle => {
-      if (timeout === 600) {
-        fallbackCallbacks.push(() => {
-          if (typeof handler === 'function') handler(...args)
-        })
-        return fallbackCallbacks.length as unknown as TimeoutHandle
-      }
+  vi.spyOn(window, 'setTimeout').mockImplementation(((
+    handler: TimerHandler,
+    timeout?: number,
+    ...args: unknown[]
+  ): TimeoutHandle => {
+    if (timeout === 600) {
+      fallbackCallbacks.push(() => {
+        if (typeof handler === 'function') handler(...args)
+      })
+      return fallbackCallbacks.length as unknown as TimeoutHandle
+    }
 
-      return nativeSetTimeout(handler, timeout, ...args) as unknown as TimeoutHandle
-    }) as unknown as typeof window.setTimeout,
-  )
+    return nativeSetTimeout(handler, timeout, ...args) as unknown as TimeoutHandle
+  }) as unknown as typeof window.setTimeout)
 }
 
 async function renderSlide(props: { ready?: boolean } = {}) {
@@ -306,7 +318,7 @@ describe('MediaCardSlideView', () => {
     expect(requested).toHaveBeenCalledTimes(2)
   })
 
-  it('projects items, stable key fallbacks, and fixed card width', async () => {
+  it('projects items, stable key fallbacks, and responsive slide layout contract', async () => {
     const media = [
       createMediaInfo({ douban_id: 'unused-douban', title: 'TMDB 媒体', tmdb_id: 101 }),
       createMediaInfo({ douban_id: 'douban-202', title: '豆瓣媒体', tmdb_id: undefined }),
@@ -331,12 +343,13 @@ describe('MediaCardSlideView', () => {
     await renderSlide()
     triggerAnimationFrame()
 
-    await waitFor(() => expect(screen.getByLabelText('媒体横向列表')).toHaveAttribute('data-loading', 'false'))
-    expect(screen.getByLabelText('媒体横向列表')).toHaveAttribute('data-item-count', '5')
-    expect(screen.getByLabelText('媒体横向列表键')).toHaveTextContent(
-      '101|douban-202|bangumi-303|custom-404|标题回退',
-    )
+    const list = screen.getByLabelText('媒体横向列表')
+    await waitFor(() => expect(list).toHaveAttribute('data-loading', 'false'))
+    expect(list).toHaveAttribute('data-item-count', '5')
+    expect(list).toHaveAttribute('data-min-item-width', '144')
+    expect(list).toHaveAttribute('data-item-gap', '16')
+    expect(screen.getByLabelText('媒体横向列表键')).toHaveTextContent('101|douban-202|bangumi-303|custom-404|标题回退')
     expect(screen.getAllByRole('article')).toHaveLength(5)
-    screen.getAllByRole('article').forEach(card => expect(card).toHaveAttribute('data-width', '9rem'))
+    screen.getAllByRole('article').forEach(card => expect(card).not.toHaveAttribute('data-width'))
   })
 })

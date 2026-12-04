@@ -5,13 +5,15 @@ import PersonCard from '@/components/cards/PersonCard.vue'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import { useI18n } from '@/composables/useChineseText'
+import { usePosterCardLayout } from '@/composables/usePosterCardLayout'
 
 const { t } = useI18n()
+const { minItemWidth: gridMinItemWidth, gap: gridGap } = usePosterCardLayout()
 
 // 输入参数
 const props = defineProps({
   apipath: String,
-  params: Object as PropType<{ [key: string]: any }>,
+  params: Object as PropType<Record<string, unknown>>,
   type: String,
 })
 
@@ -56,7 +58,7 @@ function getParams() {
 }
 
 // 获取列表数据
-async function fetchData({ done }: { done: any }) {
+async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading' | 'ok') => void }) {
   try {
     if (!props.apipath) return
     loadFailed.value = false
@@ -145,6 +147,8 @@ async function fetchData({ done }: { done: any }) {
     <ProgressiveCardGrid
       v-if="dataList.length > 0"
       :items="dataList"
+      :min-item-width="gridMinItemWidth"
+      :gap="gridGap"
       :item-aspect-ratio="1.5"
       :get-item-key="item => item.id"
       tabindex="0"

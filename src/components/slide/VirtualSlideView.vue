@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import SlideViewTitle from '@/components/slide/SlideViewTitle.vue'
 import { useI18n } from '@/composables/useChineseText'
+import { calculatePosterCardWidth } from '@/utils/posterCardLayout'
 import { useDisplay } from 'vuetify'
 
 const { t } = useI18n()
@@ -8,14 +9,18 @@ const { t } = useI18n()
 const props = withDefaults(
   defineProps<{
     items: any[]
+    /** 显式指定像素宽度；优先于自动分列与默认的 9rem 海报宽度。 */
     itemWidth?: number
+    /** 自动分列允许的最小条目宽度（CSS 像素）；传入后按可用宽度与网格列表保持同宽。 */
+    minItemWidth?: number
     itemGap?: number
     overscanItems?: number
     getItemKey?: (item: any, index: number) => string | number
     loading?: boolean
   }>(),
   {
-    itemWidth: 144,
+    itemWidth: undefined,
+    minItemWidth: undefined,
     itemGap: 16,
     overscanItems: 4,
     getItemKey: undefined,
@@ -33,12 +38,68 @@ const slideScrollLeft = ref(0)
 const isScrolling = ref(false)
 const startIndex = ref(0)
 const endIndex = ref(0)
+const rootFontSize = ref(16)
+const contentViewportWidth = ref(0)
 
 let resizeObserver: ResizeObserver | null = null
 let scrollTimeout: ReturnType<typeof setTimeout> | null = null
 
 const scrollTimeoutDuration = 1500
-const itemStep = computed(() => props.itemWidth + props.itemGap)
+
+/**
+ * 读取滚动容器的左右内边距，确保轨道可用宽度与网格内容区对齐。
+ */
+function getHorizontalPadding(element: HTMLElement) {
+  if (typeof window === 'undefined') {
+    return 0
+  }
+
+  const style = window.getComputedStyle(element)
+  const paddingLeft = Number.parseFloat(style.paddingLeft) || 0
+  const paddingRight = Number.parseFloat(style.paddingRight) || 0
+
+  return paddingLeft + paddingRight
+}
+
+/**
+ * 计算滚动容器扣除左右内边距后的真实内容视口宽度。
+ */
+function getContentViewportWidth(element: HTMLElement | null) {
+  if (!element || element.clientWidth <= 0) {
+    return 0
+  }
+
+  return Math.max(0, element.clientWidth - getHorizontalPadding(element))
+}
+
+/**
+ * 在首帧尚未测得容器宽度时，基于视口宽度提供稳定的回退内容宽度。
+ */
+function getFallbackContentViewportWidth() {
+  const minFallback = props.minItemWidth ?? rootFontSize.value * 9
+
+  if (typeof window === 'undefined') {
+    return minFallback
+  }
+
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth || 0
+
+  return Math.max(viewportWidth - 16, minFallback)
+}
+
+const resolvedItemWidth = computed(() => {
+  if (props.itemWidth !== undefined) {
+    return props.itemWidth
+  }
+
+  if (props.minItemWidth !== undefined) {
+    const availableWidth = contentViewportWidth.value || getFallbackContentViewportWidth()
+    return calculatePosterCardWidth(availableWidth, props.minItemWidth, props.itemGap)
+  }
+
+  return rootFontSize.value * 9
+})
+const itemStep = computed(() => resolvedItemWidth.value + props.itemGap)
 const visibleItems = computed(() => props.items.slice(startIndex.value, endIndex.value))
 
 const leadingSpaceWidth = computed(() => startIndex.value * itemStep.value)
@@ -48,7 +109,9 @@ const visibleItemsWidth = computed(() => {
     return 0
   }
 
-  return visibleItems.value.length * props.itemWidth + Math.max(visibleItems.value.length - 1, 0) * props.itemGap
+  return (
+    visibleItems.value.length * resolvedItemWidth.value + Math.max(visibleItems.value.length - 1, 0) * props.itemGap
+  )
 })
 
 const totalContentWidth = computed(() => {
@@ -56,7 +119,7 @@ const totalContentWidth = computed(() => {
     return 0
   }
 
-  return props.items.length * props.itemWidth + Math.max(props.items.length - 1, 0) * props.itemGap
+  return props.items.length * resolvedItemWidth.value + Math.max(props.items.length - 1, 0) * props.itemGap
 })
 
 const trailingSpaceWidth = computed(() => {
@@ -111,7 +174,7 @@ function updateVisibleRange() {
     return
   }
 
-  const viewportWidth = element.clientWidth || getFallbackViewportWidth()
+  const viewportWidth = contentViewportWidth.value || element.clientWidth || getFallbackViewportWidth()
   if (!viewportWidth || !props.items.length) {
     startIndex.value = 0
     endIndex.value = Math.min(props.items.length, props.overscanItems)
@@ -136,8 +199,9 @@ function updateDisabledState() {
   if (!element) return
 
   slideScrollLeft.value = element.scrollLeft
+  const usableWidth = contentViewportWidth.value || element.clientWidth
 
-  if (!props.items.length || totalContentWidth.value <= element.clientWidth) {
+  if (!props.items.length || totalContentWidth.value <= usableWidth + 0.5) {
     disabled.value = 3
   } else if (element.scrollLeft === 0) {
     disabled.value = 0
@@ -152,6 +216,13 @@ function updateDisabledState() {
  * 同步虚拟列表布局与导航状态。
  */
 function syncLayoutState() {
+  // 浏览器字体设置会改变 rem，虚拟占位和滚动步长必须跟随真实卡片尺寸。
+  const fontSize = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize)
+  rootFontSize.value = Number.isFinite(fontSize) && fontSize > 0 ? fontSize : 16
+  const measuredWidth = getContentViewportWidth(slideContentRef.value)
+  if (measuredWidth > 0) {
+    contentViewportWidth.value = measuredWidth
+  }
   updateVisibleRange()
   updateDisabledState()
 }
@@ -163,7 +234,8 @@ function slideNext(next: boolean) {
   const element = slideContentRef.value
   if (!element) return
 
-  const visibleCount = Math.max(1, Math.trunc(element.clientWidth / itemStep.value))
+  const usableWidth = contentViewportWidth.value || element.clientWidth
+  const visibleCount = Math.max(1, Math.floor((usableWidth + props.itemGap + 0.5) / itemStep.value))
   const currentIndex =
     element.scrollLeft === 0 ? 0 : Math.trunc((element.scrollLeft + itemStep.value / 2) / itemStep.value)
   let targetLeft = 0
@@ -226,7 +298,7 @@ onActivated(() => {
 })
 
 watch(
-  () => props.items.length,
+  () => [props.items.length, props.itemWidth, props.minItemWidth, props.itemGap],
   () => {
     nextTick(syncLayoutState)
   },
@@ -235,7 +307,11 @@ watch(
 </script>
 
 <template>
-  <div class="slider-container" :class="{ 'is-scrolling': isScrolling }">
+  <div
+    class="slider-container"
+    :class="{ 'is-scrolling': isScrolling }"
+    :style="{ '--slider-item-width': `${resolvedItemWidth}px` }"
+  >
     <div class="slider-header">
       <slot name="title">
         <SlideViewTitle />
@@ -253,7 +329,7 @@ watch(
         <div ref="slideContentRef" class="slider-content" tabindex="0" @scroll="handleContentScroll">
           <template v-if="loading">
             <div class="loading-track" :style="{ gap: `${itemGap}px` }">
-              <slot name="loading" />
+              <slot name="loading" :item-width="resolvedItemWidth" />
             </div>
           </template>
           <template v-else-if="items.length > 0">
@@ -265,10 +341,10 @@ watch(
                   class="virtual-slide-item"
                   :style="{
                     marginInlineEnd: index === visibleItems.length - 1 ? '0px' : `${itemGap}px`,
-                    width: `${itemWidth}px`,
+                    width: `${resolvedItemWidth}px`,
                   }"
                 >
-                  <slot name="item" :item="item" :index="startIndex + index" />
+                  <slot name="item" :item="item" :index="startIndex + index" :item-width="resolvedItemWidth" />
                 </div>
               </template>
 
@@ -395,6 +471,14 @@ watch(
 
   &::-webkit-scrollbar {
     display: none;
+  }
+}
+
+@media (width < 600px) {
+  .slider-content {
+    // 移动端贴齐页面外层 8px 安全留白，轨道内容宽度与无内边距的 3 列网格保持一致。
+    margin-inline: -8px;
+    padding-inline: 8px;
   }
 }
 

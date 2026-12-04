@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   apiDelete: vi.fn(),
   apiGet: vi.fn(),
   apiPost: vi.fn(),
+  copyToClipboard: vi.fn(),
   createConfirm: vi.fn(),
   desktop: true,
   openSharedDialog: vi.fn(),
@@ -20,6 +21,14 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   width: 1600,
 }))
+
+vi.mock('@/@core/utils/navigator', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/@core/utils/navigator')>()
+  return {
+    ...actual,
+    copyToClipboard: (...args: unknown[]) => mocks.copyToClipboard(...args),
+  }
+})
 
 vi.mock('@/api', () => ({
   default: {
@@ -381,6 +390,10 @@ describe('TransferHistoryView', () => {
     mocks.width = 1600
     mocks.progressCallback = undefined
     mocks.apiDelete.mockResolvedValue({ success: true })
+    mocks.copyToClipboard.mockReset()
+    mocks.copyToClipboard.mockResolvedValue(true)
+    mocks.toastError.mockReset()
+    mocks.toastSuccess.mockReset()
     mocks.apiGet.mockImplementation((path: string) => {
       if (path === 'system/setting/public/Storages') return Promise.resolve(storageResponse())
       return Promise.resolve(historyResponse([]))
@@ -1332,5 +1345,87 @@ describe('TransferHistoryView', () => {
       unmount()
       expect(vi.getTimerCount()).toBe(timerCount)
     })
+  })
+
+  it('renders desktop STRM and distinct cloud path rows with tooltip and one-click copy', async () => {
+    renderSrcSlot = true
+    const strmPath = '/strm/电视剧/日番/测试番剧 (2026)/Season 01/测试番剧 S01E01.strm'
+    const cloudPath = '/115/电视剧/日番/测试番剧 (2026)/Season 01/测试番剧 S01E01.mkv'
+    const histories = [
+      createHistory(1, 'STRM 桌面记录', {
+        dest: '/media/测试番剧 S01E01.mkv',
+        strm_path: strmPath,
+        cloud_path: cloudPath,
+      }),
+      createHistory(2, '普通桌面记录', {
+        dest: '/media/普通电影.mkv',
+        cloud_path: '/media/普通电影.mkv',
+      }),
+    ]
+    mocks.apiGet.mockImplementation((path: string) =>
+      Promise.resolve(path === 'system/setting/public/Storages' ? storageResponse() : historyResponse(histories)),
+    )
+
+    const { container } = await renderHistory()
+    expect(await screen.findByText('STRM 桌面记录')).toBeInTheDocument()
+
+    const strmRow = container.querySelector('[data-history-id="1"] .history-paths__row--strm')
+    expect(strmRow).not.toBeNull()
+    expect(strmRow?.querySelector('.history-storage-badge--strm')?.textContent?.trim()).toBe('STRM')
+    expect(strmRow?.querySelector(`[data-tooltip-text="${strmPath}"]`)).not.toBeNull()
+    expect(strmRow?.querySelector('.history-paths__file--strm')?.textContent).toBe('测试番剧 S01E01.strm')
+
+    const cloudRow = container.querySelector('[data-history-id="1"] .history-paths__row--cloud')
+    expect(cloudRow).not.toBeNull()
+    expect(cloudRow?.querySelector('.history-storage-badge--cloud')?.textContent?.trim()).toBe('云盘')
+
+    // cloud_path 与 dest 相同时不重复展示云盘行，且无 strm_path 时不渲染 STRM 行
+    expect(container.querySelector('[data-history-id="2"] .history-paths__row--strm')).toBeNull()
+    expect(container.querySelector('[data-history-id="2"] .history-paths__row--cloud')).toBeNull()
+
+    const copyBtn = strmRow?.querySelector('.history-path-copy-btn--strm') as HTMLButtonElement
+    expect(copyBtn).not.toBeNull()
+    await fireEvent.click(copyBtn)
+    await flushPromises()
+    expect(mocks.copyToClipboard).toHaveBeenCalledWith(strmPath)
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已复制路径')
+
+    mocks.copyToClipboard.mockResolvedValueOnce(false)
+    await fireEvent.click(copyBtn)
+    await flushPromises()
+    expect(mocks.toastError).toHaveBeenCalledWith('复制路径失败')
+  })
+
+  it('renders mobile STRM path row and copies without toggling path expansion', async () => {
+    mocks.desktop = false
+    const strmPath = '/strm/电影/星际穿越 (2014)/星际穿越.strm'
+    const histories = [
+      createHistory(1, '移动 STRM 记录', {
+        strm_path: strmPath,
+      }),
+    ]
+    mocks.apiGet.mockImplementation((path: string) =>
+      Promise.resolve(path === 'system/setting/public/Storages' ? storageResponse() : historyResponse(histories)),
+    )
+
+    const { container } = await renderHistory()
+    await fireEvent.click(screen.getByRole('button', { name: '加载下一页' }))
+    expect(await screen.findByText('移动 STRM 记录')).toBeInTheDocument()
+
+    const pathsBox = container.querySelector('.transfer-history-mobile-record__paths') as HTMLElement
+    const strmRow = container.querySelector('.transfer-history-mobile-record__path-row--strm')
+    expect(strmRow).not.toBeNull()
+    expect(strmRow?.querySelector('.transfer-history-mobile-record__storage--strm')?.textContent?.trim()).toBe('STRM')
+    expect(strmRow?.querySelector('.transfer-history-mobile-record__path-file--strm')?.textContent).toBe(
+      '星际穿越.strm',
+    )
+
+    const copyBtn = strmRow?.querySelector('.transfer-history-mobile-record__copy-btn') as HTMLButtonElement
+    expect(copyBtn).not.toBeNull()
+    await fireEvent.click(copyBtn)
+    await flushPromises()
+    expect(mocks.copyToClipboard).toHaveBeenCalledWith(strmPath)
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已复制路径')
+    expect(pathsBox).not.toHaveClass('transfer-history-mobile-record__paths--expanded')
   })
 })
