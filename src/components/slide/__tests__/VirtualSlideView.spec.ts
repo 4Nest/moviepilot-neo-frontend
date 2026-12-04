@@ -213,4 +213,37 @@ describe('VirtualSlideView', () => {
     expect(resizeObservers[0]?.disconnect).toHaveBeenCalledOnce()
     expect(removeListener).toHaveBeenCalledWith('resize', expect.any(Function))
   })
+
+  it('uses default 9rem card width, disables nav when content fits, and clears scroll timer on unmount', async () => {
+    vi.useFakeTimers()
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout')
+    const { container, unmount } = await renderWithProviders(VirtualSlideView, {
+      global: {
+        provide: {
+          rankingPropsKey: { linkurl: '/discover/movies', title: '全部影片' },
+        },
+      },
+      props: {
+        itemGap: 12,
+        items: items.slice(0, 2),
+      },
+      slots: {
+        item: '<template #item="{ item }"><article>{{ item.label }}</article></template>',
+      },
+    })
+
+    expect(screen.getByText('更多')).toBeInTheDocument()
+    const scroller = configureScroller(container, 1200, 300)
+    resizeCallbacks[0]?.([], resizeObservers[0])
+
+    await nextTick()
+    expect(container.querySelector('.virtual-slide-item')).toHaveStyle({ width: '144px' })
+    expect(container.querySelector('.nav-button-left')).not.toBeVisible()
+    expect(container.querySelector('.nav-button-right')).not.toBeVisible()
+
+    await fireEvent.scroll(scroller)
+    unmount()
+    expect(clearTimeoutSpy).toHaveBeenCalled()
+    vi.useRealTimers()
+  })
 })
