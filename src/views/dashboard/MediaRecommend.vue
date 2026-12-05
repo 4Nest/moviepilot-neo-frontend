@@ -338,8 +338,9 @@ onBeforeUnmount(() => {
 
       <VBtn
         class="dashboard-recommend-detail"
-        variant="outlined"
-        color="primary"
+        variant="tonal"
+        color="white"
+        rounded="pill"
         append-icon="mdi-chevron-right"
         @click.stop="goToMediaDetail"
       >
@@ -410,8 +411,8 @@ onBeforeUnmount(() => {
   aspect-ratio: 2 / 1;
   block-size: auto;
   min-block-size: 0;
-  background: rgb(8, 18, 28);
-  color: white;
+  background: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
   isolation: isolate;
 }
 
@@ -460,11 +461,13 @@ onBeforeUnmount(() => {
 .dashboard-recommend-label {
   display: inline-flex;
   align-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px;
-  background: rgba(22, 23, 29, 0.86);
-  block-size: 32px;
-  font-size: 13px;
+  border: none;
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.62);
+  block-size: 30px;
+  color: #f8fafc;
+  font-size: 12.5px;
   font-weight: 600;
   gap: 6px;
   padding-inline: 12px;
@@ -479,10 +482,12 @@ onBeforeUnmount(() => {
 
 .dashboard-recommend-source {
   max-inline-size: min(300px, 45vw);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 8px !important;
-  background: rgba(22, 23, 29, 0.86) !important;
-  block-size: 32px;
+  border: none;
+  border-radius: 999px !important;
+  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.62) !important;
+  block-size: 30px;
+  color: #f8fafc !important;
   font-size: 12.5px;
   text-transform: none;
 }
@@ -542,23 +547,27 @@ onBeforeUnmount(() => {
 .dashboard-recommend-detail {
   position: absolute;
   z-index: 3;
-  border-radius: 8px !important;
-  background: rgba(22, 23, 29, 0.72) !important;
+  border: none !important;
+  backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.16) !important;
   block-size: 32px;
-  font-size: 13px;
+  color: #f8fafc !important;
+  font-size: 12.5px;
   inset-block-end: 58px;
   inset-inline-end: 21px;
-  min-inline-size: 118px;
+  min-inline-size: 108px;
   text-transform: none;
 }
 
 .dashboard-recommend-arrow {
   position: absolute;
   z-index: 3;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 9px !important;
-  background: rgba(22, 23, 29, 0.78) !important;
+  border: none;
+  border-radius: 999px !important;
+  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.62) !important;
   block-size: 34px !important;
+  color: #f8fafc !important;
   inline-size: 34px !important;
   inset-block-end: 13px;
 }
@@ -607,7 +616,7 @@ onBeforeUnmount(() => {
   block-size: 100%;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   flex-direction: column;
   font-size: 13px;
   gap: 10px;
@@ -675,11 +684,11 @@ onBeforeUnmount(() => {
   }
 
   .dashboard-recommend-source {
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 8px !important;
+    border: none;
+    border-radius: 999px !important;
     max-inline-size: none;
     min-inline-size: 34px;
-    background: rgba(22, 23, 29, 0.84) !important;
+    background: rgba(15, 23, 42, 0.64) !important;
     block-size: 34px;
     inline-size: 34px;
     padding: 0;

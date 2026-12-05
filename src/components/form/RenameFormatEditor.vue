@@ -482,7 +482,7 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
         <slot name="toolbar" />
         <VBtn
           size="small"
-          variant="outlined"
+          variant="tonal"
           prepend-icon="mdi-bookmark-outline"
           append-icon="mdi-chevron-down"
           class="rename-format-editor__preset-btn"
@@ -545,7 +545,7 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
     </div>
 
     <!-- 单一整合编辑器面板：预览条 + 路径轨道/源码 + 单行快捷插入栏 -->
-    <div class="rename-format-editor__surface">
+    <div class="rename-format-editor__surface mp-well">
       <!-- 顶部内嵌实时预览 -->
       <div class="rename-format-editor__preview" data-testid="rename-preview">
         <span class="rename-format-editor__preview-label">
@@ -647,7 +647,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                                 :items="fieldOptions"
                                 :label="t('renameFormat.editField')"
                                 density="compact"
-                                variant="outlined"
+                                variant="solo-filled"
+                                flat
                                 hide-details
                                 @update:model-value="key => replaceTokenField(tokens, index, key)"
                               />
@@ -656,7 +657,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                                 :label="t('renameFormat.editExpr')"
                                 :placeholder="t('renameFormat.editExprPlaceholder')"
                                 density="compact"
-                                variant="outlined"
+                                variant="solo-filled"
+                                flat
                                 class="rename-format-editor__token-editor-mono"
                                 hide-details
                                 @update:model-value="body => setTokenExpr(token, body)"
@@ -667,7 +669,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                               v-model="token.value"
                               :label="t('renameFormat.editText')"
                               density="compact"
-                              variant="outlined"
+                              variant="solo-filled"
+                              flat
                               class="rename-format-editor__token-editor-mono"
                               hide-details
                               autofocus
@@ -677,7 +680,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                               :items="condOptions"
                               :label="t('renameFormat.editCond')"
                               density="compact"
-                              variant="outlined"
+                              variant="solo-filled"
+                              flat
                               hide-details
                               @update:model-value="cond => setTokenCond(token, cond)"
                             />
@@ -720,7 +724,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                           v-model="level.separator.token.value"
                           :label="t('renameFormat.editText')"
                           density="compact"
-                          variant="outlined"
+                          variant="solo-filled"
+                          flat
                           class="rename-format-editor__token-editor-mono"
                           hide-details
                           autofocus
@@ -730,7 +735,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                           :items="condOptions"
                           :label="t('renameFormat.editCond')"
                           density="compact"
-                          variant="outlined"
+                          variant="solo-filled"
+                          flat
                           hide-details
                           @update:model-value="cond => setTokenCond(level.separator!.token, cond)"
                         />
@@ -808,7 +814,7 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
               <input
                 v-model="customText"
                 type="text"
-                class="rename-format-editor__custom-input"
+                class="mp-search-field rename-format-editor__custom-input"
                 :placeholder="t('renameFormat.customTextPlaceholder')"
                 @keydown.enter.prevent="appendText"
               />
@@ -876,14 +882,12 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 }
 
 .rename-format-editor__preset-btn {
-  border-color: var(--mp-border-card) !important;
   block-size: 32px !important;
-  color: rgba(var(--v-theme-on-surface), 0.82) !important;
+  color: rgba(var(--v-theme-on-surface), 0.84) !important;
   font-size: 12.5px !important;
 }
 
 .rename-format-editor__preset-btn:hover {
-  border-color: var(--mp-border-hover) !important;
   color: rgb(var(--v-theme-on-surface)) !important;
 }
 
@@ -896,7 +900,6 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   display: inline-flex;
   align-items: center;
   padding: 3px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
   background: var(--mp-tab-groove-bg);
   gap: 2px;
@@ -949,9 +952,7 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 /* ===== 单一整合编辑器面板 ===== */
 .rename-format-editor__surface {
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
   border-radius: 10px;
-  background: rgb(var(--v-theme-surface));
 }
 
 /* 顶部内嵌预览条 */
@@ -960,8 +961,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   flex-wrap: wrap;
   align-items: center;
   padding: 8px 12px;
-  border-block-end: 1px solid var(--mp-border-subtle);
-  background: var(--mp-item-bg);
+  border-block-end: 1px solid var(--mp-hairline);
+  background: var(--mp-tile-bg);
   gap: 6px 10px;
 }
 
@@ -1040,7 +1041,7 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   display: grid;
   align-items: start;
   padding: 10px 12px;
-  border-block-end: 1px solid var(--mp-border-subtle);
+  border-block-end: 1px solid var(--mp-hairline);
   gap: 8px;
   grid-template-columns: 4.5rem minmax(0, 1fr);
 }
@@ -1141,22 +1142,19 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 }
 
 .rename-format-editor__token--field {
-  border-color: rgba(var(--v-theme-primary), 0.28);
   background: rgba(var(--v-theme-primary), 0.12);
   color: rgb(var(--v-theme-primary));
   font-weight: 500;
 }
 
 .rename-format-editor__token--text {
-  border-color: var(--mp-border-card);
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
   color: rgba(var(--v-theme-on-surface), 0.82);
   font-family: 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
   padding-inline: 6px;
 }
 
 .rename-format-editor__token--separator {
-  border-color: var(--mp-border-subtle);
   background: var(--mp-tab-groove-bg);
   color: rgba(var(--v-theme-on-surface), 0.56);
   font-family: 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
@@ -1231,10 +1229,25 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 }
 
 .rename-format-editor__token-editor {
-  border: 1px solid var(--mp-border-hover);
-  border-radius: 10px !important;
+  border-radius: var(--app-overlay-radius) !important;
   inline-size: 18rem;
   max-inline-size: calc(100vw - 2rem);
+}
+
+.rename-format-editor__token-editor :deep(.v-field) {
+  border: 1px solid transparent;
+  border-radius: var(--app-field-radius);
+  background-color: var(--mp-field-bg);
+  box-shadow: none;
+}
+
+.rename-format-editor__token-editor :deep(.v-field--focused) {
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background-color: rgb(var(--v-theme-surface));
+}
+
+.rename-format-editor__token-editor :deep(.v-field__outline) {
+  display: none;
 }
 
 .rename-format-editor__token-editor-mono :deep(input) {
@@ -1254,8 +1267,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   align-items: center;
   justify-content: space-between;
   padding: 7px 12px;
-  border-block-start: 1px solid var(--mp-border-subtle);
-  background: var(--mp-item-bg);
+  border-block-start: 1px solid var(--mp-hairline);
+  background: var(--mp-tile-bg);
   gap: 8px 12px;
 }
 
@@ -1274,7 +1287,7 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 }
 
 .rename-format-editor__palette-divider {
-  background: var(--mp-border-card);
+  background: var(--mp-hairline);
   block-size: 15px;
   inline-size: 1px;
 }
@@ -1291,9 +1304,9 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   align-items: center;
   justify-content: center;
   padding: 0 7px;
-  border: 1px solid var(--mp-border-card);
+  border: 0;
   border-radius: 6px;
-  background: rgb(var(--v-theme-surface));
+  background: var(--mp-tile-bg);
   block-size: 26px;
   color: rgba(var(--v-theme-on-surface), 0.8);
   cursor: pointer;
@@ -1302,42 +1315,28 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   line-height: 1;
   min-inline-size: 26px;
   transition:
-    border-color 0.14s ease,
-    background-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 }
 
 .rename-format-editor__quick-text:hover {
-  border-color: rgba(var(--v-theme-primary), 0.45);
-  background: rgba(var(--v-theme-primary), 0.08);
+  background: rgba(var(--v-theme-primary), 0.12);
   color: rgb(var(--v-theme-primary));
 }
 
 .rename-format-editor__text-input {
   display: inline-flex;
-  overflow: hidden;
   align-items: center;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 6px;
-  background: rgb(var(--v-theme-surface));
-  block-size: 26px;
-  transition: border-color 0.14s ease;
-}
-
-.rename-format-editor__text-input:focus-within {
-  border-color: rgba(var(--v-theme-primary), 0.55);
+  gap: 4px;
 }
 
 .rename-format-editor__custom-input {
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  block-size: 100%;
-  color: rgb(var(--v-theme-on-surface));
+  block-size: 28px;
+  border-radius: 7px;
   font-family: 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
   font-size: 12px;
-  inline-size: 7.5rem;
-  outline: none;
+  inline-size: 7.75rem;
+  padding-inline: 8px;
 }
 
 .rename-format-editor__custom-input::placeholder {
@@ -1350,13 +1349,13 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-inline-start: 1px solid var(--mp-border-subtle);
-  background: transparent;
-  block-size: 100%;
+  border-radius: 7px;
+  background: var(--mp-tile-bg);
+  block-size: 28px;
   color: rgb(var(--v-theme-primary));
   cursor: pointer;
-  inline-size: 26px;
-  transition: background-color 0.14s ease;
+  inline-size: 28px;
+  transition: background-color 0.16s var(--mp-motion-ease-standard);
 }
 
 .rename-format-editor__custom-submit:disabled {
@@ -1365,7 +1364,7 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 }
 
 .rename-format-editor__custom-submit:not(:disabled):hover {
-  background: rgba(var(--v-theme-primary), 0.1);
+  background: rgba(var(--v-theme-primary), 0.14);
 }
 
 .rename-format-editor__legend {
@@ -1376,16 +1375,15 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 
 /* 变量插入浮层 */
 .rename-format-editor__field-popover {
-  border: 1px solid var(--mp-border-hover);
-  border-radius: 10px !important;
+  border-radius: var(--app-overlay-radius) !important;
   inline-size: 24rem;
   max-inline-size: calc(100vw - 2rem);
 }
 
 .rename-format-editor__field-popover-head {
   padding: 6px 12px;
-  border-block-end: 1px solid var(--mp-border-subtle);
-  background: var(--mp-item-bg);
+  border-block-end: 1px solid var(--mp-hairline);
+  background: var(--mp-surface-recessed);
 }
 
 .rename-format-editor__field-popover-head :deep(.v-label) {
@@ -1423,9 +1421,9 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   display: inline-flex;
   align-items: center;
   padding: 0 8px;
-  border: 1px solid var(--mp-border-card);
+  border: 0;
   border-radius: 6px;
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
   block-size: 25px;
   color: rgba(var(--v-theme-on-surface), 0.86);
   cursor: pointer;
@@ -1433,14 +1431,12 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   font-weight: 500;
   line-height: 1;
   transition:
-    border-color 0.14s ease,
-    background-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 }
 
 .rename-format-editor__field-chip:hover {
-  border-color: rgba(var(--v-theme-primary), 0.45);
-  background: rgba(var(--v-theme-primary), 0.1);
+  background: rgba(var(--v-theme-primary), 0.12);
   color: rgb(var(--v-theme-primary));
 }
 
@@ -1451,8 +1447,8 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 
 .rename-format-editor__advanced-foot {
   padding: 7px 12px;
-  border-block-start: 1px solid var(--mp-border-subtle);
-  background: var(--mp-item-bg);
+  border-block-start: 1px solid var(--mp-hairline);
+  background: var(--mp-tile-bg);
   color: rgba(var(--v-theme-on-surface), 0.54);
   font-size: 11.5px;
   line-height: 1.45;

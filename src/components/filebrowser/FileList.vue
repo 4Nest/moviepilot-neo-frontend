@@ -989,11 +989,12 @@ onUnmounted(() => {
             v-model="filter"
             hide-details
             density="compact"
-            variant="outlined"
+            variant="solo-filled"
+            flat
             clearable
             :placeholder="t('file.filterPlaceholder')"
             :prepend-inner-icon="filter.includes('*') || filter.includes('?') ? 'mdi-asterisk' : 'mdi-magnify'"
-            class="file-subtoolbar__filter"
+            class="mp-search-field file-subtoolbar__filter"
           />
 
           <button
@@ -1039,8 +1040,8 @@ onUnmounted(() => {
           <VBtn
             v-if="!isFile && selectMode"
             size="small"
-            variant="outlined"
-            color="secondary"
+            variant="text"
+            color="default"
             rounded="lg"
             class="file-batch-btn"
             :disabled="displayItems.length === 0"
@@ -1059,8 +1060,8 @@ onUnmounted(() => {
             <span class="file-selected-badge">已选 {{ selected.length }} 项</span>
             <VBtn
               size="small"
-              variant="outlined"
-              color="secondary"
+              variant="tonal"
+              color="primary"
               rounded="lg"
               class="file-batch-btn"
               @click.stop="showBatchScrape"
@@ -1068,14 +1069,7 @@ onUnmounted(() => {
               <VIcon icon="mdi-auto-fix" size="15" class="me-1" />
               {{ t('file.scrape') }}
             </VBtn>
-            <VBtn
-              size="small"
-              variant="outlined"
-              color="secondary"
-              rounded="lg"
-              class="file-batch-btn"
-              @click.stop="showBatchTransfer"
-            >
+            <VBtn size="small" variant="tonal" rounded="lg" class="file-batch-btn" @click.stop="showBatchTransfer">
               <VIcon icon="mdi-folder-arrow-right" size="15" class="me-1" />
               {{ t('file.reorganize') }}
             </VBtn>
@@ -1117,7 +1111,7 @@ onUnmounted(() => {
       <LoadingBanner v-if="loading" />
       <!-- 单文件详情 -->
       <VCardText v-else-if="isFile && !isImage && items.length > 0" class="file-detail-card">
-        <div class="file-detail-panel">
+        <div class="file-detail-panel mp-well">
           <div v-if="items[0]?.thumbnail" class="file-detail-thumb">
             <VImg max-width="15rem" cover :src="items[0]?.thumbnail" class="rounded-lg border">
               <template #placeholder>
@@ -1161,7 +1155,7 @@ onUnmounted(() => {
 
       <!-- 图片预览 -->
       <VCardText v-else-if="isFile && isImage && items.length > 0" class="file-image-preview">
-        <div class="file-image-preview__stage">
+        <div class="file-image-preview__stage mp-well">
           <VImg :src="currentImgLink" max-width="100%" max-height="100%" />
         </div>
         <dl class="file-detail-meta file-detail-meta--compact" data-testid="file-image-meta">
@@ -1407,7 +1401,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 6px 12px;
-  border-block-end: 1px solid var(--mp-border-subtle);
+  border-block-end: 1px solid var(--mp-hairline);
   gap: 8px;
   min-block-size: 44px;
 }
@@ -1491,28 +1485,27 @@ onUnmounted(() => {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 7px;
-  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--app-control-radius);
+  background: var(--mp-tile-bg);
   block-size: 30px;
-  color: rgba(var(--v-theme-on-surface), 0.56);
+  color: rgba(var(--v-theme-on-surface), 0.62);
   cursor: pointer;
   inline-size: 30px;
   transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 }
 
 .file-case-pill:hover {
-  border-color: var(--mp-border-hover);
-  background: rgba(var(--v-theme-on-surface), 0.05);
+  background: var(--mp-tile-hover-bg);
   color: rgb(var(--v-theme-on-surface));
 }
 
 .file-case-pill.is-active {
-  border-color: rgba(var(--v-theme-primary), 0.35);
-  background: rgba(var(--v-theme-primary), 0.12);
+  border-color: var(--mp-tile-selected-border);
+  background: var(--mp-tile-selected-bg);
   color: rgb(var(--v-theme-primary));
 }
 
@@ -1520,9 +1513,8 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 6px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.04));
+  background: var(--mp-tile-bg);
   color: rgba(var(--v-theme-on-surface), 0.78);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -1542,8 +1534,8 @@ onUnmounted(() => {
   flex-shrink: 0;
   align-items: center;
   padding-inline: 16px 14px;
-  border-block-end: 1px solid var(--mp-border-subtle);
-  background: rgba(var(--v-theme-on-surface), 0.025);
+  border-block-end: 1px solid var(--mp-hairline);
+  background: var(--mp-surface-recessed);
   block-size: 32px;
   gap: 12px;
 }
@@ -1797,9 +1789,6 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   padding: 24px 20px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 10px;
-  background: rgb(var(--v-theme-surface));
   gap: 12px;
   inline-size: min(560px, 100%);
 }
@@ -1833,9 +1822,8 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   padding: 10px 12px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.025);
+  background: var(--mp-tile-bg);
   gap: 8px;
   inline-size: 100%;
   margin: 0;
@@ -1882,9 +1870,6 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   padding: 10px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.02);
   inline-size: 100%;
   max-block-size: 62vh;
   max-inline-size: 720px;
@@ -1929,9 +1914,9 @@ onUnmounted(() => {
   }
 
   .file-subtoolbar__icon-btn {
-    border: 1px solid var(--mp-border-subtle) !important;
-    border-radius: 8px !important;
-    background: rgba(var(--v-theme-on-surface), 0.03) !important;
+    border: 0 !important;
+    border-radius: var(--app-control-radius) !important;
+    background: var(--mp-tile-bg) !important;
     block-size: 34px !important;
     inline-size: 34px !important;
     min-inline-size: 34px !important;
@@ -2004,9 +1989,9 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   padding: 0 12px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background: rgb(var(--v-theme-surface));
+  border: 0;
+  border-radius: var(--app-control-radius);
+  background: var(--mp-tile-bg);
   block-size: 32px;
   color: rgb(var(--v-theme-on-surface));
   cursor: pointer;
@@ -2014,23 +1999,25 @@ onUnmounted(() => {
   font-weight: 500;
   gap: 5px;
   transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 }
 
 .file-empty-btn:hover {
-  border-color: var(--mp-border-hover);
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  background: var(--mp-tile-hover-bg);
+}
+
+.file-empty-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
+  outline: none;
 }
 
 .file-empty-btn--primary {
-  border-color: rgba(var(--v-theme-primary), 0.38);
-  background: rgba(var(--v-theme-primary), 0.1);
+  background: rgba(var(--v-theme-primary), 0.12);
   color: rgb(var(--v-theme-primary));
 }
 
 .file-empty-btn--primary:hover {
-  background: rgba(var(--v-theme-primary), 0.16);
+  background: rgba(var(--v-theme-primary), 0.2);
 }
 </style>

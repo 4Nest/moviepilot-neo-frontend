@@ -81,13 +81,13 @@ function getChart(type: string) {
 }
 
 function getRefreshButton() {
-  const button = document.querySelector<HTMLButtonElement>('.v-card-title button')
+  const button = document.querySelector<HTMLButtonElement>('.mp-dialog-header button')
   if (!button) throw new Error('Missing refresh button')
   return button
 }
 
 function getRetryButton() {
-  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('.v-alert button')).find(element =>
+  const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="alert"] button')).find(element =>
     element.textContent?.includes('重试'),
   )
   if (!button) throw new Error('Missing retry button')

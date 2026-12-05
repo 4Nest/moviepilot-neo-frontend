@@ -368,7 +368,7 @@ describe('SubscribeHistoryDialog', () => {
 
     await user.click(within(historyRow(movie)).getByText('重新订阅'))
 
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('请求失败，请稍后重试'))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('failed'))
     expect(events.save).not.toHaveBeenCalled()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(screen.getByText(movie.name)).toBeInTheDocument()
@@ -410,7 +410,7 @@ describe('SubscribeHistoryDialog', () => {
 
     await user.click(within(historyRow(movie)).getByText('删除'))
 
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('请求失败，请稍后重试'))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('failed'))
     expect(screen.getByText(movie.name)).toBeInTheDocument()
   })
 
@@ -426,5 +426,63 @@ describe('SubscribeHistoryDialog', () => {
 
     expect(events.close).toHaveBeenCalledOnce()
     expect(events.save).not.toHaveBeenCalled()
+  })
+
+  it('prevents reentrant resubscribe, displays business result.message, strips stale version totals, and alerts on delete business failure', async () => {
+    const pending = createDeferred<{ success: boolean; message?: string }>()
+    const createPayloads: Subscribe[] = []
+    const multiHistory = createHistory({
+      manual_total_episode: 1,
+      name: '旧多版本历史剧',
+      season: 1,
+      total_episode: 12,
+      type: '电视剧',
+      version_mode: 'all',
+      version_rules: [
+        {
+          enabled: true,
+          id: 'v-1',
+          name: '版本一',
+          settings: {
+            filter_groups: [],
+            manual_total_episode: 1,
+            sites: [1],
+            total_episode: 12,
+          },
+        },
+      ],
+    })
+    server.use(
+      subscribeHistoryHandler('电视剧', [multiHistory]),
+      http.post(subscribeApiUrls.create, async ({ request }) => {
+        createPayloads.push((await request.json()) as Subscribe)
+        return HttpResponse.json(await pending.promise)
+      }),
+      deleteSubscribeHistoryHandler(multiHistory.id, { message: '历史记录已锁定', success: false }),
+    )
+    const user = userEvent.setup()
+    await renderDialog('电视剧')
+    expect(await screen.findByText('旧多版本历史剧')).toBeInTheDocument()
+
+    // 连续点击重订只发一次请求（防重入锁）
+    const resubBtn = within(historyRow(multiHistory)).getByText('重新订阅')
+    await fireEvent.click(resubBtn)
+    await fireEvent.click(resubBtn)
+    await waitFor(() => expect(createPayloads).toHaveLength(1))
+
+    // 清理旧多版本历史残留的 total_episode / manual_total_episode
+    expect(createPayloads[0]).not.toHaveProperty('total_episode')
+    expect(createPayloads[0]).not.toHaveProperty('manual_total_episode')
+    expect(createPayloads[0].version_rules?.[0].settings).not.toHaveProperty('total_episode')
+    expect(createPayloads[0].version_rules?.[0].settings).not.toHaveProperty('manual_total_episode')
+
+    // 业务失败展示后端 result.message
+    pending.resolve({ message: '该季订阅已存在', success: false })
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('该季订阅已存在'))
+
+    // 删除返回 success: false 不再静默吞错
+    await user.click(within(historyRow(multiHistory)).getByText('删除'))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('历史记录已锁定'))
+    expect(screen.getByText('旧多版本历史剧')).toBeInTheDocument()
   })
 })

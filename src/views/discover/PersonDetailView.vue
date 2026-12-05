@@ -180,7 +180,7 @@ onBeforeMount(() => {
       </div>
     </div>
 
-    <section v-if="hasPersonBiography" class="person-story-block">
+    <section v-if="hasPersonBiography" class="mp-well person-story-block">
       <h2 class="person-section-heading">{{ t('person.biography') }}</h2>
       <div v-if="effectiveSource === 'anilist'" class="person-biography" v-html="personBiographyHtml" />
       <p v-else class="person-biography-text">
@@ -228,11 +228,10 @@ onBeforeMount(() => {
 .person-portrait {
   flex-shrink: 0;
   overflow: hidden;
-  border: 1px solid var(--mp-border-hover);
+  border: 1px solid var(--mp-hairline);
   border-radius: 10px;
   aspect-ratio: 2 / 3;
-  background: var(--mp-item-bg);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
+  background: var(--mp-surface-recessed);
   inline-size: 7.5rem;
 }
 
@@ -292,9 +291,6 @@ onBeforeMount(() => {
 
 .person-story-block {
   padding: 12px 14px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 10px;
-  background: var(--mp-item-bg);
   margin-block-end: 1.5rem;
 }
 
@@ -342,7 +338,7 @@ onBeforeMount(() => {
 }
 
 .person-biography :deep(blockquote) {
-  border-inline-start: 3px solid rgba(var(--v-theme-on-surface), 0.25);
+  border-inline-start: 2px solid var(--mp-border-hover);
   color: rgba(var(--v-theme-on-surface), 0.7);
   padding-inline-start: 0.75rem;
 }
@@ -383,18 +379,12 @@ onBeforeMount(() => {
   }
 
   .person-header {
-    padding: 14px;
-    border: 1px solid var(--mp-border-card);
-    border-radius: 12px;
-    background: rgb(var(--v-theme-surface));
     gap: 10px;
-    margin-block-end: 12px;
+    margin-block-end: 14px;
   }
 
   .person-portrait {
-    border-color: var(--mp-border-card);
     border-radius: 10px;
-    box-shadow: none;
     inline-size: 6.5rem;
   }
 
@@ -416,9 +406,6 @@ onBeforeMount(() => {
 
   .person-story-block {
     padding: 12px 14px;
-    border: 1px solid var(--mp-border-card);
-    border-radius: 12px;
-    background: rgb(var(--v-theme-surface));
     margin-block-end: 12px;
   }
 

@@ -317,7 +317,6 @@ useSilentSettingRefresh(
                   color="primary"
                   density="compact"
                   inset
-                  persistent-hint
                 />
               </div>
             </VCol>
@@ -411,7 +410,7 @@ useSilentSettingRefresh(
           </div>
         </template>
         <VCardTitle>{{ t('setting.site.siteOptions') }}</VCardTitle>
-        <VCardSubtitle>配置站点数据定时刷新、浏览器防盾仿真、验证码识别与站内信读取</VCardSubtitle>
+        <VCardSubtitle>{{ t('setting.site.siteOptionsDesc') }}</VCardSubtitle>
       </VCardItem>
       <VCardText>
         <VForm>
@@ -464,7 +463,6 @@ useSilentSettingRefresh(
                   color="primary"
                   density="compact"
                   inset
-                  persistent-hint
                 />
               </div>
             </VCol>
@@ -476,7 +474,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingSiteOptions"
@@ -512,7 +510,6 @@ useSilentSettingRefresh(
                   color="primary"
                   density="compact"
                   inset
-                  persistent-hint
                 />
               </div>
             </VCol>
@@ -525,7 +522,6 @@ useSilentSettingRefresh(
                   color="primary"
                   density="compact"
                   inset
-                  persistent-hint
                 />
               </div>
             </VCol>
@@ -558,7 +554,7 @@ useSilentSettingRefresh(
           </VRow>
         </VForm>
 
-        <div class="sentinel-status-panel mt-4">
+        <div class="sentinel-status-panel mp-well mt-4">
           <div class="sentinel-status-panel__header">
             <div class="sentinel-status-panel__title">
               <VIcon
@@ -642,7 +638,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingSentinel"
@@ -664,10 +660,10 @@ useSilentSettingRefresh(
           </div>
         </template>
         <VCardTitle>{{ t('setting.site.siteReset') }}</VCardTitle>
-        <VCardSubtitle>清空所有已同步和手动添加的站点凭证与统计缓存，此操作不可撤销</VCardSubtitle>
+        <VCardSubtitle>{{ t('setting.site.siteResetDesc') }}</VCardSubtitle>
       </VCardItem>
       <VCardText>
-        <div class="site-reset-box">
+        <div class="site-reset-box mp-well">
           <div class="site-reset-box__control">
             <VCheckbox
               v-model="isConfirmResetSites"
@@ -703,9 +699,6 @@ useSilentSettingRefresh(
   align-items: center;
   justify-content: space-between;
   padding: 11px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.02));
   gap: 13px;
 }
 
@@ -716,9 +709,6 @@ useSilentSettingRefresh(
 
 .sentinel-status-panel {
   padding: 12px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.02));
 }
 
 .sentinel-status-panel__header {
@@ -762,9 +752,9 @@ useSilentSettingRefresh(
   justify-content: space-between;
   gap: 12px;
   padding: 8px 10px;
-  border: 1px solid var(--mp-border-card);
+  border: none;
   border-radius: 8px;
-  background: rgb(var(--v-theme-surface));
+  background: var(--mp-tile-bg);
 }
 
 .sentinel-status-item__info {

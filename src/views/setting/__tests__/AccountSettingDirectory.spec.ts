@@ -244,8 +244,8 @@ describe('分类策略弹窗关闭行为', () => {
   })
 })
 
-describe('DirectoryCard 宽卡结构与分组表单', () => {
-  it('渲染文件夹图标底座、中性头部操作按钮及双小节宽敞表单', async () => {
+describe('DirectoryCard 流水线行与双列展开表单', () => {
+  it('折叠态展示优先级序号、源→目标路径流向与模式胶囊，展开态展示别名框与双小节表单', async () => {
     const actualModule = await vi.importActual<{ default: ReturnType<typeof defineComponent> }>(
       '@/components/cards/DirectoryCard.vue',
     )
@@ -268,6 +268,7 @@ describe('DirectoryCard 宽卡结构与分组表单', () => {
     const { container } = await renderWithProviders(actualModule.default, {
       props: {
         directory,
+        index: 0,
         categories: {},
         storages: [{ name: '本地存储', type: 'local', config: {} }],
       },
@@ -283,11 +284,56 @@ describe('DirectoryCard 宽卡结构与分组表单', () => {
 
     expect(container.querySelector('.directory-card__icon-badge')).not.toBeNull()
     expect(container.querySelector('.directory-card__footer')).toBeNull()
+    expect(container.querySelector('.directory-card__order')?.textContent?.trim()).toBe('1')
+    expect(screen.getByText('电影下载目录')).toBeInTheDocument()
+    expect(screen.getByText('/downloads/movies')).toBeInTheDocument()
+    expect(screen.getByText('/media/movies')).toBeInTheDocument()
+    expect(screen.getByText(/下载器监控/)).toBeInTheDocument()
+    // 折叠态不常驻渲染别名输入框，保持行面干净
+    expect(container.querySelector('.directory-card__alias-input')).toBeNull()
 
     const expandBtn = screen.getByRole('button', { name: /展开/ })
     await fireEvent.click(expandBtn)
 
     expect(await screen.findByText('资源下载目录')).toBeInTheDocument()
     expect(screen.getByText('媒体库入库与整理')).toBeInTheDocument()
+    expect(container.querySelector('.directory-card__alias-input')).not.toBeNull()
+  })
+
+  it('新建目录传 defaultExpanded 时默认展开立即可编辑', async () => {
+    const actualModule = await vi.importActual<{ default: ReturnType<typeof defineComponent> }>(
+      '@/components/cards/DirectoryCard.vue',
+    )
+    const directory = {
+      name: '目录2',
+      storage: 'local',
+      download_path: '',
+      priority: 1,
+      monitor_type: '',
+      media_type: '',
+      media_category: '',
+      transfer_type: '',
+    }
+
+    await renderWithProviders(actualModule.default, {
+      props: {
+        directory,
+        index: 1,
+        defaultExpanded: true,
+        categories: {},
+        storages: [{ name: '本地存储', type: 'local', config: {} }],
+      },
+      global: {
+        stubs: {
+          VPathField: {
+            props: ['label', 'modelValue'],
+            template: '<input :aria-label="label" :value="modelValue" />',
+          },
+        },
+      },
+    })
+
+    expect(await screen.findByText('资源下载目录')).toBeInTheDocument()
+    expect(screen.getByText('当前仅作下载目录使用，不会自动整理入库')).toBeInTheDocument()
   })
 })

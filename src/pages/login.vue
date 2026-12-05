@@ -776,12 +776,13 @@ onUnmounted(() => {
                 <VBtn
                   v-if="showPasskeyLogin"
                   block
-                  variant="outlined"
+                  variant="tonal"
                   color="success"
                   class="passkey-btn"
                   prepend-icon="material-symbols:passkey"
                   :loading="passkeyLoading"
                   :disabled="loading || pluginAuthLoading"
+                  rounded="lg"
                   @click="loginWithPassKey(false)"
                 >
                   {{ t('login.loginWithPasskey') }}
@@ -790,7 +791,7 @@ onUnmounted(() => {
                   v-for="provider in pluginAuthProviders"
                   :key="provider.id"
                   block
-                  variant="outlined"
+                  variant="tonal"
                   color="primary"
                   class="mt-3 plugin-auth-btn"
                   :prepend-icon="provider.icon || 'mdi-login-variant'"
@@ -1185,7 +1186,7 @@ onUnmounted(() => {
 }
 
 /* 浅色主题下 passkey 按钮保持绿色辨识度 */
-:deep(.v-theme--light) .passkey-btn.v-btn--variant-outlined {
+:deep(.v-theme--light) .passkey-btn.v-btn--variant-tonal {
   color: rgb(var(--v-theme-success)) !important;
 }
 

@@ -16,12 +16,10 @@ const { visibleShortcuts, openShortcutDialog } = useShortcutTools()
         v-for="action in visibleShortcuts"
         :key="action.dialog"
         type="button"
-        class="dashboard-quick-action dashboard-grid-no-drag"
+        class="dashboard-quick-action mp-selectable-tile dashboard-grid-no-drag"
         @click="openShortcutDialog(action)"
       >
-        <span class="dashboard-quick-action__icon-box" aria-hidden="true">
-          <VIcon :icon="action.icon" size="16" />
-        </span>
+        <VIcon :icon="action.icon" size="16" class="dashboard-quick-action__icon" aria-hidden="true" />
         <span class="dashboard-quick-action__label">{{ action.title }}</span>
       </button>
     </VCardText>
@@ -51,54 +49,30 @@ const { visibleShortcuts, openShortcutDialog } = useShortcutTools()
 .dashboard-quick-action {
   display: flex;
   min-inline-size: 0;
-  block-size: 40px;
+  block-size: 38px;
   align-items: center;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
-  background-color: var(--mp-item-bg);
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  cursor: pointer;
   gap: 8px;
-  padding: 0 10px;
+  padding: 0 11px;
   text-align: start;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease,
-    color 0.16s ease;
 }
 
-.dashboard-quick-action__icon-box {
-  display: grid;
+.dashboard-quick-action__icon {
   flex-shrink: 0;
-  place-items: center;
-  border-radius: 6px;
-  background-color: rgba(var(--v-theme-primary), 0.1);
-  block-size: 26px;
   color: rgb(var(--v-theme-primary));
-  inline-size: 26px;
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
 }
 
-.dashboard-quick-action:hover,
 .dashboard-quick-action:focus-visible {
-  border-color: rgba(var(--v-theme-primary), 0.36);
-  background-color: rgba(var(--v-theme-primary), 0.08);
-  color: rgb(var(--v-theme-primary));
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
   outline: none;
-}
-
-.dashboard-quick-action:hover .dashboard-quick-action__icon-box,
-.dashboard-quick-action:focus-visible .dashboard-quick-action__icon-box {
-  background-color: rgba(var(--v-theme-primary), 0.16);
 }
 
 .dashboard-quick-action__label {
   overflow: hidden;
   flex: 1 1 auto;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -115,14 +89,9 @@ const { visibleShortcuts, openShortcutDialog } = useShortcutTools()
   }
 
   .dashboard-quick-action {
-    block-size: 38px;
+    block-size: 36px;
     gap: 7px;
     padding: 0 9px;
-  }
-
-  .dashboard-quick-action__icon-box {
-    block-size: 24px;
-    inline-size: 24px;
   }
 
   .dashboard-quick-action__label {

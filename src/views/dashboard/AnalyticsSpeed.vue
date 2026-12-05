@@ -209,7 +209,7 @@ const { loading } = useDataRefresh(
 .dashboard-speed-icon {
   display: grid;
   place-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
   block-size: 34px;
   inline-size: 34px;
@@ -240,7 +240,7 @@ const { loading } = useDataRefresh(
 }
 
 .dashboard-speed-divider {
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   margin-block: 13px 10px;
 }
 
@@ -264,9 +264,9 @@ const { loading } = useDataRefresh(
 .dashboard-speed-stat-icon {
   display: grid;
   place-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 7px;
-  background-color: var(--mp-item-bg);
+  background-color: var(--mp-tile-bg);
   block-size: 28px;
   color: rgba(var(--v-theme-on-surface), 0.72);
   inline-size: 28px;

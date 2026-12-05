@@ -831,46 +831,6 @@ defineExpose({
       </VCardText>
     </VCard>
 
-    <!-- 高级参数与网络/TMDB 快捷矩阵：将原先隐藏在二级弹窗内的 6 大模块外显直达 -->
-    <VCard id="sec-system-advanced" class="mp-setting-card">
-      <VCardItem>
-        <template #prepend>
-          <div class="mp-setting-card__icon mp-setting-card__icon--info">
-            <VIcon icon="mdi-tune-vertical" size="18" />
-          </div>
-        </template>
-        <VCardTitle>
-          <span>高级参数与网络环境</span>
-          <span class="mp-count-pill">6 模块</span>
-        </VCardTitle>
-        <VCardSubtitle
-          >点击任一模块直接打开对应的高级系统配置面板（TMDB、代理加速、刮削策略、日志与性能）</VCardSubtitle
-        >
-      </VCardItem>
-      <VCardText>
-        <div class="system-adv-grid">
-          <div
-            v-for="nav in advancedNavItems"
-            :key="nav.value"
-            role="link"
-            tabindex="0"
-            class="system-adv-tile"
-            @click="openAdvancedTab(nav.value)"
-            @keydown.enter.prevent="openAdvancedTab(nav.value)"
-          >
-            <span class="system-adv-tile__icon">
-              <VIcon :icon="nav.icon" size="18" />
-            </span>
-            <span class="system-adv-tile__body">
-              <span class="system-adv-tile__title">{{ nav.title }}</span>
-              <span class="system-adv-tile__desc">{{ nav.desc }}</span>
-            </span>
-            <VIcon icon="mdi-chevron-right" size="17" class="system-adv-tile__arrow" />
-          </div>
-        </div>
-      </VCardText>
-    </VCard>
-
     <VCard id="sec-system-downloaders" class="mp-setting-card">
       <VCardItem>
         <template #prepend>
@@ -884,7 +844,7 @@ defineExpose({
         </VCardTitle>
         <VCardSubtitle>{{ t('setting.system.downloadersDesc') }}</VCardSubtitle>
         <template #append>
-          <VBtn size="small" color="secondary" variant="outlined" rounded="lg" prepend-icon="mdi-plus">
+          <VBtn size="small" color="secondary" variant="tonal" rounded="lg" prepend-icon="mdi-plus">
             添加下载器
             <VMenu activator="parent" close-on-content-click>
               <VList>
@@ -928,7 +888,7 @@ defineExpose({
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingDownloaders"
@@ -955,7 +915,7 @@ defineExpose({
         </VCardTitle>
         <VCardSubtitle>{{ t('setting.system.mediaServersDesc') }}</VCardSubtitle>
         <template #append>
-          <VBtn size="small" color="secondary" variant="outlined" rounded="lg" prepend-icon="mdi-plus">
+          <VBtn size="small" color="secondary" variant="tonal" rounded="lg" prepend-icon="mdi-plus">
             添加媒体服务器
             <VMenu activator="parent" close-on-content-click>
               <VList>
@@ -999,7 +959,7 @@ defineExpose({
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingMediaServers"
@@ -1085,797 +1045,826 @@ defineExpose({
             <VForm ref="advancedFormRef" @submit.prevent="() => {}">
               <!-- 1. 系统 -->
               <div v-show="activeTab === 'system'" data-advanced-tab="system" class="advanced-pane">
-                <div class="setting-group-label">运行与更新</div>
-                <div class="setting-group-card">
-                  <div class="setting-row" :title="t('setting.system.globalImageCacheHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.GLOBAL_IMAGE_CACHE"
-                      :aria-label="t('setting.system.globalImageCache')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.globalImageCache') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.globalImageCacheHint') }}</div>
+                <section class="mp-section">
+                  <div class="setting-group-label">运行与更新</div>
+                  <div class="setting-group-card">
+                    <div class="setting-row" :title="t('setting.system.globalImageCacheHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.GLOBAL_IMAGE_CACHE"
+                        :aria-label="t('setting.system.globalImageCache')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.globalImageCache') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.globalImageCacheHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.bigMemoryModeHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.BIG_MEMORY_MODE"
+                        :aria-label="t('setting.system.bigMemoryMode')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.bigMemoryMode') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.bigMemoryModeHint') }}</div>
+                      </div>
+                    </div>
+                    <div
+                      v-if="SystemSettings.Basic.DB_TYPE === 'sqlite'"
+                      class="setting-row setting-row--caution"
+                      :title="t('setting.system.dbWalEnableHint')"
+                    >
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.DB_WAL_ENABLE"
+                        :aria-label="t('setting.system.dbWalEnable')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.dbWalEnable') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.dbWalEnableHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.moviePilotAutoUpdateHint')">
+                      <VSwitch
+                        v-model="moviePilotAutoUpdate"
+                        :aria-label="t('setting.system.moviePilotAutoUpdate')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.moviePilotAutoUpdate') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.moviePilotAutoUpdateHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.autoUpdateResourceHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.AUTO_UPDATE_RESOURCE"
+                        :aria-label="t('setting.system.autoUpdateResource')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.autoUpdateResource') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.autoUpdateResourceHint') }}</div>
+                      </div>
                     </div>
                   </div>
-                  <div class="setting-row" :title="t('setting.system.bigMemoryModeHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.BIG_MEMORY_MODE"
-                      :aria-label="t('setting.system.bigMemoryMode')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.bigMemoryMode') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.bigMemoryModeHint') }}</div>
-                    </div>
-                  </div>
-                  <div
-                    v-if="SystemSettings.Basic.DB_TYPE === 'sqlite'"
-                    class="setting-row"
-                    :title="t('setting.system.dbWalEnableHint')"
-                  >
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.DB_WAL_ENABLE"
-                      :aria-label="t('setting.system.dbWalEnable')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.dbWalEnable') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.dbWalEnableHint') }}</div>
-                    </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.moviePilotAutoUpdateHint')">
-                    <VSwitch
-                      v-model="moviePilotAutoUpdate"
-                      :aria-label="t('setting.system.moviePilotAutoUpdate')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.moviePilotAutoUpdate') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.moviePilotAutoUpdateHint') }}</div>
-                    </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.autoUpdateResourceHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.AUTO_UPDATE_RESOURCE"
-                      :aria-label="t('setting.system.autoUpdateResource')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.autoUpdateResource') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.autoUpdateResourceHint') }}</div>
-                    </div>
-                  </div>
-                </div>
+                </section>
 
-                <div class="setting-group-label">匿名统计共享</div>
-                <div class="setting-group-card">
-                  <div class="setting-row" :title="t('setting.system.subscribeStatisticShareHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.SUBSCRIBE_STATISTIC_SHARE"
-                      :aria-label="t('setting.system.subscribeStatisticShare')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.subscribeStatisticShare') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.subscribeStatisticShareHint') }}</div>
+                <section class="mp-section">
+                  <div class="setting-group-label">匿名统计共享</div>
+                  <div class="setting-group-card">
+                    <div class="setting-row" :title="t('setting.system.subscribeStatisticShareHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.SUBSCRIBE_STATISTIC_SHARE"
+                        :aria-label="t('setting.system.subscribeStatisticShare')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.subscribeStatisticShare') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.subscribeStatisticShareHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.pluginStatisticShareHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.PLUGIN_STATISTIC_SHARE"
+                        :aria-label="t('setting.system.pluginStatisticShare')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.pluginStatisticShare') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.pluginStatisticShareHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.usageStatisticShareHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.USAGE_STATISTIC_SHARE"
+                        :aria-label="t('setting.system.usageStatisticShare')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.usageStatisticShare') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.usageStatisticShareHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.workflowStatisticShareHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.WORKFLOW_STATISTIC_SHARE"
+                        :aria-label="t('setting.system.workflowStatisticShare')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.workflowStatisticShare') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.workflowStatisticShareHint') }}</div>
+                      </div>
                     </div>
                   </div>
-                  <div class="setting-row" :title="t('setting.system.pluginStatisticShareHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.PLUGIN_STATISTIC_SHARE"
-                      :aria-label="t('setting.system.pluginStatisticShare')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.pluginStatisticShare') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.pluginStatisticShareHint') }}</div>
-                    </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.usageStatisticShareHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.USAGE_STATISTIC_SHARE"
-                      :aria-label="t('setting.system.usageStatisticShare')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.usageStatisticShare') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.usageStatisticShareHint') }}</div>
-                    </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.workflowStatisticShareHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.WORKFLOW_STATISTIC_SHARE"
-                      :aria-label="t('setting.system.workflowStatisticShare')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.workflowStatisticShare') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.workflowStatisticShareHint') }}</div>
-                    </div>
-                  </div>
-                </div>
+                </section>
               </div>
 
               <!-- 2. 媒体 -->
               <div v-show="activeTab === 'media'" data-advanced-tab="media" class="advanced-pane">
-                <div class="setting-group-label">识别数据源与 TMDB 服务</div>
-                <div class="setting-fields-card">
-                  <VRow>
-                    <VCol cols="12" md="6">
-                      <VSelect
-                        v-model="SystemSettings.Advanced.RECOGNIZE_SOURCE"
-                        :label="t('setting.system.recognizeSource')"
-                        :hint="t('setting.system.recognizeSourceHint')"
-                        :items="recognizeSourceItems"
-                        prepend-inner-icon="mdi-database-search-outline"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VCombobox
-                        v-model="SystemSettings.Advanced.TMDB_API_DOMAIN"
-                        :label="t('setting.system.tmdbApiDomain')"
-                        :hint="t('setting.system.tmdbApiDomainHint')"
-                        :placeholder="t('setting.system.tmdbApiDomainPlaceholder')"
-                        :items="['api.themoviedb.org', 'api.tmdb.org']"
-                        :rules="[
-                          (v: string | null) => v === null || !!v?.trim() || t('setting.system.tmdbApiDomainRequired'),
-                        ]"
-                        prepend-inner-icon="mdi-api"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model="SystemSettings.Advanced.TMDB_API_KEY"
-                        :label="t('setting.system.tmdbApiKey')"
-                        :hint="t('setting.system.tmdbApiKeyHint')"
-                        :placeholder="t('setting.system.tmdbApiKeyPlaceholder')"
-                        :rules="[
-                          (v: string | null) => v === null || !!v?.trim() || t('setting.system.tmdbApiKeyRequired'),
-                        ]"
-                        prepend-inner-icon="mdi-key-variant"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VCombobox
-                        v-model="SystemSettings.Advanced.TMDB_IMAGE_DOMAIN"
-                        :label="t('setting.system.tmdbImageDomain')"
-                        :hint="t('setting.system.tmdbImageDomainHint')"
-                        :placeholder="t('setting.system.tmdbImageDomainPlaceholder')"
-                        :items="['image.tmdb.org']"
-                        :rules="[
-                          (v: string | null) =>
-                            v === null || !!v?.trim() || t('setting.system.tmdbImageDomainRequired'),
-                        ]"
-                        prepend-inner-icon="mdi-image"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VSelect
-                        v-model="SystemSettings.Advanced.TMDB_LOCALE"
-                        :label="t('setting.system.tmdbLocale')"
-                        :hint="t('setting.system.tmdbLocaleHint')"
-                        :placeholder="t('setting.system.tmdbLocalePlaceholder')"
-                        :items="tmdbLanguageItems"
-                        prepend-inner-icon="mdi-translate"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model="SystemSettings.Advanced.META_CACHE_EXPIRE"
-                        :label="t('setting.system.metaCacheExpire')"
-                        :hint="t('setting.system.metaCacheExpireHint')"
-                        min="0"
-                        type="number"
-                        :suffix="t('setting.system.hour')"
-                        :rules="[
-                          (v: any) => v === 0 || !!v || t('setting.system.metaCacheExpireRequired'),
-                          (v: any) => v >= 0 || t('setting.system.metaCacheExpireMin'),
-                        ]"
-                        prepend-inner-icon="mdi-timer"
-                      />
-                    </VCol>
-                  </VRow>
-                </div>
-
-                <div class="setting-group-label">识别与刮削选项</div>
-                <div class="setting-group-card">
-                  <div class="setting-row" :title="t('setting.system.scrapFollowTmdbHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.SCRAP_FOLLOW_TMDB"
-                      :aria-label="t('setting.system.scrapFollowTmdb')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.scrapFollowTmdb') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.scrapFollowTmdbHint') }}</div>
-                    </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.scrapOriginalImageHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.TMDB_SCRAP_ORIGINAL_IMAGE"
-                      :aria-label="t('setting.system.scrapOriginalImage')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.scrapOriginalImage') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.scrapOriginalImageHint') }}</div>
-                    </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.recognizePluginFirstHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.RECOGNIZE_PLUGIN_FIRST"
-                      :aria-label="t('setting.system.recognizePluginFirst')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.recognizePluginFirst') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.recognizePluginFirstHint') }}</div>
-                    </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.mediaRecognizeShareHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.MEDIA_RECOGNIZE_SHARE"
-                      :aria-label="t('setting.system.mediaRecognizeShare')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.mediaRecognizeShare') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.mediaRecognizeShareHint') }}</div>
-                    </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.fanartEnableHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.FANART_ENABLE"
-                      :aria-label="t('setting.system.fanartEnable')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.fanartEnable') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.fanartEnableHint') }}</div>
-                    </div>
-                  </div>
-                  <div v-if="SystemSettings.Advanced.FANART_ENABLE" class="setting-row setting-row--block">
-                    <VSelect
-                      v-model="fanartLanguageSelection"
-                      :label="t('setting.system.fanartLang')"
-                      :hint="t('setting.system.fanartLangHint')"
-                      :items="fanartLanguageItems"
-                      multiple
-                      chips
-                      closable-chips
-                      prepend-inner-icon="mdi-translate"
-                    />
-                  </div>
-                </div>
-
-                <!-- 刮削开关设置 -->
-                <VExpansionPanels class="setting-expansion">
-                  <VExpansionPanel elevation="0">
-                    <VExpansionPanelTitle class="setting-expansion__title">
-                      <VIcon icon="mdi-checkbox-multiple-outline" size="18" class="me-2" />
-                      <span>{{ t('setting.system.scrapingSwitchSettings') }}</span>
-                      <VTooltip location="bottom" open-delay="200">
-                        <template #activator="{ props: tooltipProps }">
-                          <VBtn
-                            v-bind="tooltipProps"
-                            icon="mdi-help-circle-outline"
-                            size="x-small"
-                            variant="text"
-                            color="default"
-                            class="ms-1"
-                            @click.stop
-                          />
-                        </template>
-                        <div class="d-flex flex-column gap-2 py-2">
-                          <div class="d-flex align-center">
-                            <VIcon icon="mdi-file-remove" color="error" class="mr-2" />
-                            <span>{{ t('setting.system.policy.skipDesc') }}</span>
-                          </div>
-                          <div class="d-flex align-center">
-                            <VIcon icon="mdi-file-plus" color="success" class="mr-2" />
-                            <span>{{ t('setting.system.policy.missingOnlyDesc') }}</span>
-                          </div>
-                          <div class="d-flex align-center">
-                            <VIcon icon="mdi-file-replace" color="primary" class="mr-2" />
-                            <span>{{ t('setting.system.policy.overwriteDesc') }}</span>
-                          </div>
-                        </div>
-                      </VTooltip>
-                    </VExpansionPanelTitle>
-                    <VExpansionPanelText>
-                      <div
-                        v-for="(section, sIdx) in scrapingConfig"
-                        :key="section.section"
-                        class="scraping-section"
-                        :class="{ 'scraping-section--bordered': sIdx > 0 }"
-                      >
-                        <div class="scraping-section__title">
-                          {{ t(`setting.system.${section.section}`) }}
-                        </div>
-                        <div class="scraping-section__grid">
-                          <div v-for="item in section.items" :key="item.key" class="scraping-policy-item">
-                            <span class="scraping-policy-item__label">{{ t(item.label) }}</span>
-                            <div
-                              class="mp-segmented scraping-policy-segmented"
-                              role="radiogroup"
-                              :aria-label="`${t(`setting.system.${section.section}`)} - ${t(item.label)}`"
-                            >
-                              <button
-                                v-for="opt in scrapingPolicyOptions"
-                                :key="opt.value"
-                                type="button"
-                                role="radio"
-                                :aria-checked="ScrapingPolicies[item.key] === opt.value"
-                                :aria-label="opt.label"
-                                :title="opt.label"
-                                class="mp-segmented__btn scraping-policy-segmented__btn"
-                                :class="[
-                                  `scraping-policy-segmented__btn--${opt.value}`,
-                                  { 'is-active': ScrapingPolicies[item.key] === opt.value },
-                                ]"
-                                @click="ScrapingPolicies[item.key] = opt.value"
-                              >
-                                <VIcon :icon="opt.icon" size="14" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </VExpansionPanelText>
-                  </VExpansionPanel>
-                </VExpansionPanels>
-              </div>
-
-              <!-- 3. 网络 -->
-              <div v-show="activeTab === 'network'" data-advanced-tab="network" class="advanced-pane">
-                <div class="setting-group-label">代理与加速镜像</div>
-                <div class="setting-fields-card">
-                  <VRow>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model="SystemSettings.Advanced.PROXY_HOST"
-                        :label="t('setting.system.proxyHost')"
-                        placeholder="http://127.0.0.1:7890"
-                        :hint="t('setting.system.proxyHostHint')"
-                        prepend-inner-icon="mdi-server-network"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VCombobox
-                        v-model="githubProxyDisplay"
-                        :label="t('setting.system.githubProxy')"
-                        :placeholder="t('setting.system.githubProxyPlaceholder')"
-                        :hint="t('setting.system.githubProxyHint')"
-                        :items="githubMirrorsItems"
-                        clearable
-                        prepend-inner-icon="mdi-github"
-                      />
-                    </VCol>
-                    <VCol cols="12">
-                      <VCombobox
-                        v-model="pipProxyDisplay"
-                        :label="t('setting.system.pipProxy')"
-                        :placeholder="t('setting.system.pipProxyPlaceholder')"
-                        :hint="t('setting.system.pipProxyHint')"
-                        :items="pipMirrorsItems"
-                        clearable
-                        prepend-inner-icon="mdi-package"
-                      />
-                    </VCol>
-                  </VRow>
-                </div>
-
-                <div class="setting-group-label">DNS over HTTPS</div>
-                <div class="setting-group-card">
-                  <div class="setting-row" :title="t('setting.system.dohEnableHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.DOH_ENABLE"
-                      :aria-label="t('setting.system.dohEnable')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.dohEnable') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.dohEnableHint') }}</div>
-                    </div>
-                  </div>
-                  <div v-show="SystemSettings.Advanced.DOH_ENABLE" class="setting-row setting-row--block">
+                <section class="mp-section">
+                  <div class="setting-group-label">识别数据源与 TMDB 服务</div>
+                  <div class="setting-fields-card mp-well">
                     <VRow>
-                      <VCol cols="12">
-                        <VTextarea
-                          v-model="SystemSettings.Advanced.DOH_RESOLVERS"
-                          :label="t('setting.system.dohResolvers')"
-                          :placeholder="t('setting.system.dohResolversPlaceholder')"
-                          :hint="t('setting.system.dohResolversHint')"
-                          rows="2"
-                          auto-grow
-                          prepend-inner-icon="mdi-dns"
+                      <VCol cols="12" md="6">
+                        <VSelect
+                          v-model="SystemSettings.Advanced.RECOGNIZE_SOURCE"
+                          :label="t('setting.system.recognizeSource')"
+                          :hint="t('setting.system.recognizeSourceHint')"
+                          :items="recognizeSourceItems"
+                          prepend-inner-icon="mdi-database-search-outline"
                         />
                       </VCol>
-                      <VCol cols="12">
-                        <VTextarea
-                          v-model="SystemSettings.Advanced.DOH_DOMAINS"
-                          :label="t('setting.system.dohDomains')"
-                          :placeholder="t('setting.system.dohDomainsPlaceholder')"
-                          :hint="t('setting.system.dohDomainsHint')"
-                          rows="2"
-                          auto-grow
-                          prepend-inner-icon="mdi-domain"
+                      <VCol cols="12" md="6">
+                        <VCombobox
+                          v-model="SystemSettings.Advanced.TMDB_API_DOMAIN"
+                          :label="t('setting.system.tmdbApiDomain')"
+                          :hint="t('setting.system.tmdbApiDomainHint')"
+                          :placeholder="t('setting.system.tmdbApiDomainPlaceholder')"
+                          :items="['api.themoviedb.org', 'api.tmdb.org']"
+                          :rules="[
+                            (v: string | null) =>
+                              v === null || !!v?.trim() || t('setting.system.tmdbApiDomainRequired'),
+                          ]"
+                          prepend-inner-icon="mdi-api"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model="SystemSettings.Advanced.TMDB_API_KEY"
+                          :label="t('setting.system.tmdbApiKey')"
+                          :hint="t('setting.system.tmdbApiKeyHint')"
+                          :placeholder="t('setting.system.tmdbApiKeyPlaceholder')"
+                          :rules="[
+                            (v: string | null) => v === null || !!v?.trim() || t('setting.system.tmdbApiKeyRequired'),
+                          ]"
+                          prepend-inner-icon="mdi-key-variant"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VCombobox
+                          v-model="SystemSettings.Advanced.TMDB_IMAGE_DOMAIN"
+                          :label="t('setting.system.tmdbImageDomain')"
+                          :hint="t('setting.system.tmdbImageDomainHint')"
+                          :placeholder="t('setting.system.tmdbImageDomainPlaceholder')"
+                          :items="['image.tmdb.org']"
+                          :rules="[
+                            (v: string | null) =>
+                              v === null || !!v?.trim() || t('setting.system.tmdbImageDomainRequired'),
+                          ]"
+                          prepend-inner-icon="mdi-image"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VSelect
+                          v-model="SystemSettings.Advanced.TMDB_LOCALE"
+                          :label="t('setting.system.tmdbLocale')"
+                          :hint="t('setting.system.tmdbLocaleHint')"
+                          :placeholder="t('setting.system.tmdbLocalePlaceholder')"
+                          :items="tmdbLanguageItems"
+                          prepend-inner-icon="mdi-translate"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model="SystemSettings.Advanced.META_CACHE_EXPIRE"
+                          :label="t('setting.system.metaCacheExpire')"
+                          :hint="t('setting.system.metaCacheExpireHint')"
+                          min="0"
+                          type="number"
+                          :suffix="t('setting.system.hour')"
+                          :rules="[
+                            (v: any) => v === 0 || !!v || t('setting.system.metaCacheExpireRequired'),
+                            (v: any) => v >= 0 || t('setting.system.metaCacheExpireMin'),
+                          ]"
+                          prepend-inner-icon="mdi-timer"
                         />
                       </VCol>
                     </VRow>
                   </div>
-                </div>
+                </section>
 
-                <VExpansionPanels class="setting-expansion">
-                  <VExpansionPanel elevation="0">
-                    <VExpansionPanelTitle class="setting-expansion__title">
-                      <VIcon icon="mdi-shield-check-outline" size="18" class="me-2" />
-                      <span>{{ t('setting.system.securityImageDomains') }}</span>
-                    </VExpansionPanelTitle>
-                    <VExpansionPanelText>
-                      <div class="d-flex flex-wrap gap-2 mb-3">
-                        <VChip
-                          v-for="(domain, index) in SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS"
-                          :key="index"
-                          size="small"
-                          variant="tonal"
-                          closable
-                          @click:close="SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS.splice(index, 1)"
-                        >
-                          {{ domain }}
-                        </VChip>
-                        <VChip
-                          v-if="SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS.length === 0"
-                          size="small"
-                          variant="tonal"
-                          color="warning"
-                        >
-                          {{ t('setting.system.noSecurityImageDomains') }}
-                        </VChip>
+                <section class="mp-section">
+                  <div class="setting-group-label">识别与刮削选项</div>
+                  <div class="setting-group-card">
+                    <div class="setting-row" :title="t('setting.system.scrapFollowTmdbHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.SCRAP_FOLLOW_TMDB"
+                        :aria-label="t('setting.system.scrapFollowTmdb')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.scrapFollowTmdb') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.scrapFollowTmdbHint') }}</div>
                       </div>
-                      <div class="d-flex align-center gap-2">
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.scrapOriginalImageHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.TMDB_SCRAP_ORIGINAL_IMAGE"
+                        :aria-label="t('setting.system.scrapOriginalImage')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.scrapOriginalImage') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.scrapOriginalImageHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.recognizePluginFirstHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.RECOGNIZE_PLUGIN_FIRST"
+                        :aria-label="t('setting.system.recognizePluginFirst')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.recognizePluginFirst') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.recognizePluginFirstHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.mediaRecognizeShareHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.MEDIA_RECOGNIZE_SHARE"
+                        :aria-label="t('setting.system.mediaRecognizeShare')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.mediaRecognizeShare') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.mediaRecognizeShareHint') }}</div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="t('setting.system.fanartEnableHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.FANART_ENABLE"
+                        :aria-label="t('setting.system.fanartEnable')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.fanartEnable') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.fanartEnableHint') }}</div>
+                      </div>
+                    </div>
+                    <div v-if="SystemSettings.Advanced.FANART_ENABLE" class="setting-row setting-row--block">
+                      <VSelect
+                        v-model="fanartLanguageSelection"
+                        :label="t('setting.system.fanartLang')"
+                        :hint="t('setting.system.fanartLangHint')"
+                        :items="fanartLanguageItems"
+                        multiple
+                        chips
+                        closable-chips
+                        prepend-inner-icon="mdi-translate"
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                <!-- 刮削开关设置 -->
+                <section class="mp-section">
+                  <VExpansionPanels class="setting-expansion mp-well">
+                    <VExpansionPanel elevation="0" class="app-surface-borderless">
+                      <VExpansionPanelTitle class="setting-expansion__title">
+                        <VIcon icon="mdi-checkbox-multiple-outline" size="18" class="me-2" />
+                        <span>{{ t('setting.system.scrapingSwitchSettings') }}</span>
+                        <VTooltip location="bottom" open-delay="200">
+                          <template #activator="{ props: tooltipProps }">
+                            <VBtn
+                              v-bind="tooltipProps"
+                              icon="mdi-help-circle-outline"
+                              size="x-small"
+                              variant="text"
+                              color="default"
+                              class="ms-1"
+                              @click.stop
+                            />
+                          </template>
+                          <div class="d-flex flex-column gap-2 py-2">
+                            <div class="d-flex align-center">
+                              <VIcon icon="mdi-file-remove" color="error" class="mr-2" />
+                              <span>{{ t('setting.system.policy.skipDesc') }}</span>
+                            </div>
+                            <div class="d-flex align-center">
+                              <VIcon icon="mdi-file-plus" color="success" class="mr-2" />
+                              <span>{{ t('setting.system.policy.missingOnlyDesc') }}</span>
+                            </div>
+                            <div class="d-flex align-center">
+                              <VIcon icon="mdi-file-replace" color="primary" class="mr-2" />
+                              <span>{{ t('setting.system.policy.overwriteDesc') }}</span>
+                            </div>
+                          </div>
+                        </VTooltip>
+                      </VExpansionPanelTitle>
+                      <VExpansionPanelText>
+                        <div
+                          v-for="(section, sIdx) in scrapingConfig"
+                          :key="section.section"
+                          class="scraping-section"
+                          :class="{ 'scraping-section--bordered': sIdx > 0 }"
+                        >
+                          <div class="scraping-section__title">
+                            {{ t(`setting.system.${section.section}`) }}
+                          </div>
+                          <div class="scraping-section__grid">
+                            <div v-for="item in section.items" :key="item.key" class="scraping-policy-item">
+                              <span class="scraping-policy-item__label">{{ t(item.label) }}</span>
+                              <div
+                                class="mp-segmented scraping-policy-segmented"
+                                role="radiogroup"
+                                :aria-label="`${t(`setting.system.${section.section}`)} - ${t(item.label)}`"
+                              >
+                                <button
+                                  v-for="opt in scrapingPolicyOptions"
+                                  :key="opt.value"
+                                  type="button"
+                                  role="radio"
+                                  :aria-checked="ScrapingPolicies[item.key] === opt.value"
+                                  :aria-label="opt.label"
+                                  :title="opt.label"
+                                  class="mp-segmented__btn scraping-policy-segmented__btn"
+                                  :class="[
+                                    `scraping-policy-segmented__btn--${opt.value}`,
+                                    { 'is-active': ScrapingPolicies[item.key] === opt.value },
+                                  ]"
+                                  @click="ScrapingPolicies[item.key] = opt.value"
+                                >
+                                  <VIcon :icon="opt.icon" size="14" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </VExpansionPanelText>
+                    </VExpansionPanel>
+                  </VExpansionPanels>
+                </section>
+              </div>
+
+              <!-- 3. 网络 -->
+              <div v-show="activeTab === 'network'" data-advanced-tab="network" class="advanced-pane">
+                <section class="mp-section">
+                  <div class="setting-group-label">代理与加速镜像</div>
+                  <div class="setting-fields-card mp-well">
+                    <VRow>
+                      <VCol cols="12" md="6">
                         <VTextField
-                          v-model="newSecurityDomain"
-                          :placeholder="t('setting.system.securityImageDomainAdd')"
-                          hide-details
-                          density="compact"
-                          prepend-inner-icon="mdi-shield-check-outline"
-                          @keyup.enter="addSecurityDomain"
+                          v-model="SystemSettings.Advanced.PROXY_HOST"
+                          :label="t('setting.system.proxyHost')"
+                          placeholder="http://127.0.0.1:7890"
+                          :hint="t('setting.system.proxyHostHint')"
+                          prepend-inner-icon="mdi-server-network"
                         />
-                        <VBtn
-                          size="small"
-                          color="primary"
-                          variant="tonal"
-                          rounded="lg"
-                          prepend-icon="mdi-plus"
-                          :disabled="!newSecurityDomain"
-                          @click="addSecurityDomain"
-                        >
-                          添加
-                        </VBtn>
-                      </div>
-
-                      <VDivider class="my-4" />
-
-                      <div class="setting-row__title mb-1">
-                        {{ t('setting.system.imageProxyAllowedPrivateRanges') }}
-                      </div>
-                      <div class="setting-row__desc mb-3">
-                        {{ t('setting.system.imageProxyAllowedPrivateRangesHint') }}
-                      </div>
-                      <div class="d-flex flex-wrap gap-2 mb-3">
-                        <VChip
-                          v-for="(range, index) in SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES"
-                          :key="index"
-                          size="small"
-                          variant="tonal"
-                          closable
-                          @click:close="SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES.splice(index, 1)"
-                        >
-                          {{ range }}
-                        </VChip>
-                        <VChip
-                          v-if="SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES.length === 0"
-                          size="small"
-                          variant="tonal"
-                          color="warning"
-                        >
-                          {{ t('setting.system.noImageProxyAllowedPrivateRanges') }}
-                        </VChip>
-                      </div>
-                      <div class="d-flex align-center gap-2">
-                        <VTextField
-                          v-model="newImageProxyAllowedPrivateRange"
-                          :placeholder="t('setting.system.imageProxyAllowedPrivateRangeAdd')"
-                          hide-details
-                          density="compact"
-                          prepend-inner-icon="mdi-ip-network-outline"
-                          @keyup.enter="addImageProxyAllowedPrivateRange"
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VCombobox
+                          v-model="githubProxyDisplay"
+                          :label="t('setting.system.githubProxy')"
+                          :placeholder="t('setting.system.githubProxyPlaceholder')"
+                          :hint="t('setting.system.githubProxyHint')"
+                          :items="githubMirrorsItems"
+                          clearable
+                          prepend-inner-icon="mdi-github"
                         />
-                        <VBtn
-                          size="small"
-                          color="primary"
-                          variant="tonal"
-                          rounded="lg"
-                          prepend-icon="mdi-plus"
-                          :disabled="!newImageProxyAllowedPrivateRange"
-                          @click="addImageProxyAllowedPrivateRange"
-                        >
-                          添加
-                        </VBtn>
+                      </VCol>
+                      <VCol cols="12">
+                        <VCombobox
+                          v-model="pipProxyDisplay"
+                          :label="t('setting.system.pipProxy')"
+                          :placeholder="t('setting.system.pipProxyPlaceholder')"
+                          :hint="t('setting.system.pipProxyHint')"
+                          :items="pipMirrorsItems"
+                          clearable
+                          prepend-inner-icon="mdi-package"
+                        />
+                      </VCol>
+                    </VRow>
+                  </div>
+                </section>
+
+                <section class="mp-section">
+                  <div class="setting-group-label">DNS over HTTPS</div>
+                  <div class="setting-group-card">
+                    <div class="setting-row" :title="t('setting.system.dohEnableHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.DOH_ENABLE"
+                        :aria-label="t('setting.system.dohEnable')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.dohEnable') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.dohEnableHint') }}</div>
                       </div>
-                    </VExpansionPanelText>
-                  </VExpansionPanel>
-                </VExpansionPanels>
+                    </div>
+                    <div v-show="SystemSettings.Advanced.DOH_ENABLE" class="setting-row setting-row--block">
+                      <VRow>
+                        <VCol cols="12">
+                          <VTextarea
+                            v-model="SystemSettings.Advanced.DOH_RESOLVERS"
+                            :label="t('setting.system.dohResolvers')"
+                            :placeholder="t('setting.system.dohResolversPlaceholder')"
+                            :hint="t('setting.system.dohResolversHint')"
+                            rows="2"
+                            auto-grow
+                            prepend-inner-icon="mdi-dns"
+                          />
+                        </VCol>
+                        <VCol cols="12">
+                          <VTextarea
+                            v-model="SystemSettings.Advanced.DOH_DOMAINS"
+                            :label="t('setting.system.dohDomains')"
+                            :placeholder="t('setting.system.dohDomainsPlaceholder')"
+                            :hint="t('setting.system.dohDomainsHint')"
+                            rows="2"
+                            auto-grow
+                            prepend-inner-icon="mdi-domain"
+                          />
+                        </VCol>
+                      </VRow>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="mp-section">
+                  <VExpansionPanels class="setting-expansion mp-well">
+                    <VExpansionPanel elevation="0" class="app-surface-borderless">
+                      <VExpansionPanelTitle class="setting-expansion__title">
+                        <VIcon icon="mdi-shield-check-outline" size="18" class="me-2" />
+                        <span>{{ t('setting.system.securityImageDomains') }}</span>
+                      </VExpansionPanelTitle>
+                      <VExpansionPanelText>
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                          <VChip
+                            v-for="(domain, index) in SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS"
+                            :key="index"
+                            size="small"
+                            variant="tonal"
+                            closable
+                            @click:close="SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS.splice(index, 1)"
+                          >
+                            {{ domain }}
+                          </VChip>
+                          <VChip
+                            v-if="SystemSettings.Advanced.SECURITY_IMAGE_DOMAINS.length === 0"
+                            size="small"
+                            variant="tonal"
+                            color="warning"
+                          >
+                            {{ t('setting.system.noSecurityImageDomains') }}
+                          </VChip>
+                        </div>
+                        <div class="d-flex align-center gap-2">
+                          <VTextField
+                            v-model="newSecurityDomain"
+                            :placeholder="t('setting.system.securityImageDomainAdd')"
+                            hide-details
+                            density="compact"
+                            prepend-inner-icon="mdi-shield-check-outline"
+                            @keyup.enter="addSecurityDomain"
+                          />
+                          <VBtn
+                            size="small"
+                            color="primary"
+                            variant="tonal"
+                            rounded="lg"
+                            prepend-icon="mdi-plus"
+                            :disabled="!newSecurityDomain"
+                            @click="addSecurityDomain"
+                          >
+                            添加
+                          </VBtn>
+                        </div>
+
+                        <hr class="mp-hairline my-4" />
+
+                        <div class="setting-row__title mb-1">
+                          {{ t('setting.system.imageProxyAllowedPrivateRanges') }}
+                        </div>
+                        <div class="setting-row__desc mb-3">
+                          {{ t('setting.system.imageProxyAllowedPrivateRangesHint') }}
+                        </div>
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                          <VChip
+                            v-for="(range, index) in SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES"
+                            :key="index"
+                            size="small"
+                            variant="tonal"
+                            closable
+                            @click:close="SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES.splice(index, 1)"
+                          >
+                            {{ range }}
+                          </VChip>
+                          <VChip
+                            v-if="SystemSettings.Advanced.IMAGE_PROXY_ALLOWED_PRIVATE_RANGES.length === 0"
+                            size="small"
+                            variant="tonal"
+                            color="warning"
+                          >
+                            {{ t('setting.system.noImageProxyAllowedPrivateRanges') }}
+                          </VChip>
+                        </div>
+                        <div class="d-flex align-center gap-2">
+                          <VTextField
+                            v-model="newImageProxyAllowedPrivateRange"
+                            :placeholder="t('setting.system.imageProxyAllowedPrivateRangeAdd')"
+                            hide-details
+                            density="compact"
+                            prepend-inner-icon="mdi-ip-network-outline"
+                            @keyup.enter="addImageProxyAllowedPrivateRange"
+                          />
+                          <VBtn
+                            size="small"
+                            color="primary"
+                            variant="tonal"
+                            rounded="lg"
+                            prepend-icon="mdi-plus"
+                            :disabled="!newImageProxyAllowedPrivateRange"
+                            @click="addImageProxyAllowedPrivateRange"
+                          >
+                            添加
+                          </VBtn>
+                        </div>
+                      </VExpansionPanelText>
+                    </VExpansionPanel>
+                  </VExpansionPanels>
+                </section>
               </div>
 
               <!-- 4. 数据 -->
               <div v-show="activeTab === 'data'" data-advanced-tab="data" class="advanced-pane">
-                <div class="setting-group-label">自动数据清理</div>
-                <div class="setting-group-card">
-                  <div class="setting-row" :title="t('setting.system.dataCleanupEnableHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.DATA_CLEANUP_ENABLE"
-                      :aria-label="t('setting.system.dataCleanupEnable')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.dataCleanupEnable') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.dataCleanupEnableHint') }}</div>
+                <section class="mp-section">
+                  <div class="setting-group-label">自动数据清理</div>
+                  <div class="setting-group-card">
+                    <div class="setting-row" :title="t('setting.system.dataCleanupEnableHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.DATA_CLEANUP_ENABLE"
+                        :aria-label="t('setting.system.dataCleanupEnable')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.dataCleanupEnable') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.dataCleanupEnableHint') }}</div>
+                      </div>
                     </div>
                   </div>
-                </div>
+                </section>
 
-                <div v-if="SystemSettings.Advanced.DATA_CLEANUP_ENABLE" class="setting-fields-card">
-                  <VRow>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model.number="SystemSettings.Advanced.DATA_CLEANUP_MESSAGE_DAYS"
-                        :label="t('setting.system.dataCleanupMessageDays')"
-                        :hint="t('setting.system.dataCleanupMessageDaysHint')"
-                        min="0"
-                        type="number"
-                        :suffix="t('setting.system.day')"
-                        :rules="dataCleanupFieldRules"
-                        prepend-inner-icon="mdi-email-outline"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model.number="SystemSettings.Advanced.DATA_CLEANUP_DOWNLOAD_HISTORY_DAYS"
-                        :label="t('setting.system.dataCleanupDownloadHistoryDays')"
-                        :hint="t('setting.system.dataCleanupDownloadHistoryDaysHint')"
-                        min="0"
-                        type="number"
-                        :suffix="t('setting.system.day')"
-                        :rules="dataCleanupFieldRules"
-                        prepend-inner-icon="mdi-download-circle-outline"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model.number="SystemSettings.Advanced.DATA_CLEANUP_SITE_USERDATA_DAYS"
-                        :label="t('setting.system.dataCleanupSiteUserDataDays')"
-                        :hint="t('setting.system.dataCleanupSiteUserDataDaysHint')"
-                        min="0"
-                        type="number"
-                        :suffix="t('setting.system.day')"
-                        :rules="dataCleanupFieldRules"
-                        prepend-inner-icon="mdi-chart-line"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model.number="SystemSettings.Advanced.DATA_CLEANUP_TRANSFER_HISTORY_DAYS"
-                        :label="t('setting.system.dataCleanupTransferHistoryDays')"
-                        :hint="t('setting.system.dataCleanupTransferHistoryDaysHint')"
-                        min="0"
-                        type="number"
-                        :suffix="t('setting.system.day')"
-                        :rules="dataCleanupFieldRules"
-                        prepend-inner-icon="mdi-swap-horizontal"
-                      />
-                    </VCol>
-                  </VRow>
-                </div>
+                <section v-if="SystemSettings.Advanced.DATA_CLEANUP_ENABLE" class="mp-section">
+                  <div class="setting-fields-card mp-well">
+                    <VRow>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model.number="SystemSettings.Advanced.DATA_CLEANUP_MESSAGE_DAYS"
+                          :label="t('setting.system.dataCleanupMessageDays')"
+                          :hint="t('setting.system.dataCleanupMessageDaysHint')"
+                          min="0"
+                          type="number"
+                          :suffix="t('setting.system.day')"
+                          :rules="dataCleanupFieldRules"
+                          prepend-inner-icon="mdi-email-outline"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model.number="SystemSettings.Advanced.DATA_CLEANUP_DOWNLOAD_HISTORY_DAYS"
+                          :label="t('setting.system.dataCleanupDownloadHistoryDays')"
+                          :hint="t('setting.system.dataCleanupDownloadHistoryDaysHint')"
+                          min="0"
+                          type="number"
+                          :suffix="t('setting.system.day')"
+                          :rules="dataCleanupFieldRules"
+                          prepend-inner-icon="mdi-download-circle-outline"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model.number="SystemSettings.Advanced.DATA_CLEANUP_SITE_USERDATA_DAYS"
+                          :label="t('setting.system.dataCleanupSiteUserDataDays')"
+                          :hint="t('setting.system.dataCleanupSiteUserDataDaysHint')"
+                          min="0"
+                          type="number"
+                          :suffix="t('setting.system.day')"
+                          :rules="dataCleanupFieldRules"
+                          prepend-inner-icon="mdi-chart-line"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model.number="SystemSettings.Advanced.DATA_CLEANUP_TRANSFER_HISTORY_DAYS"
+                          :label="t('setting.system.dataCleanupTransferHistoryDays')"
+                          :hint="t('setting.system.dataCleanupTransferHistoryDaysHint')"
+                          min="0"
+                          type="number"
+                          :suffix="t('setting.system.day')"
+                          :rules="dataCleanupFieldRules"
+                          prepend-inner-icon="mdi-swap-horizontal"
+                        />
+                      </VCol>
+                    </VRow>
+                  </div>
+                </section>
               </div>
 
               <!-- 5. 日志 -->
               <div v-show="activeTab === 'log'" data-advanced-tab="log" class="advanced-pane">
-                <div class="setting-group-label">调试模式</div>
-                <div class="setting-group-card">
-                  <div class="setting-row" :title="t('setting.system.debugHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.DEBUG"
-                      :aria-label="t('setting.system.debug')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.debug') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.debugHint') }}</div>
+                <section class="mp-section">
+                  <div class="setting-group-label">调试模式</div>
+                  <div class="setting-group-card">
+                    <div class="setting-row" :title="t('setting.system.debugHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.DEBUG"
+                        :aria-label="t('setting.system.debug')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.debug') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.debugHint') }}</div>
+                      </div>
                     </div>
                   </div>
-                </div>
+                </section>
 
-                <div class="setting-group-label">日志轮转与格式</div>
-                <div class="setting-fields-card">
-                  <VRow>
-                    <VCol v-if="!SystemSettings.Advanced.DEBUG" cols="12" md="6">
-                      <VSelect
-                        v-model="SystemSettings.Advanced.LOG_LEVEL"
-                        :label="t('setting.system.logLevel')"
-                        :hint="t('setting.system.logLevelHint')"
-                        :items="logLevelItems"
-                        prepend-inner-icon="mdi-format-list-bulleted"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model="SystemSettings.Advanced.LOG_MAX_FILE_SIZE"
-                        :label="t('setting.system.logMaxFileSize')"
-                        :hint="t('setting.system.logMaxFileSizeHint')"
-                        min="1"
-                        type="number"
-                        :suffix="t('setting.system.mb')"
-                        :rules="[
-                          (v: any) => v === 0 || !!v || t('setting.system.logMaxFileSizeRequired'),
-                          (v: any) => v >= 1 || t('setting.system.logMaxFileSizeMin'),
-                        ]"
-                        prepend-inner-icon="mdi-file-document-outline"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model="SystemSettings.Advanced.LOG_BACKUP_COUNT"
-                        :label="t('setting.system.logBackupCount')"
-                        :hint="t('setting.system.logBackupCountHint')"
-                        min="1"
-                        type="number"
-                        :rules="[
-                          (v: any) => v === 0 || !!v || t('setting.system.logBackupCountRequired'),
-                          (v: any) => v >= 1 || t('setting.system.logBackupCountMin'),
-                        ]"
-                        prepend-inner-icon="mdi-backup-restore"
-                      />
-                    </VCol>
-                    <VCol cols="12">
-                      <VTextField
-                        v-model="SystemSettings.Advanced.LOG_FILE_FORMAT"
-                        :label="t('setting.system.logFileFormat')"
-                        :hint="t('setting.system.logFileFormatHint')"
-                        prepend-inner-icon="mdi-format-text"
-                      />
-                    </VCol>
-                  </VRow>
-                </div>
+                <section class="mp-section">
+                  <div class="setting-group-label">日志轮转与格式</div>
+                  <div class="setting-fields-card mp-well">
+                    <VRow>
+                      <VCol v-if="!SystemSettings.Advanced.DEBUG" cols="12" md="6">
+                        <VSelect
+                          v-model="SystemSettings.Advanced.LOG_LEVEL"
+                          :label="t('setting.system.logLevel')"
+                          :hint="t('setting.system.logLevelHint')"
+                          :items="logLevelItems"
+                          prepend-inner-icon="mdi-format-list-bulleted"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model="SystemSettings.Advanced.LOG_MAX_FILE_SIZE"
+                          :label="t('setting.system.logMaxFileSize')"
+                          :hint="t('setting.system.logMaxFileSizeHint')"
+                          min="1"
+                          type="number"
+                          :suffix="t('setting.system.mb')"
+                          :rules="[
+                            (v: any) => v === 0 || !!v || t('setting.system.logMaxFileSizeRequired'),
+                            (v: any) => v >= 1 || t('setting.system.logMaxFileSizeMin'),
+                          ]"
+                          prepend-inner-icon="mdi-file-document-outline"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model="SystemSettings.Advanced.LOG_BACKUP_COUNT"
+                          :label="t('setting.system.logBackupCount')"
+                          :hint="t('setting.system.logBackupCountHint')"
+                          min="1"
+                          type="number"
+                          :rules="[
+                            (v: any) => v === 0 || !!v || t('setting.system.logBackupCountRequired'),
+                            (v: any) => v >= 1 || t('setting.system.logBackupCountMin'),
+                          ]"
+                          prepend-inner-icon="mdi-backup-restore"
+                        />
+                      </VCol>
+                      <VCol cols="12">
+                        <VTextField
+                          v-model="SystemSettings.Advanced.LOG_FILE_FORMAT"
+                          :label="t('setting.system.logFileFormat')"
+                          :hint="t('setting.system.logFileFormatHint')"
+                          prepend-inner-icon="mdi-format-text"
+                        />
+                      </VCol>
+                    </VRow>
+                  </div>
+                </section>
               </div>
 
               <!-- 6. 实验室 -->
               <div v-show="activeTab === 'dev'" data-advanced-tab="dev" class="advanced-pane">
-                <div class="setting-group-label">实验性开关</div>
-                <div class="setting-group-card">
-                  <div class="setting-row" :title="t('setting.system.pluginAutoReloadHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.PLUGIN_AUTO_RELOAD"
-                      :aria-label="t('setting.system.pluginAutoReload')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.pluginAutoReload') }}</div>
-                      <div class="setting-row__desc">{{ t('setting.system.pluginAutoReloadHint') }}</div>
+                <section class="mp-section">
+                  <div class="setting-group-label">实验性开关</div>
+                  <div class="setting-group-card">
+                    <div class="setting-row" :title="t('setting.system.pluginAutoReloadHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.PLUGIN_AUTO_RELOAD"
+                        :aria-label="t('setting.system.pluginAutoReload')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.pluginAutoReload') }}</div>
+                        <div class="setting-row__desc">{{ t('setting.system.pluginAutoReloadHint') }}</div>
+                      </div>
                     </div>
-                  </div>
-                  <div class="setting-row" :title="t('setting.system.encodingDetectionPerformanceModeHint')">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.ENCODING_DETECTION_PERFORMANCE_MODE"
-                      :aria-label="t('setting.system.encodingDetectionPerformanceMode')"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.encodingDetectionPerformanceMode') }}</div>
-                      <div class="setting-row__desc">
-                        {{ t('setting.system.encodingDetectionPerformanceModeHint') }}
+                    <div class="setting-row" :title="t('setting.system.encodingDetectionPerformanceModeHint')">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.ENCODING_DETECTION_PERFORMANCE_MODE"
+                        :aria-label="t('setting.system.encodingDetectionPerformanceMode')"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.encodingDetectionPerformanceMode') }}</div>
+                        <div class="setting-row__desc">
+                          {{ t('setting.system.encodingDetectionPerformanceModeHint') }}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="setting-row" :title="rustAccelHint">
+                      <VSwitch
+                        v-model="SystemSettings.Advanced.RUST_ACCEL"
+                        :aria-label="t('setting.system.rustAccel')"
+                        :disabled="!rustAccelAvailable"
+                        color="primary"
+                        density="compact"
+                        hide-details
+                        inset
+                      />
+                      <div class="setting-row__copy">
+                        <div class="setting-row__title">{{ t('setting.system.rustAccel') }}</div>
+                        <div class="setting-row__desc">{{ rustAccelHint }}</div>
                       </div>
                     </div>
                   </div>
-                  <div class="setting-row" :title="rustAccelHint">
-                    <VSwitch
-                      v-model="SystemSettings.Advanced.RUST_ACCEL"
-                      :aria-label="t('setting.system.rustAccel')"
-                      :disabled="!rustAccelAvailable"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                    />
-                    <div class="setting-row__copy">
-                      <div class="setting-row__title">{{ t('setting.system.rustAccel') }}</div>
-                      <div class="setting-row__desc">{{ rustAccelHint }}</div>
-                    </div>
-                  </div>
-                </div>
+                </section>
 
-                <div class="setting-group-label">开发与性能参数</div>
-                <div class="setting-fields-card">
-                  <VRow>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model="SystemSettings.Advanced.PLUGIN_LOCAL_REPO_PATHS"
-                        :label="t('setting.system.pluginLocalRepoPaths')"
-                        :hint="t('setting.system.pluginLocalRepoPathsHint')"
-                        prepend-inner-icon="mdi-folder-outline"
-                      />
-                    </VCol>
-                    <VCol cols="12" md="6">
-                      <VTextField
-                        v-model.number="SystemSettings.Advanced.TRANSFER_THREADS"
-                        :label="t('setting.system.transferThreads')"
-                        :hint="t('setting.system.transferThreadsHint')"
-                        type="number"
-                        min="1"
-                        prepend-inner-icon="mdi-swap-horizontal"
-                      />
-                    </VCol>
-                  </VRow>
-                </div>
+                <section class="mp-section">
+                  <div class="setting-group-label">开发与性能参数</div>
+                  <div class="setting-fields-card mp-well">
+                    <VRow>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model="SystemSettings.Advanced.PLUGIN_LOCAL_REPO_PATHS"
+                          :label="t('setting.system.pluginLocalRepoPaths')"
+                          :hint="t('setting.system.pluginLocalRepoPathsHint')"
+                          prepend-inner-icon="mdi-folder-outline"
+                        />
+                      </VCol>
+                      <VCol cols="12" md="6">
+                        <VTextField
+                          v-model.number="SystemSettings.Advanced.TRANSFER_THREADS"
+                          :label="t('setting.system.transferThreads')"
+                          :hint="t('setting.system.transferThreadsHint')"
+                          type="number"
+                          min="1"
+                          prepend-inner-icon="mdi-swap-horizontal"
+                        />
+                      </VCol>
+                    </VRow>
+                  </div>
+                </section>
               </div>
             </VForm>
           </div>
@@ -2077,51 +2066,52 @@ defineExpose({
 .advanced-pane {
   display: flex;
   flex-direction: column;
-  gap: 14px;
 }
 
 .setting-group-label {
   color: rgba(var(--v-theme-on-surface), 0.62);
   font-size: 12px;
   font-weight: 600;
-  margin-block-end: -6px;
+  margin-block-end: 8px;
 }
 
-/* Grouped Setting Rows 紧凑自适应开关网格（与全站 .mp-settings-card 视觉统一） */
+/* Grouped Setting Rows 无框浅底自适应开关网格（与全站 .mp-well 视觉统一） */
 .setting-group-card {
   display: grid;
   overflow: hidden;
-  align-items: center;
-  padding: 8px 12px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background: var(--mp-item-bg);
-  gap: 6px 14px;
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  align-items: start;
+  padding: 10px 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--mp-surface-recessed);
+  gap: 10px 16px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
 }
 
 .setting-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   padding: 2px 4px;
   gap: 8px;
-  min-block-size: 26px;
+  min-block-size: 28px;
 }
 
 .setting-row--block {
   display: block;
-  border-block-start: 1px solid var(--mp-border-subtle);
-  background: rgba(var(--v-theme-on-surface), 0.015);
+  border-block-start: 1px solid var(--mp-hairline);
+  background: transparent;
   grid-column: 1 / -1;
-  margin-block: 4px -8px;
-  margin-inline: -12px;
+  margin-block: 4px -10px;
+  margin-inline: -14px;
   padding: 12px 14px 10px;
 }
 
 .setting-row__copy {
   display: flex;
   flex: 1 1 auto;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   min-inline-size: 0;
 }
 
@@ -2132,22 +2122,25 @@ defineExpose({
   line-height: 1.35;
 }
 
-.setting-row:not(.setting-row--block) .setting-row__desc {
-  position: absolute;
+.setting-row__desc {
+  display: -webkit-box;
   overflow: hidden;
-  border: 0;
-  block-size: 1px;
-  clip-path: inset(50%);
-  inline-size: 1px;
-  margin: 0;
-  padding: 0;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-size: 11.5px;
+  -webkit-line-clamp: 2;
+  line-height: 1.42;
 }
 
-.setting-row__desc {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12px;
-  line-height: 1.45;
+.setting-row--block .setting-row__desc,
+.setting-row--caution .setting-row__desc {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+}
+
+.setting-row--caution .setting-row__desc {
+  color: rgb(var(--v-theme-warning));
 }
 
 .setting-row :deep(.v-selection-control) {
@@ -2155,23 +2148,20 @@ defineExpose({
   min-block-size: 24px;
 }
 
-/* 文本与下拉输入分组面板 */
+/* 文本与下拉输入无框分组面板（底色与圆角复用全局 .mp-well） */
 .setting-fields-card {
   padding: 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
 }
 
-/* 折叠面板净化 */
+/* 折叠面板净化：去除多层实线套框，融入 L2 浅底分区 */
 .setting-expansion {
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
+  border: none;
 }
 
 .setting-expansion :deep(.v-expansion-panel) {
-  background: rgba(var(--v-theme-on-surface), 0.015);
+  border: none;
+  background: transparent;
 }
 
 .setting-expansion__title {
@@ -2185,7 +2175,7 @@ defineExpose({
 }
 
 .scraping-section--bordered {
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 .scraping-section__title {
@@ -2206,9 +2196,9 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.02);
+  background: var(--mp-tile-bg);
   gap: 8px;
 }
 
@@ -2266,127 +2256,7 @@ defineExpose({
   }
 }
 
-.mp-empty-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 14px;
-  border: 1px dashed var(--mp-border-card);
-  border-radius: 8px;
-  background: var(--mp-item-bg);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12.5px;
-  gap: 5px;
-  line-height: 1.5;
-}
-
-.mp-empty-hint__icon {
-  color: rgba(var(--v-theme-on-surface), 0.45);
-}
-
-/* 高级系统参数 6 宫格直达入口 */
-.system-adv-grid {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
-}
-
-.system-adv-tile {
-  display: flex;
-  align-items: center;
-  padding: 11px 13px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-item-bg);
-  cursor: pointer;
-  gap: 11px;
-  outline: none;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease,
-    transform 0.16s ease;
-
-  &:hover,
-  &:focus-visible {
-    border-color: rgba(var(--v-theme-primary), 0.45);
-    background: rgba(var(--v-theme-primary), 0.06);
-    transform: translateY(-1px);
-
-    .system-adv-tile__arrow {
-      color: rgb(var(--v-theme-primary));
-      transform: translateX(2px);
-    }
-  }
-}
-
-.system-adv-tile__icon {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid rgba(var(--v-theme-primary), 0.18);
-  border-radius: 8px;
-  background: rgba(var(--v-theme-primary), 0.1);
-  block-size: 34px;
-  color: rgb(var(--v-theme-primary));
-  inline-size: 34px;
-}
-
-.system-adv-tile__body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-inline-size: 0;
-}
-
-.system-adv-tile__title {
-  color: rgb(var(--v-theme-on-surface));
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
-}
-
-.system-adv-tile__desc {
-  overflow: hidden;
-  color: rgba(var(--v-theme-on-surface), 0.56);
-  font-size: 11.5px;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.system-adv-tile__arrow {
-  flex-shrink: 0;
-  color: rgba(var(--v-theme-on-surface), 0.36);
-  transition:
-    color 0.16s ease,
-    transform 0.16s ease;
-}
-
 @media (width <= 600px) {
-  .system-adv-grid {
-    gap: 8px;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .system-adv-tile {
-    padding: 10px 12px;
-    gap: 10px;
-  }
-
-  .system-adv-tile__icon {
-    block-size: 30px;
-    inline-size: 30px;
-  }
-
-  .system-adv-tile__desc {
-    overflow-wrap: anywhere;
-    white-space: normal;
-    word-break: normal;
-  }
-
   .setting-group-card,
   .scraping-section__grid {
     grid-template-columns: minmax(0, 1fr);

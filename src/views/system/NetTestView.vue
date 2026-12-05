@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="nettest-workbench">
-    <div class="nettest-toolbar">
+    <div class="nettest-toolbar mp-well">
       <div class="nettest-summary">
         <span class="nettest-icon-box" aria-hidden="true">
           <VIcon icon="mdi-access-point-network" size="18" />
@@ -160,6 +160,8 @@ onBeforeUnmount(() => {
       </div>
 
       <VBtn
+        size="small"
+        height="32"
         color="primary"
         variant="flat"
         prepend-icon="mdi-refresh"
@@ -171,7 +173,7 @@ onBeforeUnmount(() => {
       </VBtn>
     </div>
 
-    <div class="nettest-panel">
+    <div class="nettest-panel mp-list-group">
       <div v-for="(target, index) of targets" :key="target.id" class="nettest-row">
         <span class="nettest-avatar" :class="{ 'nettest-avatar--dark': isDark }">
           <VImg
@@ -218,7 +220,7 @@ onBeforeUnmount(() => {
 .nettest-workbench {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   padding-block-start: 4px;
 }
 
@@ -228,9 +230,6 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
   gap: 10px;
 }
 
@@ -244,12 +243,12 @@ onBeforeUnmount(() => {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
   background: rgba(var(--v-theme-primary), 0.1);
-  block-size: 34px;
+  block-size: 32px;
   color: rgb(var(--v-theme-primary));
-  inline-size: 34px;
+  inline-size: 32px;
 }
 
 .nettest-stats {
@@ -279,21 +278,18 @@ onBeforeUnmount(() => {
 
 .nettest-panel {
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
 }
 
 .nettest-row {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto 28px;
+  grid-template-columns: 34px minmax(0, 1fr) auto 32px;
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
 }
 
 .nettest-row + .nettest-row {
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 .nettest-avatar {
@@ -302,7 +298,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
   background: rgb(var(--v-theme-surface));
   block-size: 34px;
@@ -311,9 +307,7 @@ onBeforeUnmount(() => {
 }
 
 .nettest-avatar--dark {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: var(--mp-tile-bg);
 }
 
 .nettest-main {
@@ -367,10 +361,10 @@ onBeforeUnmount(() => {
 .nettest-latency {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background: var(--mp-item-bg);
-  block-size: 21px;
+  background: var(--mp-tile-bg);
+  block-size: 22px;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
@@ -380,23 +374,22 @@ onBeforeUnmount(() => {
 }
 
 .nettest-icon-trigger {
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 7px !important;
-  background: var(--mp-item-bg);
-  block-size: 28px !important;
-  inline-size: 28px !important;
-  min-inline-size: 28px !important;
+  border: none;
+  border-radius: 8px !important;
+  background: transparent;
+  block-size: 32px !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
 }
 
 .nettest-icon-trigger:hover:not(:disabled) {
-  border-color: rgba(var(--v-theme-primary), 0.36);
   background: rgba(var(--v-theme-primary), 0.1);
   color: rgb(var(--v-theme-primary));
 }
 
 @media (width <= 600px) {
   .nettest-workbench {
-    gap: 8px;
+    gap: 10px;
     padding-block-end: env(safe-area-inset-bottom, 0px);
   }
 
@@ -417,7 +410,7 @@ onBeforeUnmount(() => {
   }
 
   .nettest-row {
-    grid-template-columns: 30px minmax(0, 1fr) auto 28px;
+    grid-template-columns: 30px minmax(0, 1fr) auto 32px;
     gap: 8px;
     padding: 9px 10px;
   }

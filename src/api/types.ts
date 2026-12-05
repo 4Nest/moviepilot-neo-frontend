@@ -19,8 +19,8 @@ export interface SubscribeVersionSettings {
   quality?: string
   resolution?: string
   effect?: string
-  total_episode?: number
-  start_episode?: number
+  total_episode?: number | null
+  start_episode?: number | null
   sites: number[]
   downloader?: string
   best_version?: boolean | number
@@ -116,14 +116,14 @@ export interface Subscribe {
   // 特效
   effect?: string
   // 总集数
-  total_episode?: number
+  total_episode?: number | null
   // 多版本订阅规则及服务端隔离运行进度
   version_rules?: SubscribeVersionRule[]
   version_mode?: 'any' | 'all'
   version_progress?: Record<string, SubscribeVersionProgress>
   decision_summary?: SubscribeDecisionSummary
   // 开始集数
-  start_episode?: number
+  start_episode?: number | null
   // 缺失集数
   lack_episode?: number
   // 已完成集数，包含起始集之前视为完成的集数
@@ -203,7 +203,7 @@ export interface SubscribeShare {
   // 数据源原生ID
   media_id?: string
   // 季号
-  season?: number
+  season?: number | null
   // 海报
   poster?: string
   // 背景图
@@ -2138,4 +2138,78 @@ export interface TransferNamePreview {
   rename_path?: string | null
   library_path?: string | null
   full_path?: string | null
+}
+
+/** 范围多板块日志系统的 11 个标准板块标识。 */
+export type LogScopeId =
+  | 'all'
+  | 'subscribe'
+  | 'search'
+  | 'download'
+  | 'transfer'
+  | 'metadata'
+  | 'mediaserver'
+  | 'workflow'
+  | 'notification'
+  | 'plugin'
+  | 'system'
+
+/** 日志板块分组类别。 */
+export type LogScopeCategory = 'overview' | 'business' | 'system' | 'plugin'
+
+/** 后端结构化日志记录条目。 */
+export interface LogRecordItem {
+  seq: number
+  timestamp: string
+  epoch_ms: number
+  level: string
+  scope: string
+  source: string
+  message: string
+  trace_id?: string | null
+  subscribe_id?: number | null
+  workflow_id?: number | null
+  job_id?: string | null
+  plugin_id?: string | null
+  raw: string
+}
+
+/** 单个标准日志板块的元数据与 1 小时异常统计。 */
+export interface LogScopeInfo {
+  id: LogScopeId | string
+  name: string
+  description: string
+  category: LogScopeCategory | string
+  file_size: number
+  latest_seq: number
+  error_count_1h: number
+  warn_count_1h: number
+}
+
+/** 单个插件日志板块的元数据与 1 小时异常统计。 */
+export interface LogPluginScopeInfo {
+  id: string
+  plugin_id: string
+  name: string
+  file_size: number
+  latest_seq: number
+  error_count_1h: number
+  warn_count_1h: number
+}
+
+/** 日志板块列表与磁盘配额响应。 */
+export interface LogScopesResponse {
+  scopes: LogScopeInfo[]
+  plugins: LogPluginScopeInfo[]
+  total_size: number
+  total_quota_mb: number
+}
+
+/** 结构化历史日志查询与游标分页响应。 */
+export interface LogQueryResponse {
+  scope: string
+  items: LogRecordItem[]
+  next_cursor: string | null
+  latest_seq: number
+  has_more: boolean
 }

@@ -1,4 +1,5 @@
 import type { SubscribeShare, WorkflowShare } from '@/api/types'
+import { resolveSubscribeMediaKey } from '@/utils/subscribeIdentity'
 
 export interface SharePermissionContext {
   superUser: boolean
@@ -31,18 +32,9 @@ export function canDeleteWorkflowShare(
   )
 }
 
-/** 解析订阅分享关联的媒体详情路由标识，优先级与 SubscribeCard 保持一致。 */
+/** 解析订阅分享关联的媒体详情路由标识，统一复用 subscribeIdentity 主键优先级。 */
 export function resolveShareMediaId(media?: SubscribeShare | null): string | undefined {
-  if (!media) return undefined
-  if (media.media_source && media.media_id) {
-    const prefix = media.media_source === 'themoviedb' ? 'tmdb' : media.media_source
-    return `${prefix}:${media.media_id}`
-  }
-  if (media.tmdbid) return `tmdb:${media.tmdbid}`
-  if (media.doubanid) return `douban:${media.doubanid}`
-  if (media.bangumiid) return `bangumi:${media.bangumiid}`
-  if (media.anilistid) return `anilist:${media.anilistid}`
-  return undefined
+  return resolveSubscribeMediaKey(media)
 }
 
 /** 按指定最大并发度分批执行异步任务并返回完整结算结果。 */

@@ -131,6 +131,43 @@ describe('Rule, Plugin, File & Auth Dialogs Fixes', () => {
     expect(savedGroup.category).toBe('')
   })
 
+  it('FilterRuleGroupInfoDialog normalizes whitespace-padded rule tokens when opening an existing rule group (FE-02)', async () => {
+    const onChange = vi.fn()
+    await renderWithProviders(FilterRuleGroupInfoDialog, {
+      global: {
+        components: { VDialogCloseBtn: DialogCloseBtn },
+        stubs: {
+          Draggable: {
+            props: ['modelValue'],
+            template:
+              '<div data-testid="rule-cards"><div v-for="el in modelValue" :key="el.pri" :data-testid="`card-${el.pri}`">{{ JSON.stringify(el.rules) }}</div></div>',
+          },
+        },
+      },
+      props: {
+        modelValue: true,
+        group: {
+          name: '带空格规则组',
+          rule_string: '  4K  &  !BLU  >  1080P  &  customA  &   ',
+          media_type: '',
+          category: '',
+        },
+        groups: [],
+        categories: {},
+        custom_rules: [{ id: 'customA', name: '自定义A' }],
+        onChange,
+      },
+    })
+
+    // 内置规则归一化为带标准单空格的内置选项值，自定义规则去除首尾空格，纯空白 token 被过滤
+    expect(screen.getByTestId('card-1').textContent).toBe(JSON.stringify([' 4K ', ' !BLU ']))
+    expect(screen.getByTestId('card-2').textContent).toBe(JSON.stringify([' 1080P ', 'customA']))
+
+    await fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(onChange.mock.calls[0][0].rule_string).toBe(' 4K & !BLU > 1080P &customA')
+  })
+
   it('PluginCloneDialog validates form rules and blocks invalid suffix formats', async () => {
     const onClone = vi.fn()
     await renderWithProviders(PluginCloneDialog, {
@@ -201,7 +238,7 @@ describe('Rule, Plugin, File & Auth Dialogs Fixes', () => {
     expect(onCreateFileFolder).not.toHaveBeenCalled()
   })
 
-  it('SearchSiteDialog renders siteFilter input and uses retry label on empty site state', async () => {
+  it('SearchSiteDialog renders sites directly without site filter input and uses retry label on empty site state', async () => {
     const onReload = vi.fn()
     const { rerender } = await renderWithProviders(SearchSiteDialog, {
       global: { components: { VDialogCloseBtn: DialogCloseBtn } },
@@ -220,9 +257,8 @@ describe('Rule, Plugin, File & Auth Dialogs Fixes', () => {
       ],
       selected: [1],
     })
-    const filterInput = screen.getByPlaceholderText('筛选')
-    await fireEvent.update(filterInput, 'Beta')
-    expect(screen.queryByText('AlphaSite')).not.toBeInTheDocument()
+    expect(screen.queryByPlaceholderText('筛选')).not.toBeInTheDocument()
+    expect(screen.getByText('AlphaSite')).toBeInTheDocument()
     expect(screen.getByText('BetaSite')).toBeInTheDocument()
   })
 

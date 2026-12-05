@@ -233,6 +233,11 @@ describe('WordsView remote source removal', () => {
     await user.click(screen.getByRole('button', { name: '删除' }))
 
     await screen.findByText('尚未配置同步源,点击上方按钮添加')
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: `确认删除远程同步源「${removedUrl}」及其已同步词条？`,
+      }),
+    )
     expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/WordsSyncSources', [])
     expect(mocks.toastSuccess).toHaveBeenCalledWith('同步源已删除')
     await user.click(screen.getAllByRole('button', { name: /自定义识别词/ })[0])
@@ -290,5 +295,26 @@ describe('WordsView remote source removal', () => {
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('配置无效'))
     expect(mocks.apiPost).toHaveBeenCalledTimes(1)
     expect(mocks.apiPost).not.toHaveBeenCalledWith('system/words/sync', null, expect.anything())
+  })
+
+  it('hides redundant sidebar switch hint, uses selectable tiles for sync tables, and toggles remote hint details', async () => {
+    const user = userEvent.setup()
+    const { container } = await renderWordsView()
+    await screen.findByText('Old => Old Result')
+
+    expect(screen.queryByText('点击左侧项目切换编辑')).not.toBeInTheDocument()
+
+    await user.click(screen.getAllByRole('button', { name: /远程同步/ })[0])
+
+    const tiles = container.querySelectorAll('.mp-selectable-tile')
+    expect(tiles).toHaveLength(4)
+    expect(tiles[0]).toHaveClass('is-selected')
+    expect(tiles[1]).not.toHaveClass('is-selected')
+
+    expect(screen.getByText('仓库需含 Words/ 目录（4 个同名 .txt 词表）')).toBeInTheDocument()
+    expect(screen.queryByText(/CustomIdentifiers\.txt/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /仓库需含 Words\/ 目录/ }))
+    expect(screen.getByText(/CustomIdentifiers\.txt/)).toBeInTheDocument()
   })
 })

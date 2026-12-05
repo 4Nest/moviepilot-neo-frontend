@@ -409,7 +409,7 @@ watch([titleFilter, siteFilter], () => {
       <template v-else>
         <section v-if="isMobile" class="cache-mobile-page">
           <div class="cache-mobile-stats">
-            <div class="cache-stat-card">
+            <div class="cache-stat-card mp-well">
               <span class="cache-stat-card__icon cache-stat-card__icon--primary" aria-hidden="true">
                 <VIcon icon="mdi-database-outline" size="18" />
               </span>
@@ -419,7 +419,7 @@ watch([titleFilter, siteFilter], () => {
               </div>
             </div>
 
-            <div class="cache-stat-card">
+            <div class="cache-stat-card mp-well">
               <span class="cache-stat-card__icon cache-stat-card__icon--success" aria-hidden="true">
                 <VIcon icon="mdi-web" size="18" />
               </span>
@@ -433,37 +433,49 @@ watch([titleFilter, siteFilter], () => {
           <div class="cache-mobile-filters">
             <VTextField
               v-model="titleFilter"
-              class="cache-mobile-filter"
+              class="mp-search-field cache-mobile-filter"
               :placeholder="t('setting.cache.filterByTitle')"
               :aria-label="t('setting.cache.filterByTitle')"
               prepend-inner-icon="mdi-magnify"
               clearable
               density="compact"
-              variant="outlined"
+              variant="solo-filled"
+              flat
               single-line
               hide-details
             />
 
             <VAutocomplete
               v-model="siteFilter"
-              class="cache-mobile-filter"
+              class="mp-search-field cache-mobile-filter"
               :placeholder="t('setting.cache.filterBySite')"
               :aria-label="t('setting.cache.filterBySite')"
               :items="siteOptions"
               prepend-inner-icon="mdi-web"
               clearable
               density="compact"
-              variant="outlined"
+              variant="solo-filled"
+              flat
               single-line
               hide-details
             />
           </div>
 
           <div class="cache-mobile-actions">
-            <VBtn variant="tonal" color="primary" :loading="loading" prepend-icon="mdi-refresh" @click="refreshCache">
+            <VBtn
+              size="small"
+              height="32"
+              variant="tonal"
+              color="primary"
+              :loading="loading"
+              prepend-icon="mdi-refresh"
+              @click="refreshCache"
+            >
               {{ t('setting.cache.refresh') }}
             </VBtn>
             <VBtn
+              size="small"
+              height="32"
               variant="tonal"
               color="error"
               :loading="loading"
@@ -502,7 +514,7 @@ watch([titleFilter, siteFilter], () => {
               :get-item-key="getMobileCacheItemKey"
             >
               <template #default="{ item }">
-                <article class="cache-mobile-card">
+                <article class="cache-mobile-card mp-well">
                   <div class="cache-mobile-card__poster">
                     <VChip
                       v-if="item.media_type"
@@ -602,7 +614,7 @@ watch([titleFilter, siteFilter], () => {
 
         <div v-else class="cache-desktop-page">
           <div class="cache-desktop-stats">
-            <div class="cache-stat-card">
+            <div class="cache-stat-card mp-well">
               <span class="cache-stat-card__icon cache-stat-card__icon--primary" aria-hidden="true">
                 <VIcon icon="mdi-database-outline" size="18" />
               </span>
@@ -612,7 +624,7 @@ watch([titleFilter, siteFilter], () => {
               </div>
             </div>
 
-            <div class="cache-stat-card">
+            <div class="cache-stat-card mp-well">
               <span class="cache-stat-card__icon cache-stat-card__icon--success" aria-hidden="true">
                 <VIcon icon="mdi-web" size="18" />
               </span>
@@ -627,36 +639,48 @@ watch([titleFilter, siteFilter], () => {
           <div class="cache-desktop-filter-bar">
             <VTextField
               v-model="titleFilter"
-              class="cache-desktop-filter"
+              class="mp-search-field cache-desktop-filter"
               :placeholder="t('setting.cache.filterByTitle')"
               :aria-label="t('setting.cache.filterByTitle')"
               prepend-inner-icon="mdi-magnify"
               clearable
               density="compact"
-              variant="outlined"
+              variant="solo-filled"
+              flat
               single-line
               hide-details
             />
             <VAutocomplete
               v-model="siteFilter"
-              class="cache-desktop-filter cache-desktop-filter--site"
+              class="mp-search-field cache-desktop-filter cache-desktop-filter--site"
               :placeholder="t('setting.cache.filterBySite')"
               :aria-label="t('setting.cache.filterBySite')"
               :items="siteOptions"
               prepend-inner-icon="mdi-web"
               clearable
               density="compact"
-              variant="outlined"
+              variant="solo-filled"
+              flat
               single-line
               hide-details
             />
 
             <div class="cache-desktop-actions">
-              <VBtn variant="tonal" color="primary" :loading="loading" prepend-icon="mdi-refresh" @click="refreshCache">
+              <VBtn
+                size="small"
+                height="32"
+                variant="tonal"
+                color="primary"
+                :loading="loading"
+                prepend-icon="mdi-refresh"
+                @click="refreshCache"
+              >
                 {{ t('setting.cache.refresh') }}
               </VBtn>
               <VBtn
-                variant="outlined"
+                size="small"
+                height="32"
+                variant="tonal"
                 color="warning"
                 :loading="loading"
                 :disabled="selectedItems.length === 0"
@@ -667,6 +691,8 @@ watch([titleFilter, siteFilter], () => {
                 <span v-if="selectedItems.length > 0" class="ms-1">({{ selectedItems.length }})</span>
               </VBtn>
               <VBtn
+                size="small"
+                height="32"
                 variant="tonal"
                 color="error"
                 :loading="loading"
@@ -855,7 +881,7 @@ watch([titleFilter, siteFilter], () => {
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border-block-end: 1px solid var(--mp-border-subtle);
+  border-block-end: 1px solid var(--mp-hairline);
   padding: 10px 16px;
 }
 
@@ -878,9 +904,6 @@ watch([titleFilter, siteFilter], () => {
 .cache-stat-card {
   display: flex;
   align-items: center;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
   gap: 10px;
   min-inline-size: 132px;
   padding: 8px 13px;
@@ -890,7 +913,6 @@ watch([titleFilter, siteFilter], () => {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
   block-size: 34px;
   inline-size: 34px;
@@ -957,8 +979,6 @@ watch([titleFilter, siteFilter], () => {
 }
 
 .cache-desktop-filter-bar :deep(.v-field) {
-  border-radius: 8px;
-  background: var(--mp-field-bg);
   min-block-size: 32px;
 }
 
@@ -995,8 +1015,17 @@ watch([titleFilter, siteFilter], () => {
 
 .cache-desktop-page :deep(.v-data-table) {
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
+  border: 0;
   border-radius: 10px;
+  background: var(--mp-surface-recessed);
+}
+
+.cache-desktop-page :deep(.v-data-table thead th) {
+  border-block-end: 1px solid var(--mp-hairline) !important;
+}
+
+.cache-desktop-page :deep(.v-data-table tbody td) {
+  border-block-end: 1px solid var(--mp-hairline) !important;
 }
 
 .cache-desktop-poster {
@@ -1004,9 +1033,9 @@ watch([titleFilter, siteFilter], () => {
   overflow: hidden;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
   block-size: 54px;
   color: rgba(var(--v-theme-on-surface), 0.36);
   inline-size: 38px;
@@ -1083,10 +1112,11 @@ watch([titleFilter, siteFilter], () => {
 }
 
 .cache-icon-trigger {
-  border-radius: 7px !important;
-  block-size: 28px !important;
-  inline-size: 28px !important;
-  min-inline-size: 28px !important;
+  border: none;
+  border-radius: 8px !important;
+  block-size: 32px !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
 }
 
 .cache-empty-table {
@@ -1139,10 +1169,6 @@ watch([titleFilter, siteFilter], () => {
   padding: 10px 12px;
 }
 
-.cache-mobile-stats .cache-stat-card__copy strong {
-  font-size: 20px;
-}
-
 .cache-mobile-filters {
   display: flex;
   flex-direction: column;
@@ -1150,8 +1176,20 @@ watch([titleFilter, siteFilter], () => {
 }
 
 .cache-mobile-filter :deep(.v-field) {
-  border-radius: 8px;
-  background: var(--mp-field-bg);
+  min-block-size: 32px;
+}
+
+.cache-mobile-filter :deep(.v-field__input) {
+  min-block-size: 32px;
+  padding-block: 0;
+  font-size: 13px;
+}
+
+.cache-mobile-filter :deep(.v-field__prepend-inner),
+.cache-mobile-filter :deep(.v-field__append-inner),
+.cache-mobile-filter :deep(.v-field__clearable) {
+  padding-block: 0;
+  align-items: center;
 }
 
 .cache-mobile-actions {
@@ -1181,9 +1219,6 @@ watch([titleFilter, siteFilter], () => {
   overflow: visible;
   align-items: start;
   padding: 12px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgb(var(--v-theme-surface));
   gap: 12px;
   grid-template-columns: 56px minmax(0, 1fr);
 }
@@ -1194,9 +1229,9 @@ watch([titleFilter, siteFilter], () => {
   overflow: hidden;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
   block-size: 80px;
   color: rgba(var(--v-theme-on-surface), 0.34);
   inline-size: 56px;
@@ -1267,6 +1302,10 @@ watch([titleFilter, siteFilter], () => {
   font-weight: 600;
   text-align: end;
   white-space: nowrap;
+}
+
+.cache-mobile-stats .cache-stat-card__copy strong {
+  font-size: 20px;
 }
 
 .cache-mobile-card__menu {

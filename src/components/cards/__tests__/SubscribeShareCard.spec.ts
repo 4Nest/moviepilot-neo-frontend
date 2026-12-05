@@ -354,4 +354,35 @@ describe('SubscribeShareCard', () => {
       },
     })
   })
+
+  it('renders movie badge instead of tv badge when backend serializes movie share with season: null', async () => {
+    const movieView = await renderCard({
+      name: '星际穿越',
+      season: null,
+      share_title: '星际穿越 4K',
+      type: '电影',
+    })
+    expect(screen.getByText('电影')).toBeInTheDocument()
+    expect(screen.queryByText('电视剧')).not.toBeInTheDocument()
+    movieView.unmount()
+
+    const englishMovieView = await renderCard({
+      name: 'Interstellar',
+      season: null,
+      share_title: 'Interstellar 4K',
+      type: 'movie',
+    })
+    expect(screen.getByText('电影')).toBeInTheDocument()
+    expect(screen.queryByText('电视剧')).not.toBeInTheDocument()
+    englishMovieView.unmount()
+
+    // 特别篇 season: 0 仍正确识别为电视剧
+    await renderCard({
+      name: '特别篇测试',
+      season: 0,
+      share_title: '特别篇测试 S00',
+      type: '',
+    })
+    expect(screen.getByText('电视剧')).toBeInTheDocument()
+  })
 })

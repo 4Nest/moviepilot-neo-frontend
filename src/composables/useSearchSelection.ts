@@ -1,7 +1,15 @@
 export type SearchRuleMode = 'default' | 'custom' | 'none'
+export type NormalizedSearchMediaType = '电影' | '电视剧' | ''
 
 export interface StoredSearchSelection {
   sites?: number[]
+  ruleMode: SearchRuleMode
+  ruleGroups: string[]
+  customRules: string[]
+  rememberRules?: boolean
+}
+
+export interface DecodedSearchRuleSelection {
   ruleMode: SearchRuleMode
   ruleGroups: string[]
   customRules: string[]
@@ -42,6 +50,21 @@ function normalizeSiteList(values: unknown): number[] | undefined {
 }
 
 /**
+ * 归一化媒体类型，用于按电影/电视剧智能排列适用的过滤规则组。
+ */
+export function normalizeSearchMediaType(raw?: string | null): NormalizedSearchMediaType {
+  if (!raw) return ''
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  if (trimmed === '电影') return '电影'
+  if (trimmed === '电视剧') return '电视剧'
+  const lower = trimmed.toLowerCase()
+  if (lower === 'movie' || lower === 'film') return '电影'
+  if (lower === 'tv' || lower === 'show' || lower === 'series') return '电视剧'
+  return ''
+}
+
+/**
  * 读取浏览器中记住的上次搜索站点与规则选择。
  */
 export function loadStoredSearchSelection(): StoredSearchSelection | null {
@@ -52,11 +75,13 @@ export function loadStoredSearchSelection(): StoredSearchSelection | null {
     if (!parsed || typeof parsed !== 'object') return null
 
     const ruleMode: SearchRuleMode = isValidRuleMode(parsed.ruleMode) ? parsed.ruleMode : 'default'
+    const rememberRules = typeof parsed.rememberRules === 'boolean' ? parsed.rememberRules : ruleMode !== 'default'
     return {
       sites: normalizeSiteList(parsed.sites),
       ruleMode,
       ruleGroups: normalizeStringList(parsed.ruleGroups),
       customRules: normalizeStringList(parsed.customRules),
+      rememberRules,
     }
   } catch {
     try {
@@ -70,14 +95,29 @@ export function loadStoredSearchSelection(): StoredSearchSelection | null {
 
 /**
  * 持久化本次搜索弹窗中的站点与过滤规则选择。
+ * 当 `rememberRules === false` 时仅更新站点选择，保留原有持久化的规则偏好（避免临时搜索污染日常默认）。
  */
 export function saveStoredSearchSelection(selection: StoredSearchSelection): void {
   try {
+    const existing = loadStoredSearchSelection()
+    const persistRules = selection.rememberRules !== false
+    const nextRuleMode: SearchRuleMode = persistRules
+      ? isValidRuleMode(selection.ruleMode)
+        ? selection.ruleMode
+        : 'default'
+      : (existing?.ruleMode ?? 'default')
+    const nextRuleGroups = persistRules ? normalizeStringList(selection.ruleGroups) : (existing?.ruleGroups ?? [])
+    const nextCustomRules = persistRules ? normalizeStringList(selection.customRules) : (existing?.customRules ?? [])
+    const nextRememberRules = persistRules
+      ? nextRuleMode !== 'default'
+      : Boolean(existing?.rememberRules && existing.ruleMode !== 'default')
+
     const payload: StoredSearchSelection = {
       sites: normalizeSiteList(selection.sites),
-      ruleMode: isValidRuleMode(selection.ruleMode) ? selection.ruleMode : 'default',
-      ruleGroups: normalizeStringList(selection.ruleGroups),
-      customRules: normalizeStringList(selection.customRules),
+      ruleMode: nextRuleMode,
+      ruleGroups: nextRuleGroups,
+      customRules: nextCustomRules,
+      rememberRules: nextRememberRules,
     }
     localStorage.setItem(SEARCH_SELECTION_STORAGE_KEY, JSON.stringify(payload))
   } catch {
@@ -127,4 +167,37 @@ export function encodeSearchRuleGroupsParam(
     }
   })
   return tokens.length > 0 ? tokens.join(',') : undefined
+}
+
+/**
+ * 将后端 `rule_groups` 查询参数反解为前端三态规则选择结构。
+ */
+export function decodeSearchRuleGroupsParam(param?: string | null): DecodedSearchRuleSelection {
+  if (!param || !param.trim()) {
+    return { ruleMode: 'default', ruleGroups: [], customRules: [] }
+  }
+  const trimmed = param.trim()
+  if (trimmed === SEARCH_RULE_NONE_TOKEN) {
+    return { ruleMode: 'none', ruleGroups: [], customRules: [] }
+  }
+  const ruleGroups: string[] = []
+  const customRules: string[] = []
+  trimmed
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean)
+    .forEach(token => {
+      if (token.startsWith(SEARCH_SINGLE_RULE_PREFIX)) {
+        const ruleId = token.slice(SEARCH_SINGLE_RULE_PREFIX.length).trim()
+        if (ruleId && !customRules.includes(ruleId)) {
+          customRules.push(ruleId)
+        }
+      } else if (!ruleGroups.includes(token)) {
+        ruleGroups.push(token)
+      }
+    })
+  if (ruleGroups.length === 0 && customRules.length === 0) {
+    return { ruleMode: 'default', ruleGroups: [], customRules: [] }
+  }
+  return { ruleMode: 'custom', ruleGroups, customRules }
 }

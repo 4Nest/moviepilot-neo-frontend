@@ -3,7 +3,7 @@ import { useToast } from 'vue-toastification'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatDateDifference } from '@/@core/utils/formatters'
 import { formatSeasonLabel } from '@/@core/utils/season'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import type { Subscribe } from '@/api/types'
 import router from '@/router'
 import { useI18n } from '@/composables/useChineseText'
@@ -11,6 +11,19 @@ import { useDisplay } from 'vuetify'
 import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
+import { resolveSubscribeMediaKey } from '@/utils/subscribeIdentity'
+import {
+  countCompletedEnabledVersions,
+  formatDecisionSummary,
+  getEnabledVersionRules,
+  getValidVersionRules,
+  isTvSubscribeRecord,
+  normalizeSafeEpisodeTotal,
+  resolveEffectiveDecisionSummary,
+  resolveSubscribeDownloadedEpisode,
+  resolveSubscribeWashedEpisode,
+  toBooleanFlag,
+} from '@/utils/subscribeNormalize'
 
 const SubscribeEditDialog = defineAsyncComponent(() => import('../dialog/SubscribeEditDialog.vue'))
 const SubscribeFilesDialog = defineAsyncComponent(() => import('../dialog/SubscribeFilesDialog.vue'))
@@ -60,40 +73,26 @@ const $toast = useToast()
 // 图片是否加载完成
 const imageLoaded = ref(false)
 
-// 是否正在删除订阅，用于防重入与删除过渡禁用态
+// 操作防连点锁，避免重复提交删除、搜索、启停或恢复请求
 const isDeleting = ref(false)
+const isSearching = ref(false)
+const isTogglingStatus = ref(false)
+const isRecovering = ref(false)
 
-// 当前的订阅状态
-const subscribeState = ref<string>(props.media?.state ?? 'P')
+// 当前的订阅状态（缺失时兜底运行态 R，避免误标待定 P）
+const subscribeState = ref<string>(props.media?.state ?? 'R')
 
 // 上一次更新时间
 const lastUpdateText = computed(() => (props.media?.last_update ? formatDateDifference(props.media.last_update) : ''))
 
-// 判断后端数字/布尔开关是否启用
-function isEnabledFlag(value: any) {
-  return value === true || value === 1 || value === '1'
-}
-
-// 订阅列表接口通常返回中文媒体类型，插件或缓存数据可能只保留剧集字段
-function isTvSubscribe(media?: Subscribe) {
-  return media?.type === '电视剧' || media?.type === 'tv' || !!media?.season || !!media?.total_episode
-}
-
-// 已下载集数:普通订阅用 total_episode - lack_episode;多版本订阅的父行 lack 不维护,
-// 取后端派生的 completed_episode，包含起始集前视为完成的集数。
-const downloadedEpisode = computed(() => {
-  const total = props.media?.total_episode || 0
-  if (!total) return 0
-  if ((props.media?.version_rules?.length ?? 0) > 0)
-    return Math.min(Math.max(props.media?.completed_episode ?? 0, 0), total)
-  return Math.min(Math.max(total - (props.media?.lack_episode || 0), 0), total)
-})
+// 已下载集数：多版本取后端派生 completed_episode，普通订阅取 total - lack。
+const downloadedEpisode = computed(() => resolveSubscribeDownloadedEpisode(props.media))
 
 // 是否开启洗版，供电影和电视剧共用洗版标识与配色。
-const hasBestVersion = computed(() => isEnabledFlag(props.media?.best_version))
+const hasBestVersion = computed(() => toBooleanFlag(props.media?.best_version))
 
 // 是否为电视剧洗版订阅，仅影响分集进度条与 tooltip 的展示分支。
-const isBestVersion = computed(() => hasBestVersion.value && isTvSubscribe(props.media))
+const isBestVersion = computed(() => hasBestVersion.value && isTvSubscribeRecord(props.media))
 
 const rightBottomStateDisplay = computed(() => {
   if (subscribeState.value === 'S') {
@@ -124,34 +123,33 @@ const bestVersionBadge = computed(() => {
   if (!hasBestVersion.value) return null
   return {
     icon: 'mdi-shimmer',
-    full: isEnabledFlag(props.media?.best_version_full),
+    full: toBooleanFlag(props.media?.best_version_full),
   }
 })
 
-// 多版本订阅状态
-const versionRules = computed(() => props.media?.version_rules ?? [])
-const hasMultipleVersions = computed(() => versionRules.value.length > 1)
-const versionCount = computed(() => versionRules.value.length)
-const completedVersionCount = computed(
-  () => versionRules.value.filter(rule => props.media?.version_progress?.[rule.id]?.completed === true).length,
-)
-const decisionSummaryText = computed(() => {
-  const summary = props.media?.decision_summary
-  if (!summary) return ''
-  const counts = `搜索 ${summary.searched} · 匹配 ${summary.matched} · 下载 ${summary.downloaded}`
-  return [summary.target, counts, summary.reason].filter(Boolean).join(' · ')
-})
+// 多版本订阅状态：版本数与已完成版本数仅统计启用版本，全停用时不展示无意义的 0 / 0 徽标
+const validVersionRules = computed(() => getValidVersionRules(props.media))
+const enabledVersionRules = computed(() => getEnabledVersionRules(props.media))
+const hasMultipleVersions = computed(() => validVersionRules.value.length > 1)
+const versionCount = computed(() => enabledVersionRules.value.length)
+const completedVersionCount = computed(() => countCompletedEnabledVersions(props.media))
+const showMultiVersionBadge = computed(() => hasMultipleVersions.value && versionCount.value > 0)
+
+// 决策摘要：顶层为空时从启用版本的 version_progress 中读取最新一条摘要
+const effectiveDecisionSummary = computed(() => resolveEffectiveDecisionSummary(props.media))
+
+const decisionSummaryText = computed(() => formatDecisionSummary(effectiveDecisionSummary.value))
 
 // 已洗版集数：取后端派生字段 completed_episode
-const completedEpisode = computed(() => {
-  const total = props.media?.total_episode || 0
-  return Math.min(Math.max(props.media?.completed_episode ?? 0, 0), total)
-})
+const completedEpisode = computed(() => resolveSubscribeWashedEpisode(props.media))
+
+// 安全规范化总集数（排除 NaN / Infinity / 负数 / 0）
+const safeTotalEpisode = computed(() => normalizeSafeEpisodeTotal(props.media?.total_episode))
 
 // 卡片主文案：已下载集数 / 总集数
 const subscribeProgressText = computed(() => {
-  const total = props.media?.total_episode || 0
-  if (!total) return ''
+  const total = safeTotalEpisode.value
+  if (total <= 0) return ''
   return `${downloadedEpisode.value} / ${total}`
 })
 
@@ -159,8 +157,8 @@ const subscribeProgressText = computed(() => {
 // - 普通订阅：「已下载 X · 共 Y 集」
 // - 洗版订阅：「已下载 X · 已洗版 N · 共 Y 集」
 const subscribeProgressTooltip = computed(() => {
-  const total = props.media?.total_episode || 0
-  if (!total) return ''
+  const total = safeTotalEpisode.value
+  if (total <= 0) return ''
 
   if (isBestVersion.value) {
     return t('subscribe.bestVersionEpisodeProgressTooltip', {
@@ -180,17 +178,19 @@ function imageLoadHandler() {
 
 // 进度条 model 段百分比：洗版订阅表示"已洗版"占比（亮段），普通订阅表示"已下载"占比
 function getPercentage() {
-  const total = props.media?.total_episode || 0
-  if (!total) return 0
+  const total = safeTotalEpisode.value
+  if (total <= 0) return 0
   const value = isBestVersion.value ? completedEpisode.value : downloadedEpisode.value
-  return Math.round((value / total) * 100)
+  const pct = Math.round((value / total) * 100)
+  return Number.isFinite(pct) ? Math.min(Math.max(pct, 0), 100) : 0
 }
 
 // 洗版进度条的 buffer 段百分比：表示"已下载"占比，仅在洗版场景被模板调用
 function getBufferPercentage() {
-  const total = props.media?.total_episode || 0
-  if (!isBestVersion.value || !total) return 0
-  return Math.round((downloadedEpisode.value / total) * 100)
+  const total = safeTotalEpisode.value
+  if (!isBestVersion.value || total <= 0) return 0
+  const pct = Math.round((downloadedEpisode.value / total) * 100)
+  return Number.isFinite(pct) ? Math.min(Math.max(pct, 0), 100) : 0
 }
 
 // 删除订阅
@@ -217,7 +217,7 @@ async function removeSubscribe() {
       )
     }
   } catch (e) {
-    $toast.error(t('subscribe.requestFailed'))
+    $toast.error(getApiErrorMessage(e) || t('subscribe.requestFailed'))
     console.log(e)
   } finally {
     isDeleting.value = false
@@ -226,20 +226,26 @@ async function removeSubscribe() {
 
 // 搜索订阅
 async function searchSubscribe() {
+  if (isSearching.value || isDeleting.value) return
+  isSearching.value = true
   try {
     const result: { [key: string]: any } = await api.get(`subscribe/search/${props.media?.id}`)
 
     // 提示
     if (result.success) $toast.success(`${props.media?.name} 提交搜索请求成功！`)
-    else $toast.error(t('subscribe.requestFailed'))
+    else $toast.error(result.message || t('subscribe.requestFailed'))
   } catch (e) {
-    $toast.error(t('subscribe.requestFailed'))
+    $toast.error(getApiErrorMessage(e) || t('subscribe.requestFailed'))
     console.log(e)
+  } finally {
+    isSearching.value = false
   }
 }
 
 // 切换订阅状态
 async function toggleSubscribeStatus(state: 'R' | 'S') {
+  if (isTogglingStatus.value || isDeleting.value) return
+  isTogglingStatus.value = true
   try {
     // 根据传入的 state 判断对应的操作文字
     const action = state === 'S' ? t('common.pause') : t('common.enable')
@@ -257,11 +263,13 @@ async function toggleSubscribeStatus(state: 'R' | 'S') {
       subscribeState.value = state
       emit('save')
     } else {
-      $toast.error(t('subscribe.toggleFailed', { action, message: result.message }))
+      $toast.error(t('subscribe.toggleFailed', { action, message: result.message || t('subscribe.requestFailed') }))
     }
   } catch (e) {
-    $toast.error(t('subscribe.requestFailed'))
+    $toast.error(getApiErrorMessage(e) || t('subscribe.requestFailed'))
     console.log(e)
+  } finally {
+    isTogglingStatus.value = false
   }
 }
 
@@ -287,7 +295,9 @@ const recoveryActions: Record<RecoveryAction, { title: string; confirm: string; 
 }
 
 async function runRecoveryAction(action: RecoveryAction) {
+  if (isRecovering.value || isDeleting.value) return
   const config = recoveryActions[action]
+  isRecovering.value = true
   try {
     const confirmed = await createConfirm({ title: config.title, content: config.confirm })
     if (!confirmed) return
@@ -300,8 +310,10 @@ async function runRecoveryAction(action: RecoveryAction) {
     if (action === 'clear-progress') subscribeState.value = 'R'
     emit('save')
   } catch (e) {
-    $toast.error(t('subscribe.requestFailed'))
+    $toast.error(getApiErrorMessage(e) || t('subscribe.requestFailed'))
     console.log(e)
+  } finally {
+    isRecovering.value = false
   }
 }
 //  分享订阅
@@ -344,17 +356,9 @@ function openSubscribeEntry() {
   else editSubscribeDialog()
 }
 
-// 获得mediaid
+// 获得mediaid（统一复用 subscribeIdentity 主键优先级）
 function getMediaId() {
-  if (props.media?.media_source && props.media?.media_id) {
-    const prefix = props.media.media_source === 'themoviedb' ? 'tmdb' : props.media.media_source
-    return `${prefix}:${props.media.media_id}`
-  }
-  if (props.media?.tmdbid) return `tmdb:${props.media?.tmdbid}`
-  else if (props.media?.doubanid) return `douban:${props.media?.doubanid}`
-  else if (props.media?.bangumiid) return `bangumi:${props.media?.bangumiid}`
-  else if (props.media?.anilistid) return `anilist:${props.media?.anilistid}`
-  else return props.media?.mediaid
+  return resolveSubscribeMediaKey(props.media)
 }
 
 // 查看媒体详情
@@ -480,20 +484,20 @@ const dropdownItems = computed(() => [
   },
 ])
 
-// 监听插件窗口状态变化
+// 监听插件/路由自动打开状态变化：多版本订阅进入版本选择视图，单版本进入编辑弹窗
 watch(
   () => props.media?.page_open,
   (newOpenState, _) => {
-    if (isSuperUser.value && newOpenState) editSubscribeDialog()
+    if (isSuperUser.value && newOpenState) openSubscribeEntry()
   },
   { immediate: true },
 )
 
-// 监听订阅状态
+// 监听订阅状态（缺省兜底运行态 R）
 watch(
   () => props.media?.state,
   newState => {
-    subscribeState.value = newState ?? 'P'
+    subscribeState.value = newState ?? 'R'
   },
 )
 
@@ -638,7 +642,7 @@ function handleCardClick() {
                       >
                         {{ formatSeasonLabel(props.media?.season, t('media.specials')) }}
                       </span>
-                      <span v-if="hasMultipleVersions" class="subscribe-card-mobile-versions">
+                      <span v-if="showMultiVersionBadge" class="subscribe-card-mobile-versions">
                         <VIcon icon="mdi-layers-triple-outline" size="12" />
                         {{ versionCount }}
                       </span>
@@ -697,7 +701,7 @@ function handleCardClick() {
                   </div>
                 </div>
 
-                <div v-if="props.media?.total_episode" class="subscribe-card-mobile-progress">
+                <div v-if="safeTotalEpisode > 0" class="subscribe-card-mobile-progress">
                   <VProgressLinear
                     v-if="isBestVersion && getBufferPercentage() > 0"
                     :model-value="getPercentage()"
@@ -747,16 +751,16 @@ function handleCardClick() {
                 </VCardText>
                 <VCardText class="subscribe-card-desktop-foot mt-auto">
                   <div class="subscribe-card-foot-left">
-                    <!-- 守卫改用 total_episode：电视剧订阅可能不带 season 字段（旧数据或自定义来源），仍应展示集数进度 -->
-                    <div v-if="props.media?.total_episode" class="subscribe-card-stat">
+                    <!-- 守卫改用 safeTotalEpisode：防御负数/NaN/Infinity，同时兼容无 season 字段的电视剧订阅 -->
+                    <div v-if="safeTotalEpisode > 0" class="subscribe-card-stat">
                       <VIcon icon="mdi-progress-download" size="14" color="white" class="flex-shrink-0" />
                       <span class="subscribe-card-metric text-white">{{ subscribeProgressText }}</span>
                       <VTooltip v-if="subscribeProgressTooltip" activator="parent" location="top">
                         {{ subscribeProgressTooltip }}
                       </VTooltip>
                     </div>
-                    <!-- 多版本提示套用进度项模式：图标 + 已完成版本数/总版本数 -->
-                    <div v-if="hasMultipleVersions" class="subscribe-card-stat">
+                    <!-- 多版本提示套用进度项模式：图标 + 已完成版本数/总版本数（全停用时不展示无意义的 0 / 0） -->
+                    <div v-if="showMultiVersionBadge" class="subscribe-card-stat">
                       <VIcon icon="mdi-layers-triple-outline" size="14" color="white" class="flex-shrink-0" />
                       <span class="subscribe-card-metric text-white">
                         {{ completedVersionCount }} / {{ versionCount }}
@@ -828,6 +832,8 @@ function handleCardClick() {
 
 .subscribe-card {
   border: var(--app-card-light-border);
+  border-radius: var(--app-surface-radius) !important;
+  box-shadow: var(--app-card-rest-shadow) !important;
 }
 
 .subscribe-card-desktop-menu-wrap {
@@ -1228,13 +1234,9 @@ function handleCardClick() {
 }
 
 @media (width <= 600px) {
-  .subscribe-card-shell {
-    border-radius: 10px;
-  }
-
   .subscribe-card {
     border: 1px solid var(--mp-border-card);
-    border-radius: 10px !important;
+    border-radius: var(--app-surface-radius) !important;
     background-color: rgb(var(--v-theme-surface));
     min-block-size: 0 !important;
   }

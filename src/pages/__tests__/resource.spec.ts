@@ -225,6 +225,15 @@ const RefreshButtonStub = defineComponent({
     '<button type="button" aria-label="重新搜索" :disabled="disabled || loading" @click="$emit(\'click\')"><slot /></button>',
 })
 
+const MenuStub = defineComponent({
+  props: {
+    modelValue: Boolean,
+  },
+  emits: ['update:modelValue'],
+  template:
+    '<div><slot name="activator" :props="{ onClick: () => $emit(\'update:modelValue\', !modelValue) }" /><div v-if="modelValue"><slot /></div></div>',
+})
+
 const pageStubs = {
   IconBtn: RefreshButtonStub,
   LoadingBanner: PassThroughStub,
@@ -237,6 +246,7 @@ const pageStubs = {
   TorrentItem: TorrentItemStub,
   VExpandXTransition: PassThroughStub,
   VFadeTransition: PassThroughStub,
+  VMenu: MenuStub,
   VScrollToTopBtn: true,
 }
 
@@ -616,26 +626,75 @@ describe('resource page search flow', () => {
     finishStream(source, [oldResult])
     expect(await screen.findByText('现有结果')).toBeInTheDocument()
 
-    let resolveRefresh!: (value: unknown) => void
-    mocks.apiGet.mockReturnValueOnce(
-      new Promise(resolve => {
-        resolveRefresh = resolve
-      }),
-    )
-    const refreshPromise = mocks.keepAliveRefresh()
-    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledOnce())
+    const realNow = Date.now
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow.call(Date) + 11 * 60 * 1000)
+    try {
+      let resolveRefresh!: (value: unknown) => void
+      mocks.apiGet.mockReturnValueOnce(
+        new Promise(resolve => {
+          resolveRefresh = resolve
+        }),
+      )
+      const refreshPromise = mocks.keepAliveRefresh()
+      await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledOnce())
 
-    expect(screen.getByText('现有结果')).toBeInTheDocument()
-    expect(screen.queryByText('静默刷新结果')).not.toBeInTheDocument()
+      expect(screen.getByText('现有结果')).toBeInTheDocument()
+      expect(screen.queryByText('静默刷新结果')).not.toBeInTheDocument()
 
-    resolveRefresh({ data: [newResult], success: true })
-    await refreshPromise
+      resolveRefresh({ data: [newResult], success: true })
+      await refreshPromise
 
-    expect(await screen.findByText('静默刷新结果')).toBeInTheDocument()
-    expect(screen.queryByText('现有结果')).not.toBeInTheDocument()
+      expect(await screen.findByText('静默刷新结果')).toBeInTheDocument()
+      expect(screen.queryByText('现有结果')).not.toBeInTheDocument()
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
-  it('restores the default empty-state message after a failed silent refresh is followed by an empty success', async () => {
+  it('reuses fresh results without searching sites again when KeepAlive reactivates', async () => {
+    await renderResource({
+      path: '/resource',
+      query: { keyword: '新鲜结果' },
+    })
+    const source = await latestEventSource()
+    finishStream(source, [createTorrent({ title: '刚搜到的结果' })])
+    expect(await screen.findByText('刚搜到的结果')).toBeInTheDocument()
+
+    await mocks.keepAliveRefresh()
+
+    expect(EventSourceFake.instances).toHaveLength(1)
+    expect(mocks.apiGet).not.toHaveBeenCalled()
+    expect(screen.getByText('刚搜到的结果')).toBeInTheDocument()
+  })
+
+  it('keeps existing results when a background silent refresh returns no resources', async () => {
+    await renderResource({
+      path: '/resource',
+      query: { keyword: '站点限流' },
+    })
+    const source = await latestEventSource()
+    finishStream(source, [createTorrent({ title: '离开前的结果' })])
+    expect(await screen.findByText('离开前的结果')).toBeInTheDocument()
+
+    const realNow = Date.now
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow.call(Date) + 11 * 60 * 1000)
+    try {
+      mocks.apiGet.mockResolvedValueOnce({ data: [], success: true })
+      await mocks.keepAliveRefresh()
+
+      expect(mocks.apiGet).toHaveBeenCalledOnce()
+      expect(screen.getByText('离开前的结果')).toBeInTheDocument()
+      expect(screen.queryByTestId('no-data')).not.toBeInTheDocument()
+
+      // 空刷新同样记为一次结算，新鲜期内再次返回不会立即重试站点。
+      await mocks.keepAliveRefresh()
+      expect(mocks.apiGet).toHaveBeenCalledOnce()
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('keeps existing results and clears a stale failure after a failed silent refresh is followed by an empty success', async () => {
     await renderResource({
       path: '/resource',
       query: { keyword: '静默刷新空态' },
@@ -644,15 +703,22 @@ describe('resource page search flow', () => {
     finishStream(source, [createTorrent({ title: '刷新前结果' })])
     expect(await screen.findByText('刷新前结果')).toBeInTheDocument()
 
-    mocks.apiGet.mockResolvedValueOnce({ message: '静默刷新失败', success: false })
-    await expect(mocks.keepAliveRefresh()).rejects.toThrow('静默刷新失败')
-    expect(screen.getByText('刷新前结果')).toBeInTheDocument()
+    const realNow = Date.now
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow.call(Date) + 11 * 60 * 1000)
+    try {
+      mocks.apiGet.mockResolvedValueOnce({ message: '静默刷新失败', success: false })
+      await expect(mocks.keepAliveRefresh()).rejects.toThrow('静默刷新失败')
+      expect(screen.getByText('刷新前结果')).toBeInTheDocument()
 
-    mocks.apiGet.mockResolvedValueOnce({ data: [], success: true })
-    await mocks.keepAliveRefresh()
+      mocks.apiGet.mockResolvedValueOnce({ data: [], success: true })
+      await mocks.keepAliveRefresh()
 
-    expect(await screen.findByTestId('no-data')).toHaveTextContent('未搜索到任何资源')
-    expect(screen.queryByText('静默刷新失败')).not.toBeInTheDocument()
+      expect(screen.getByText('刷新前结果')).toBeInTheDocument()
+      expect(screen.queryByTestId('no-data')).not.toBeInTheDocument()
+      expect(screen.queryByText('静默刷新失败')).not.toBeInTheDocument()
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
   it('falls back to card view for an invalid persisted view type', async () => {
@@ -753,11 +819,17 @@ describe('resource page search flow', () => {
     await fireEvent.click(await screen.findByTestId('torrent-card'))
     expect(screen.getByTestId('torrent-card')).toHaveAttribute('data-selected', 'true')
 
-    mocks.apiGet.mockResolvedValueOnce({ data: [createTorrent({ title: '新资源' })], success: true })
-    await mocks.keepAliveRefresh()
-    expect(await screen.findByText('新资源')).toBeInTheDocument()
-    expect(fabButton('批量选择')).toBeInTheDocument()
-    expect(screen.getByTestId('torrent-card')).toHaveAttribute('data-selected', 'false')
+    const realNow = Date.now
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow.call(Date) + 11 * 60 * 1000)
+    try {
+      mocks.apiGet.mockResolvedValueOnce({ data: [createTorrent({ title: '新资源' })], success: true })
+      await mocks.keepAliveRefresh()
+      expect(await screen.findByText('新资源')).toBeInTheDocument()
+      expect(fabButton('批量选择')).toBeInTheDocument()
+      expect(screen.getByTestId('torrent-card')).toHaveAttribute('data-selected', 'false')
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
   it('restores a persisted sort field and direction when entering the page', async () => {
@@ -976,5 +1048,77 @@ describe('resource page search flow', () => {
       sites: '2',
     })
     expect(screen.queryByText('过期结果')).not.toBeInTheDocument()
+  })
+
+  it('offers one-click no-filter research on empty results and re-queries with __none__', async () => {
+    await renderResource({
+      path: '/resource',
+      query: { keyword: '被滤空资源', sites: '1' },
+    })
+    const firstSource = await latestEventSource(1)
+    finishStream(firstSource, [])
+
+    const noFilterBtn = await screen.findByRole('button', { name: '不过滤重新搜索' })
+    await fireEvent.click(noFilterBtn)
+
+    const secondSource = await latestEventSource(2)
+    const secondUrl = new URL(secondSource.url)
+    expect(secondUrl.searchParams.get('rule_groups')).toBe('__none__')
+    finishStream(secondSource, [createTorrent({ title: '不过滤命中的资源' })])
+    expect(await screen.findByText('不过滤命中的资源')).toBeInTheDocument()
+  })
+
+  it('lazy-loads rule groups on opening the header rule menu and re-searches with the selected group', async () => {
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'system/setting/public/UserFilterRuleGroups') {
+        return Promise.resolve({
+          data: {
+            value: [
+              { name: '电影优先', rule_string: '4K', media_type: '电影' },
+              { name: '剧集通用', rule_string: '1080P', media_type: '电视剧' },
+            ],
+          },
+        })
+      }
+      return Promise.resolve({ data: [], success: true })
+    })
+
+    await renderResource({
+      path: '/resource',
+      query: { keyword: '测试片名', type: '电影', sites: '1' },
+    })
+    const firstSource = await latestEventSource(1)
+    finishStream(firstSource, [createTorrent({ title: '初始命中' })])
+    expect(await screen.findByText('初始命中')).toBeInTheDocument()
+    // 首屏零多余规则组查询
+    expect(mocks.apiGet).not.toHaveBeenCalled()
+
+    await fireEvent.click(screen.getByRole('button', { name: '默认规则' }))
+    const ruleOption = await screen.findByText('电影优先')
+    await fireEvent.click(ruleOption)
+
+    const secondSource = await latestEventSource(2)
+    const secondUrl = new URL(secondSource.url)
+    expect(secondUrl.searchParams.get('rule_groups')).toBe('电影优先')
+  })
+
+  it('hides redundant media-ID keyword tag when title is present while keeping it without title', async () => {
+    const withTitleView = await renderResource({
+      path: '/resource',
+      query: { keyword: 'tmdb:42', title: '星际穿越', year: '2014' },
+    })
+    await latestEventSource(1)
+
+    expect(screen.getByText(/标题:\s*星际穿越/)).toBeInTheDocument()
+    expect(screen.queryByText(/tmdb:42/)).not.toBeInTheDocument()
+    withTitleView.unmount()
+
+    await renderResource({
+      path: '/resource',
+      query: { keyword: 'tmdb:42' },
+    })
+    await latestEventSource(2)
+
+    expect(screen.getByText(/关键词:\s*tmdb:42/)).toBeInTheDocument()
   })
 })

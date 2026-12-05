@@ -50,32 +50,29 @@ function handleSelect(template: ResolvedWorkflowTemplate) {
 
 <template>
   <VDialog scrollable max-width="64rem" :fullscreen="!display.mdAndUp.value">
-    <VCard class="workflow-template-dialog">
-      <VCardItem>
+    <VCard class="workflow-template-dialog mp-dialog-card">
+      <VCardItem class="mp-dialog-header">
         <template #prepend>
-          <VAvatar color="primary" variant="tonal" rounded="md" size="36" class="me-2">
-            <VIcon icon="mdi-auto-fix" />
-          </VAvatar>
+          <VIcon icon="mdi-auto-fix" size="20" class="me-2 text-primary" />
         </template>
         <VCardTitle>{{ t('workflow.templates.dialogTitle') }}</VCardTitle>
         <VCardSubtitle>{{ t('workflow.templates.dialogSubtitle') }}</VCardSubtitle>
       </VCardItem>
       <VDialogCloseBtn @click="emit('close')" />
-      <VDivider />
+      <hr class="mp-hairline" />
 
-      <VCardText class="pa-4">
+      <VCardText class="mp-dialog-body">
         <div class="workflow-template-grid">
-          <VCard
+          <div
             v-for="tpl in templates"
             :key="tpl.id"
-            variant="outlined"
-            class="workflow-template-card"
+            class="workflow-template-card mp-selectable-tile"
             @click="handleSelect(tpl)"
           >
             <div class="workflow-template-card__top">
               <div class="workflow-template-card__meta">
                 <div class="workflow-template-card__header">
-                  <VAvatar :color="tpl.color" variant="tonal" rounded="md" size="34">
+                  <VAvatar :color="tpl.color" variant="tonal" rounded="lg" size="34">
                     <VIcon :icon="tpl.icon" size="19" />
                   </VAvatar>
                   <div class="workflow-template-card__titles">
@@ -112,7 +109,7 @@ function handleSelect(template: ResolvedWorkflowTemplate) {
                 {{ t('workflow.templates.useTemplate') }}
               </VBtn>
             </div>
-          </VCard>
+          </div>
         </div>
       </VCardText>
     </VCard>
@@ -120,9 +117,18 @@ function handleSelect(template: ResolvedWorkflowTemplate) {
 </template>
 
 <style scoped lang="scss">
+.mp-dialog-header {
+  padding-block: 14px;
+  padding-inline: 22px 48px;
+}
+
+.mp-dialog-body {
+  padding: 18px 22px !important;
+}
+
 .workflow-template-grid {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
 }
 
@@ -130,20 +136,8 @@ function handleSelect(template: ResolvedWorkflowTemplate) {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 14px;
-  border-color: rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: var(--app-control-radius);
-  cursor: pointer;
+  padding: 14px 16px;
   gap: 12px;
-  transition:
-    transform 0.18s ease,
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
-
-  &:hover {
-    border-color: rgba(var(--v-theme-primary), 0.45);
-    transform: translateY(-2px);
-  }
 }
 
 .workflow-template-card__top {
@@ -211,11 +205,15 @@ function handleSelect(template: ResolvedWorkflowTemplate) {
 .workflow-template-card__footer {
   display: flex;
   justify-content: flex-end;
-  border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.06);
+  border-block-start: 1px solid var(--mp-hairline);
   padding-block-start: 10px;
 }
 
 @media (width <= 680px) {
+  .mp-dialog-body {
+    padding: 16px !important;
+  }
+
   .workflow-template-card__top {
     flex-direction: column;
   }

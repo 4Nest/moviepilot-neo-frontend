@@ -434,10 +434,11 @@ onUnmounted(() => {
         :placeholder="t('workflow.searchShares')"
         prepend-inner-icon="mdi-magnify"
         density="compact"
-        variant="outlined"
+        variant="solo-filled"
+        flat
         hide-details
         clearable
-        class="workflow-share-toolbar__search"
+        class="mp-search-field workflow-share-toolbar__search"
         @update:model-value="handleSearchInputUpdate"
         @click:clear="handleSearchInputUpdate('')"
       />
@@ -445,20 +446,22 @@ onUnmounted(() => {
       <div class="workflow-share-toolbar__pills" role="group" :aria-label="t('tmdb.sort')">
         <VChip
           :color="sortType === 'time' ? 'primary' : undefined"
-          :variant="sortType === 'time' ? 'flat' : 'tonal'"
+          variant="tonal"
           prepend-icon="mdi-clock-outline"
           size="small"
           class="workflow-share-toolbar__pill"
+          :class="{ 'workflow-share-toolbar__pill--active': sortType === 'time' }"
           @click="selectSortType('time')"
         >
           {{ t('tmdb.sortType.time') }}
         </VChip>
         <VChip
           :color="sortType === 'count' ? 'primary' : undefined"
-          :variant="sortType === 'count' ? 'flat' : 'tonal'"
+          variant="tonal"
           prepend-icon="mdi-fire"
           size="small"
           class="workflow-share-toolbar__pill"
+          :class="{ 'workflow-share-toolbar__pill--active': sortType === 'count' }"
           @click="selectSortType('count')"
         >
           {{ t('subscribe.sortCountHot') }}
@@ -468,19 +471,21 @@ onUnmounted(() => {
       <div v-if="userUniqueId" class="workflow-share-toolbar__pills" role="group">
         <VChip
           :color="shareScope === 'all' ? 'primary' : undefined"
-          :variant="shareScope === 'all' ? 'flat' : 'tonal'"
+          variant="tonal"
           size="small"
           class="workflow-share-toolbar__pill"
+          :class="{ 'workflow-share-toolbar__pill--active': shareScope === 'all' }"
           @click="selectShareScope('all')"
         >
           {{ t('subscribe.shareScopeAll') }}
         </VChip>
         <VChip
-          :color="shareScope === 'mine' ? 'success' : undefined"
-          :variant="shareScope === 'mine' ? 'flat' : 'tonal'"
+          :color="shareScope === 'mine' ? 'primary' : undefined"
+          variant="tonal"
           prepend-icon="mdi-account-check-outline"
           size="small"
           class="workflow-share-toolbar__pill"
+          :class="{ 'workflow-share-toolbar__pill--active': shareScope === 'mine' }"
           @click="selectShareScope('mine')"
         >
           {{ t('subscribe.shareScopeMine') }}
@@ -490,7 +495,7 @@ onUnmounted(() => {
       <div v-if="showManageButton" class="workflow-share-toolbar__actions">
         <VBtn
           :color="isBatchMode ? 'primary' : undefined"
-          :variant="isBatchMode ? 'flat' : 'tonal'"
+          variant="tonal"
           size="small"
           rounded="lg"
           @click="toggleBatchMode"
@@ -503,7 +508,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-if="isBatchMode" class="workflow-share-batch-bar mt-2">
+    <div v-if="isBatchMode" class="mp-batch-bar workflow-share-batch-bar mt-2">
       <span class="workflow-share-batch-bar__count">
         {{ t('subscribe.selectedSharesCount', { count: selectedShareIds.size }) }}
       </span>
@@ -511,7 +516,6 @@ onUnmounted(() => {
         <VBtn
           size="small"
           variant="tonal"
-          color="primary"
           rounded="lg"
           :disabled="deletableDisplayedShares.length === 0 || batchDeleting"
           :prepend-icon="isAllDeletableSelected ? 'mdi-checkbox-blank-outline' : 'mdi-checkbox-multiple-marked'"
@@ -521,7 +525,7 @@ onUnmounted(() => {
         </VBtn>
         <VBtn
           color="error"
-          variant="flat"
+          variant="tonal"
           size="small"
           rounded="lg"
           prepend-icon="mdi-delete-outline"
@@ -533,8 +537,7 @@ onUnmounted(() => {
         </VBtn>
         <VBtn
           size="small"
-          variant="tonal"
-          color="secondary"
+          variant="text"
           rounded="lg"
           prepend-icon="mdi-close"
           :disabled="batchDeleting"
@@ -546,11 +549,6 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <VPageContentTitle
-    v-if="keyword"
-    :title="`${t('common.search')}：${keyword}`"
-    class="workflow-share-search-heading"
-  />
   <LoadingBanner v-if="!isRefreshed" class="mt-12" />
   <VInfiniteScroll
     mode="intersect"
@@ -628,9 +626,7 @@ onUnmounted(() => {
 }
 
 .workflow-share-toolbar__search :deep(.v-field) {
-  border-radius: 7px;
   font-size: 13px;
-  min-block-size: 32px;
 }
 
 .workflow-share-toolbar__search :deep(.v-field__input) {
@@ -654,25 +650,16 @@ onUnmounted(() => {
   padding-inline: 9px !important;
 }
 
+.workflow-share-toolbar__pill--active {
+  font-weight: 600;
+}
+
 .workflow-share-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-inline-start: auto;
-}
-
-.workflow-share-batch-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  border: 1px solid rgba(var(--v-theme-primary), 0.22);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-primary), 0.06);
-  gap: 8px;
-  padding-block: 6px;
-  padding-inline: 12px;
 }
 
 .workflow-share-batch-bar__count {
@@ -687,15 +674,6 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-
-.workflow-share-search-heading,
-.workflow-share-search-heading :deep(*) {
-  font-size: 20px !important;
-  font-weight: 600 !important;
-  line-height: 1.35 !important;
-  margin-block: 0 10px !important;
-  padding-inline: 8px;
 }
 
 @media (width <= 680px) {
@@ -738,12 +716,6 @@ onUnmounted(() => {
   .workflow-share-batch-bar__actions {
     inline-size: 100%;
     gap: 6px;
-  }
-
-  .workflow-share-search-heading,
-  .workflow-share-search-heading :deep(*) {
-    font-size: 17px !important;
-    padding-inline: 2px;
   }
 }
 </style>

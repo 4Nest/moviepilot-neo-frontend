@@ -261,34 +261,29 @@ watch(
         </VCardTitle>
       </VCardItem>
       <VDialogCloseBtn @click="show = false" />
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body passkey-body">
         <p class="passkey-intro">
           {{ t('profile.passkeyAppDescription') }}
         </p>
 
         <!-- 安全警告 -->
-        <VAlert type="warning" variant="tonal" density="compact" icon="mdi-alert" class="passkey-alert">
+        <div class="mp-inline-note mp-inline-note--warning passkey-alert">
+          <VIcon icon="mdi-alert-outline" size="18" />
           <span>
             {{ domainWarningParts.prefix }}<b v-if="domainWarningParts.domain">{{ domainWarningParts.domain }}</b
             >{{ domainWarningParts.suffix }}
           </span>
-        </VAlert>
+        </div>
 
         <!-- 当前访问环境不支持时的明确告警 -->
-        <VAlert
-          v-if="environmentError"
-          type="error"
-          variant="tonal"
-          density="compact"
-          icon="mdi-shield-alert-outline"
-          class="passkey-alert"
-        >
-          {{ environmentError }}
-        </VAlert>
+        <div v-if="environmentError" role="alert" class="mp-inline-note mp-inline-note--error passkey-alert">
+          <VIcon icon="mdi-shield-alert-outline" size="18" />
+          <span>{{ environmentError }}</span>
+        </div>
 
         <!-- 注册新通行密钥 -->
-        <div class="passkey-panel">
+        <div class="passkey-panel mp-well">
           <h5 class="passkey-panel__title">{{ t('profile.registerNewPasskey') }}</h5>
           <p class="passkey-panel__desc">{{ t('profile.passkeyDescription') }}</p>
           <VForm class="passkey-form" @submit.prevent="registerPassKey">
@@ -296,7 +291,8 @@ watch(
               v-model="passkeyName"
               :label="t('profile.passkeyName')"
               :placeholder="t('profile.passkeyNamePlaceholder')"
-              variant="outlined"
+              variant="solo-filled"
+              flat
               density="compact"
               hide-details
               prepend-inner-icon="mdi-form-textbox"
@@ -318,7 +314,7 @@ watch(
         </div>
 
         <!-- 已注册的通行密钥列表 -->
-        <div v-if="passkeyList.length > 0" class="passkey-list">
+        <div v-if="passkeyList.length > 0" class="passkey-list mp-list-group">
           <div v-for="passkey in passkeyList" :key="passkey.id" class="passkey-row">
             <div class="min-w-0">
               <div class="passkey-row__name text-truncate">{{ passkey.name }}</div>
@@ -339,11 +335,12 @@ watch(
             />
           </div>
         </div>
-        <VAlert v-else type="info" variant="tonal" density="compact" class="passkey-alert">
-          {{ t('profile.noPasskeys') }}
-        </VAlert>
+        <div v-else class="mp-inline-note mp-inline-note--info passkey-alert">
+          <VIcon icon="mdi-information-outline" size="18" />
+          <span>{{ t('profile.noPasskeys') }}</span>
+        </div>
       </VCardText>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VSpacer />
         <VBtn color="default" variant="tonal" size="small" class="px-4" @click="show = false">
@@ -387,9 +384,6 @@ watch(
 }
 
 .passkey-panel {
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 10px;
-  background: var(--mp-item-bg);
   padding: 14px 16px;
 }
 
@@ -414,13 +408,6 @@ watch(
   gap: 10px;
 }
 
-.passkey-list {
-  overflow: hidden;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 10px;
-  background: var(--mp-item-bg);
-}
-
 .passkey-row {
   display: flex;
   align-items: center;
@@ -430,7 +417,7 @@ watch(
 }
 
 .passkey-row + .passkey-row {
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 .passkey-row__name {

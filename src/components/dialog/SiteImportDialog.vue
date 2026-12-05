@@ -245,9 +245,9 @@ onUnmounted(() => {
     :fullscreen="!display.mdAndUp.value"
   >
     <VCard>
-      <VCardItem class="py-2">
+      <VCardItem class="mp-dialog-header">
         <template #prepend>
-          <VIcon icon="mdi-upload" class="me-2" />
+          <VIcon icon="mdi-upload" size="20" class="me-2 text-primary" />
         </template>
         <VCardTitle>{{ t('site.actions.import') }}</VCardTitle>
         <VCardSubtitle>{{ t('site.hints.import') }}</VCardSubtitle>
@@ -256,13 +256,14 @@ onUnmounted(() => {
         :disabled="currentStage === ImportStage.IMPORTING"
         @click="closeDialog(importSuccesses.length > 0)"
       />
-      <VDivider />
-      <VCardText>
+      <hr class="mp-hairline" />
+
+      <VCardText class="site-import-body">
         <!-- 阶段1：选择文件阶段 -->
         <div v-if="currentStage === ImportStage.SELECT_FILE" class="upload-area">
           <div
-            class="upload-zone app-surface-shape"
-            :class="{ 'dragging': isDragging }"
+            class="upload-zone mp-well"
+            :class="{ dragging: isDragging }"
             @dragover="handleDragOver"
             @dragleave="handleDragLeave"
             @drop="handleDrop"
@@ -270,195 +271,246 @@ onUnmounted(() => {
             <VFileInput
               v-model="selectedFile"
               accept=".json"
+              variant="solo-filled"
+              flat
+              density="compact"
               :label="t('site.fields.selectFile')"
               :hint="t('site.hints.selectFile')"
               prepend-icon="mdi-file-upload"
             />
             <div class="text-center mt-4">
-              <VIcon icon="mdi-cloud-upload" size="48" color="primary" />
-              <p class="text-body-1 mt-2">{{ t('site.hints.dragDropFile') }}</p>
-              <p class="text-caption text-medium-emphasis">{{ t('site.hints.supportedFormat') }}</p>
+              <VIcon icon="mdi-cloud-upload-outline" size="42" color="primary" />
+              <p class="text-body-1 mt-2 mb-1">{{ t('site.hints.dragDropFile') }}</p>
+              <p class="text-caption text-medium-emphasis mb-0">{{ t('site.hints.supportedFormat') }}</p>
             </div>
           </div>
         </div>
 
         <!-- 阶段2：文件预览阶段 -->
         <div v-if="currentStage === ImportStage.PREVIEW_FILE" class="preview-area">
-          <VAlert
-            type="info"
-            variant="tonal"
-            class="mb-4"
-            :text="t('site.messages.previewData', { count: importData.length })"
-          />
+          <div class="mp-inline-note mp-inline-note--info mb-4">
+            <VIcon icon="mdi-information-outline" size="18" />
+            <span>{{ t('site.messages.previewData', { count: importData.length }) }}</span>
+          </div>
 
           <!-- 预览列表 -->
-          <VCard variant="outlined" class="mb-4">
-            <VCardTitle class="text-subtitle-1">
-              {{ t('site.preview.title') }} ({{
-                t('site.preview.showing', { count: previewData.length, total: importData.length })
-              }})
-            </VCardTitle>
-            <VCardText>
-              <VList class="pa-0 bg-transparent">
-                <VListItem
-                  v-for="(site, index) in previewData"
-                  :key="index"
-                  class="site-preview-item"
-                  :class="validateSiteData(site) ? 'border-success' : 'border-error'"
-                >
-                  <template #prepend>
-                    <VIcon
-                      :icon="validateSiteData(site) ? 'mdi-check-circle' : 'mdi-alert-circle'"
-                      :color="validateSiteData(site) ? 'success' : 'error'"
-                    />
-                  </template>
-                  <VListItemTitle>{{ site.name || t('site.preview.unnamed') }}</VListItemTitle>
-                  <VListItemSubtitle>{{ site.url || t('site.preview.noUrl') }}</VListItemSubtitle>
-                  <template #append>
-                    <VChip v-if="!validateSiteData(site)" size="small" color="error" variant="tonal">
-                      {{ t('site.preview.invalid') }}
-                    </VChip>
-                  </template>
-                </VListItem>
-              </VList>
-            </VCardText>
-          </VCard>
-
-          <!-- 操作按钮 -->
-          <div class="d-flex justify-end gap-2">
-            <VBtn color="default" variant="outlined" @click="resetToFileSelection">
-              {{ t('common.reset') }}
-            </VBtn>
-            <VBtn color="default" variant="text" @click="closeDialog(false)">
-              {{ t('common.cancel') }}
-            </VBtn>
-            <VBtn color="primary" variant="flat" class="px-5" @click="importSites" :disabled="importData.length === 0">
-              {{ t('site.actions.startImport') }}
-            </VBtn>
-          </div>
+          <section class="mp-well site-import-panel">
+            <div class="site-import-panel__header">
+              <span>
+                {{ t('site.preview.title') }} ({{
+                  t('site.preview.showing', { count: previewData.length, total: importData.length })
+                }})
+              </span>
+            </div>
+            <div class="site-preview-list">
+              <div
+                v-for="(site, index) in previewData"
+                :key="index"
+                class="site-preview-item"
+                :class="{ 'site-preview-item--error': !validateSiteData(site) }"
+              >
+                <VIcon
+                  :icon="validateSiteData(site) ? 'mdi-check-circle-outline' : 'mdi-alert-circle-outline'"
+                  :color="validateSiteData(site) ? 'success' : 'error'"
+                  size="18"
+                  class="flex-shrink-0"
+                />
+                <div class="site-preview-item__meta">
+                  <div class="site-preview-item__title">{{ site.name || t('site.preview.unnamed') }}</div>
+                  <div class="site-preview-item__subtitle">{{ site.url || t('site.preview.noUrl') }}</div>
+                </div>
+                <VChip v-if="!validateSiteData(site)" size="x-small" color="error" variant="tonal">
+                  {{ t('site.preview.invalid') }}
+                </VChip>
+              </div>
+            </div>
+          </section>
         </div>
 
         <!-- 阶段3：正在导入阶段 -->
         <div v-if="currentStage === ImportStage.IMPORTING" class="importing-area">
-          <VAlert
-            type="info"
-            variant="tonal"
-            class="mb-4"
-            :text="t('site.messages.importing', { progress: importProgress })"
-          />
-
-          <!-- 导入进度 -->
-          <VCard variant="outlined" class="mb-4">
-            <VCardTitle class="text-subtitle-1">
-              {{ t('site.messages.importing', { progress: importProgress }) }}
-            </VCardTitle>
-            <VCardText>
-              <VProgressLinear v-model="importProgress" color="primary" height="8" rounded class="mb-2" />
-              <p class="text-caption text-center">{{ importProgress }}%</p>
-            </VCardText>
-          </VCard>
+          <section class="mp-well site-import-panel site-import-progress">
+            <div class="site-import-progress__label">
+              <VIcon icon="mdi-progress-upload" size="18" color="primary" />
+              <span>{{ t('site.messages.importing', { progress: importProgress }) }}</span>
+            </div>
+            <VProgressLinear v-model="importProgress" color="primary" height="8" rounded />
+          </section>
         </div>
 
         <!-- 阶段4：导入完成阶段 -->
         <div v-if="currentStage === ImportStage.IMPORT_COMPLETE" class="result-area">
           <!-- 成功导入的站点 -->
-          <div v-if="importSuccesses.length > 0" class="success-sites mb-4">
-            <VAlert
-              type="success"
-              variant="tonal"
-              class="mb-4"
-              :text="t('site.messages.importSuccess', { count: importSuccesses.length })"
-            />
+          <div v-if="importSuccesses.length > 0" class="mp-inline-note mp-inline-note--success mb-4">
+            <VIcon icon="mdi-check-circle-outline" size="18" />
+            <span>{{ t('site.messages.importSuccess', { count: importSuccesses.length }) }}</span>
           </div>
 
           <!-- 错误详情 -->
           <div v-if="showErrorDetails && importErrors.length > 0" class="error-details">
-            <VAlert
-              type="error"
-              variant="tonal"
-              class="mb-4"
-              :text="t('site.messages.importErrors', { count: importErrors.length })"
-            />
+            <div class="mp-inline-note mp-inline-note--error mb-4">
+              <VIcon icon="mdi-alert-circle-outline" size="18" />
+              <span>{{ t('site.messages.importErrors', { count: importErrors.length }) }}</span>
+            </div>
 
-            <VCard variant="outlined" class="mb-4">
-              <VCardTitle class="text-subtitle-1 d-flex align-center justify-space-between">
+            <section class="mp-well site-import-panel">
+              <div class="site-import-panel__header">
                 {{ t('site.errors.title') }}
-              </VCardTitle>
+              </div>
               <!-- 错误信息详情 -->
-              <VExpansionPanels class="mt-4">
+              <VExpansionPanels variant="accordion" flat class="site-import-errors-panels">
                 <VExpansionPanel v-for="(error, index) in importErrors" :key="index">
                   <VExpansionPanelTitle>
                     {{ error.site.name || t('site.preview.unnamed') }} - {{ t('site.errors.details') }}
                   </VExpansionPanelTitle>
                   <VExpansionPanelText>
-                    <VAlert type="error" variant="text" :text="error.error" class="mb-0" />
+                    <div class="mp-inline-note mp-inline-note--error">
+                      <VIcon icon="mdi-alert-circle-outline" size="16" />
+                      <span>{{ error.error }}</span>
+                    </div>
                   </VExpansionPanelText>
                 </VExpansionPanel>
               </VExpansionPanels>
-            </VCard>
-          </div>
-
-          <!-- 操作按钮 -->
-          <div class="d-flex justify-end gap-2">
-            <VBtn color="default" variant="outlined" @click="resetToFileSelection">
-              {{ t('common.reset') }}
-            </VBtn>
-            <VBtn color="primary" variant="flat" class="px-5" @click="closeDialog(importSuccesses.length > 0)">
-              {{ t('common.close') }}
-            </VBtn>
+            </section>
           </div>
         </div>
       </VCardText>
+
+      <template v-if="currentStage === ImportStage.PREVIEW_FILE || currentStage === ImportStage.IMPORT_COMPLETE">
+        <hr class="mp-hairline" />
+        <VCardActions class="app-dialog-actions">
+          <VBtn color="default" variant="tonal" @click="resetToFileSelection">
+            {{ t('common.reset') }}
+          </VBtn>
+          <VSpacer />
+          <template v-if="currentStage === ImportStage.PREVIEW_FILE">
+            <VBtn color="default" variant="text" @click="closeDialog(false)">
+              {{ t('common.cancel') }}
+            </VBtn>
+            <VBtn color="primary" variant="flat" class="px-5" :disabled="importData.length === 0" @click="importSites">
+              {{ t('site.actions.startImport') }}
+            </VBtn>
+          </template>
+          <VBtn v-else color="primary" variant="flat" class="px-5" @click="closeDialog(importSuccesses.length > 0)">
+            {{ t('common.close') }}
+          </VBtn>
+        </VCardActions>
+      </template>
     </VCard>
   </VDialog>
 </template>
 
 <style scoped>
+.mp-dialog-header {
+  padding-block: 14px;
+  padding-inline: 22px 48px;
+}
+
+.site-import-body {
+  padding: 20px 22px !important;
+}
+
 .upload-area {
-  padding: 1.25rem;
+  padding-block: 4px;
 }
 
 .upload-zone {
-  padding: 2rem;
-  border: 1px dashed var(--mp-border-hover, rgba(var(--v-theme-on-surface), 0.24));
-  border-radius: 12px;
-  background-color: rgba(var(--v-theme-on-surface), 0.02);
+  padding: 24px 20px;
+  border: 1px dashed var(--mp-border-hover, rgba(var(--v-theme-on-surface), 0.22));
+  border-radius: 10px;
   text-align: center;
   transition:
-    border-color 0.2s ease,
-    background-color 0.2s ease;
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
 }
 
 .upload-zone.dragging {
   border-color: rgb(var(--v-theme-primary));
-  background-color: rgba(var(--v-theme-primary), 0.05);
+  background-color: rgba(var(--v-theme-primary), 0.08);
 }
 
-.error-details {
-  margin-block: 1rem;
-  margin-inline: 0;
+.site-import-panel {
+  padding: 14px 16px;
 }
 
-.error-details .v-expansion-panels {
-  background: transparent;
+.site-import-panel__header {
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin-block-end: 10px;
+}
+
+.site-preview-list {
+  display: flex;
+  flex-direction: column;
 }
 
 .site-preview-item {
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
   border-radius: 8px;
-  margin-block-end: 8px;
 }
 
-.site-preview-item:last-child {
-  margin-block-end: 0;
+.site-preview-item + .site-preview-item {
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
-.border-success {
-  border-color: var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.12));
+.site-preview-item--error {
+  background-color: rgba(var(--v-theme-error), 0.08);
 }
 
-.border-error {
-  border-color: rgba(var(--v-theme-error), 0.42);
-  background-color: rgba(var(--v-theme-error), 0.04);
+.site-preview-item__meta {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.site-preview-item__title {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site-preview-item__subtitle {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.58);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.site-import-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+}
+
+.site-import-progress__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.site-import-errors-panels {
+  background: transparent;
+}
+
+@media (max-width: 600px) {
+  .mp-dialog-header {
+    padding-inline: 16px 48px;
+  }
+
+  .site-import-body {
+    padding: 16px !important;
+  }
 }
 </style>

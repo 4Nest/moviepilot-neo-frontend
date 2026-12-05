@@ -286,7 +286,7 @@ watch([searchFilter, statusFilter], () => {
 <template>
   <section class="recognition-cache-panel">
     <div class="cache-panel-stats">
-      <div class="cache-panel-stat">
+      <div class="cache-panel-stat mp-well">
         <span class="cache-panel-stat__icon cache-panel-stat__icon--primary" aria-hidden="true">
           <VIcon icon="mdi-database-outline" size="18" />
         </span>
@@ -295,7 +295,7 @@ watch([searchFilter, statusFilter], () => {
           <span>{{ t('setting.cache.totalCount') }}</span>
         </div>
       </div>
-      <div class="cache-panel-stat">
+      <div class="cache-panel-stat mp-well">
         <span class="cache-panel-stat__icon cache-panel-stat__icon--success" aria-hidden="true">
           <VIcon icon="mdi-check-decagram-outline" size="18" />
         </span>
@@ -304,7 +304,7 @@ watch([searchFilter, statusFilter], () => {
           <span>{{ t('setting.cache.recognized') }}</span>
         </div>
       </div>
-      <div v-if="!isMobile || cacheData.shared_recognize_enabled" class="cache-panel-stat">
+      <div v-if="!isMobile || cacheData.shared_recognize_enabled" class="cache-panel-stat mp-well">
         <span class="cache-panel-stat__icon cache-panel-stat__icon--warning" aria-hidden="true">
           <VIcon icon="mdi-help-circle-outline" size="18" />
         </span>
@@ -313,7 +313,7 @@ watch([searchFilter, statusFilter], () => {
           <span>{{ t('setting.cache.unrecognized') }}</span>
         </div>
       </div>
-      <div v-if="cacheData.shared_recognize_enabled" class="cache-panel-stat">
+      <div v-if="cacheData.shared_recognize_enabled" class="cache-panel-stat mp-well">
         <span class="cache-panel-stat__icon cache-panel-stat__icon--info" aria-hidden="true">
           <VIcon icon="mdi-cloud-check-outline" size="18" />
         </span>
@@ -327,11 +327,12 @@ watch([searchFilter, statusFilter], () => {
     <div class="cache-panel-filter-bar">
       <VTextField
         v-model="searchFilter"
-        class="cache-panel-filter"
+        class="mp-search-field cache-panel-filter"
         :placeholder="recognitionFilterPlaceholder"
         :aria-label="recognitionFilterPlaceholder"
         prepend-inner-icon="mdi-magnify"
-        variant="outlined"
+        variant="solo-filled"
+        flat
         density="compact"
         single-line
         clearable
@@ -339,12 +340,13 @@ watch([searchFilter, statusFilter], () => {
       />
       <VSelect
         v-model="statusFilter"
-        class="cache-panel-filter cache-panel-filter--status"
+        class="mp-search-field cache-panel-filter cache-panel-filter--status"
         :placeholder="t('setting.cache.recognitionStatus')"
         :aria-label="t('setting.cache.recognitionStatus')"
         :items="statusOptions"
         prepend-inner-icon="mdi-list-status"
-        variant="outlined"
+        variant="solo-filled"
+        flat
         density="compact"
         single-line
         hide-details
@@ -361,7 +363,7 @@ watch([searchFilter, statusFilter], () => {
           {{ t('setting.cache.refreshList') }}
         </VBtn>
         <VBtn
-          variant="outlined"
+          variant="tonal"
           color="warning"
           :disabled="selectedItems.length === 0"
           :loading="loading"
@@ -415,7 +417,7 @@ watch([searchFilter, statusFilter], () => {
           :get-item-key="getRecognitionCacheItemKey"
         >
           <template #default="{ item }">
-            <article class="recognition-cache-mobile-item">
+            <article class="recognition-cache-mobile-item mp-well">
               <div class="recognition-cache-poster">
                 <VImg v-if="getPosterUrl(item)" :src="getPosterUrl(item)" :alt="item.title || item.key" cover />
                 <VIcon v-else icon="mdi-image-off-outline" size="24" />
@@ -571,9 +573,6 @@ watch([searchFilter, statusFilter], () => {
 .cache-panel-stat {
   display: flex;
   align-items: center;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
   gap: 10px;
   min-inline-size: 132px;
   padding: 8px 13px;
@@ -583,7 +582,6 @@ watch([searchFilter, statusFilter], () => {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
   block-size: 34px;
   inline-size: 34px;
@@ -645,8 +643,6 @@ watch([searchFilter, statusFilter], () => {
 }
 
 .cache-panel-filter-bar :deep(.v-field) {
-  border-radius: 8px;
-  background: var(--mp-field-bg);
   min-block-size: 32px;
 }
 
@@ -679,8 +675,9 @@ watch([searchFilter, statusFilter], () => {
 
 .recognition-cache-table {
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
+  border: 0;
   border-radius: 10px;
+  background: var(--mp-surface-recessed);
 }
 
 .recognition-cache-table__poster,
@@ -689,8 +686,7 @@ watch([searchFilter, statusFilter], () => {
   overflow: hidden;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
   color: rgba(var(--v-theme-on-surface), 0.36);
 }
 
@@ -844,9 +840,6 @@ watch([searchFilter, statusFilter], () => {
     display: grid;
     align-items: start;
     padding: 12px;
-    border: 1px solid var(--mp-border-card);
-    border-radius: 10px;
-    background: rgb(var(--v-theme-surface));
     gap: 12px;
     grid-template-columns: 50px minmax(0, 1fr) 28px;
   }

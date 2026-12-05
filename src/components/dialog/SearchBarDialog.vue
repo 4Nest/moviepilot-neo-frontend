@@ -667,7 +667,7 @@ onMounted(() => {
           <input
             ref="searchWordInput"
             v-model="searchWord"
-            id="global-media-search"
+            id="global-media-search-mobile"
             type="search"
             inputmode="search"
             enterkeyhint="search"
@@ -914,7 +914,7 @@ onMounted(() => {
               <VChip
                 v-for="(word, index) in recentSearches"
                 :key="index"
-                variant="flat"
+                variant="tonal"
                 color="primary"
                 size="small"
                 @click="searchWord = word"
@@ -975,23 +975,24 @@ onMounted(() => {
 }
 
 .search-desktop-activator .search-input-wrapper {
-  border: 1px solid var(--mp-border-card);
-  border-radius: 8px;
-  background: rgb(var(--v-theme-surface));
-  block-size: 34px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background-color: var(--mp-surface-recessed);
+  block-size: 32px;
   padding-inline: 10px;
 }
 
 .search-desktop-activator .search-input-wrapper:hover {
-  border-color: var(--mp-border-hover);
+  background-color: var(--mp-tile-hover-bg);
 }
 
 .search-desktop-activator .search-input-wrapper:focus-within {
-  border-color: rgb(var(--v-theme-primary));
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background-color: rgb(var(--v-theme-surface));
 }
 
 .search-desktop-activator .search-native-input {
-  font-size: 13.5px;
+  font-size: 13px;
 }
 
 .search-icon-trigger {
@@ -1004,28 +1005,32 @@ onMounted(() => {
 
 /* 搜索头部区域 */
 .search-header {
-  border-block-end: 1px solid var(--mp-border-subtle);
+  border-block-end: 1px solid var(--mp-hairline);
   padding-block: 10px;
   padding-inline: 12px;
 }
 
-/* 搜索输入框容器 */
+/* 搜索输入框容器（对齐全局 .mp-search-field 凹槽风格） */
 .search-input-wrapper {
   display: flex;
   align-items: center;
-  border: 1px solid var(--mp-border-card);
-  border-radius: var(--app-field-radius);
-  background-color: var(--mp-field-bg);
-  block-size: 38px;
-  padding-inline: 12px 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background-color: var(--mp-surface-recessed);
+  block-size: 36px;
+  padding-inline: 10px 6px;
   transition:
-    border-color 0.2s ease,
-    border-radius 0.2s ease,
-    box-shadow 0.2s ease;
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
+}
+
+.search-input-wrapper:hover {
+  background-color: var(--mp-tile-hover-bg);
 }
 
 .search-input-wrapper:focus-within {
-  border-color: rgb(var(--v-theme-primary));
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background-color: rgb(var(--v-theme-surface));
 }
 
 .search-input-icon {
@@ -1106,7 +1111,7 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   padding: 2px;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 7px;
   background: var(--mp-tab-groove-bg);
   block-size: 24px;
@@ -1192,10 +1197,10 @@ onMounted(() => {
 }
 
 kbd {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.15);
+  border: none;
   border-radius: 5px;
-  background-color: rgba(var(--v-theme-on-surface), 0.04);
-  color: rgba(var(--v-theme-on-surface), 0.6);
+  background-color: var(--mp-tile-bg);
+  color: rgba(var(--v-theme-on-surface), 0.58);
   font-family: inherit;
   font-size: 11px;
   font-weight: 500;

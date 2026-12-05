@@ -112,11 +112,14 @@ describe('setting workbench page', () => {
     mocks.route = reactive({ path: '/setting', query: {} })
   })
 
-  it('switches setting domains via sidebar navigation, syncs query tab, and opens utility shortcuts', async () => {
-    renderWithProviders(SettingPage)
+  it('switches setting domains via topbar navigation without redundant stage banner or broken setup entry', async () => {
+    const { container } = await renderWithProviders(SettingPage)
 
     expect(await screen.findByText('系统设置面板内容')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: '系统' })).toBeInTheDocument()
+    expect(container.querySelector('.settings-topbar')).not.toBeNull()
+    expect(container.querySelector('.settings-sidebar')).toBeNull()
+    expect(container.querySelector('.settings-stage-banner')).toBeNull()
+    expect(screen.queryByRole('button', { name: /配置向导/ })).toBeNull()
 
     const dirNavBtn = screen.getAllByRole('button').find(btn => btn.textContent?.includes('存储 & 目录'))
     expect(dirNavBtn).toBeDefined()
@@ -128,15 +131,20 @@ describe('setting workbench page', () => {
       query: { tab: 'directory' },
     })
 
-    await fireEvent.click(screen.getByRole('button', { name: /配置向导/ }))
-    expect(mocks.routerPush).toHaveBeenCalledWith('/setup')
+    const searchInput = screen.getByLabelText('快速查找设置项')
+    await fireEvent.focus(searchInput)
+    await fireEvent.update(searchInput, '配置向导')
+    expect(await screen.findByText('未找到匹配的设置模块')).toBeInTheDocument()
+    expect(mocks.routerPush).not.toHaveBeenCalled()
 
-    await fireEvent.click(screen.getByRole('button', { name: /自定义识别词/ }))
+    await fireEvent.update(searchInput, '自定义识别词')
+    const wordsHit = await screen.findByText('自定义识别词')
+    await fireEvent.mouseDown(wordsHit)
     expect(mocks.openShortcutDialog).toHaveBeenCalledWith(expect.objectContaining({ dialog: 'words' }))
   })
 
   it('supports instant search jump to deep advanced system tabs and subview sections', async () => {
-    renderWithProviders(SettingPage)
+    await renderWithProviders(SettingPage)
     await screen.findByText('系统设置面板内容')
 
     const searchInput = screen.getByLabelText('快速查找设置项')

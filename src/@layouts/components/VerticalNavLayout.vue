@@ -463,29 +463,29 @@ export default defineComponent({
     html[data-theme='light'][data-theme-semi-dark-menu='true'][data-theme-layout='collapsed']
       .layout-wrapper.layout-nav-type-vertical:not(.layout-horizontal-nav-active)
       .layout-vertical-nav:not(.overlay-nav) {
-      background: #16171d;
-      color: #ecedf2;
+      background: var(--mp-shell-bg);
+      color: rgb(var(--v-theme-on-surface));
 
       .app-logo h1,
       .nav-section-title,
       .nav-link > a,
       .nav-item-icon {
-        color: rgba(236, 237, 242, 0.68) !important;
+        color: rgba(var(--v-theme-on-surface), 0.68) !important;
       }
 
       .nav-link > a:hover {
-        background-color: rgba(236, 237, 242, 0.05);
+        background-color: var(--mp-item-bg);
       }
 
       .nav-link > .router-link-exact-active,
       .nav-link > .router-link-active:not([href='/']) {
-        border-color: rgba(255, 255, 255, 0.06) !important;
-        background: rgba(255, 255, 255, 0.085) !important;
-        color: rgba(236, 237, 242, 0.96) !important;
+        border-color: var(--mp-nav-pill-active-border) !important;
+        background: var(--mp-nav-pill-active-bg) !important;
+        color: rgba(var(--v-theme-on-surface), 0.96) !important;
 
         .nav-item-icon,
         .nav-item-title {
-          color: rgba(236, 237, 242, 0.96) !important;
+          color: rgba(var(--v-theme-on-surface), 0.96) !important;
         }
       }
     }

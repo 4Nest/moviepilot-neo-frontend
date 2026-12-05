@@ -1,3 +1,4 @@
+import api from '@/api'
 import type { MediaInfo, MediaSeason, Subscribe } from '@/api/types'
 import {
   getMediaSubscribeId,
@@ -5,6 +6,8 @@ import {
   getSubscribeMode,
   type SeasonSubscribeModes,
   type SubscribeMode,
+  type SubscribedSeasonModesByGroup,
+  type SubscribedSeasonsByGroup,
   useMediaSubscribe,
 } from '@/composables/useMediaSubscribe'
 import { getActiveRequestsCount, setNavigatingState } from '@/utils/requestOptimizer'
@@ -17,10 +20,12 @@ import {
   defaultSubscribeConfigHandler,
   deleteSubscribeByMediaHandler,
   querySubscribeByMediaHandler,
+  subscribeApiUrls,
   subscribeListHandler,
   updateSubscribeHandler,
 } from '@tests/support/msw/handlers/subscribe'
 import { server } from '@tests/support/msw/server'
+import { HttpResponse, http } from 'msw'
 import { renderWithProviders } from '@tests/support/render'
 import { flushPromises } from '@vue/test-utils'
 import { defineComponent, ref } from 'vue'
@@ -60,6 +65,7 @@ vi.mock('@/utils/mediaStatusCache', () => ({
 }))
 
 interface MultiSeasonInput {
+  episodeGroup?: string
   modes?: SubscribeMode | SeasonSubscribeModes
   seasons?: MediaSeason[]
   visible?: number[]
@@ -71,9 +77,12 @@ interface HarnessOptions {
   isSubscribed?: boolean
   media?: MediaInfo
   modes?: SeasonSubscribeModes
+  modesByGroup?: SubscribedSeasonModesByGroup
   multi?: MultiSeasonInput
+  seasonsByGroup?: SubscribedSeasonsByGroup
   seasonsMap?: Record<number, boolean>
   subscribedSeasons?: number[]
+  superUser?: boolean
   useSeasonMap?: boolean
 }
 
@@ -87,6 +96,12 @@ async function renderSubscribeHarness(options: HarnessOptions = {}) {
       const seasonsSubscribed = ref<Record<number, boolean>>({ ...(options.seasonsMap ?? {}) })
       const subscribedSeasons = ref([...(options.subscribedSeasons ?? [])])
       const subscribedSeasonModes = ref<SeasonSubscribeModes>({ ...(options.modes ?? {}) })
+      const subscribedSeasonsByGroup = options.seasonsByGroup
+        ? ref<SubscribedSeasonsByGroup>(JSON.parse(JSON.stringify(options.seasonsByGroup)))
+        : undefined
+      const subscribedSeasonModesByGroup = options.modesByGroup
+        ? ref<SubscribedSeasonModesByGroup>(JSON.parse(JSON.stringify(options.modesByGroup)))
+        : undefined
       const checkResult = ref('idle')
       const actions = useMediaSubscribe({
         getSubscribeStatusKey: season => `status:${season ?? 'all'}`,
@@ -97,7 +112,9 @@ async function renderSubscribeHarness(options: HarnessOptions = {}) {
         primarySeason: () => media?.season ?? null,
         seasonsSubscribed: options.useSeasonMap ? seasonsSubscribed : undefined,
         subscribedSeasonModes,
+        subscribedSeasonModesByGroup,
         subscribedSeasons,
+        subscribedSeasonsByGroup,
       })
 
       async function check() {
@@ -109,10 +126,10 @@ async function renderSubscribeHarness(options: HarnessOptions = {}) {
       }
 
       function alignSeasons() {
-        actions.subscribeSeasons(
+        return actions.subscribeSeasons(
           options.multi?.seasons ?? [],
           {},
-          'episode-group-1',
+          options.multi?.episodeGroup ?? 'episode-group-1',
           options.multi?.modes ?? 'normal',
           options.multi?.visible ?? [],
         )
@@ -154,6 +171,7 @@ async function renderSubscribeHarness(options: HarnessOptions = {}) {
   return renderWithProviders(Harness, {
     initialState: {
       user: {
+        superUser: options.superUser ?? true,
         userName: 'tester',
       },
     },
@@ -527,7 +545,15 @@ describe('useMediaSubscribe entry flows', () => {
     server.use(
       mediaDetailsHandler('bilibili:ep-28234', resolvedTmdbTv, 200, url => detailRequested(url)),
       subscribeListHandler([
-        createSubscribe({ best_version: 1, best_version_full: 0, id: 801, season: 1, tmdbid: 106449, type: '电视剧' }),
+        createSubscribe({
+          best_version: 1,
+          best_version_full: 0,
+          episode_group: 'eg-bilibili',
+          id: 801,
+          season: 1,
+          tmdbid: 106449,
+          type: '电视剧',
+        }),
       ]),
       defaultSubscribeConfigHandler('电视剧', { best_version: 0, show_edit_dialog: false }),
       createSubscribeHandler({ data: { id: 802 }, success: true }, 200, created),
@@ -551,8 +577,8 @@ describe('useMediaSubscribe entry flows', () => {
         tmdb_id: 106449,
       }),
       selectedSeason: 2,
-      subscribedSeasonModes: { 1: 'best_version' },
-      subscribedSeasons: [1],
+      subscribedSeasonModesByGroup: { 'eg-bilibili': { 1: 'best_version' } },
+      subscribedSeasonsByGroup: { 'eg-bilibili': [1] },
     })
 
     // 在弹窗中确认订阅第 1、2 季，新增第 2 季应使用权威 tmdbid 提交并同步回原卡片订阅状态
@@ -826,5 +852,242 @@ describe('useMediaSubscribe entry flows', () => {
 
     expect(mocks.openSharedDialog).not.toHaveBeenCalled()
     expect(mocks.startProgress).not.toHaveBeenCalled()
+  })
+
+  it('blocks mode update requests for non-superusers in subscribeSeasons while still creating new seasons', async () => {
+    const media = createSubscribeTv({ title: '普通用户季订阅剧', tmdb_id: 114 })
+    const queried = vi.fn()
+    const updated = vi.fn()
+    const created = vi.fn()
+    server.use(
+      querySubscribeByMediaHandler('tmdb:114', createSubscribe({ id: 714, season: 1, tmdbid: 114 }), 200, queried),
+      updateSubscribeHandler({ success: true }, 200, updated),
+      createSubscribeHandler({ data: { id: 715 }, success: true }, 200, created),
+    )
+    await renderSubscribeHarness({
+      isSubscribed: true,
+      media,
+      modes: { 1: 'normal' },
+      multi: {
+        modes: { 1: 'best_version', 2: 'best_version_full' },
+        seasons: [{ season_number: 1 }, { season_number: 2 }],
+        visible: [1, 2],
+      },
+      subscribedSeasons: [1],
+      superUser: false,
+    })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'align-seasons' }))
+
+    await waitFor(() => expect(created).toHaveBeenCalledOnce())
+    expect(queried).not.toHaveBeenCalled()
+    expect(updated).not.toHaveBeenCalled()
+    expect(created.mock.calls[0][0]).toMatchObject({ best_version: 1, best_version_full: 1, season: 2 })
+  })
+
+  it('syncs enabled version_rules best_version settings when updating mode while preserving disabled rules', async () => {
+    const media = createSubscribeTv({ title: '多版本模式同步剧', tmdb_id: 115 })
+    const updated = vi.fn()
+    const existingRecord = createSubscribe({
+      best_version: 0,
+      best_version_full: 0,
+      id: 716,
+      season: 1,
+      tmdbid: 115,
+      type: '电视剧',
+      version_mode: 'all',
+      version_rules: [
+        {
+          id: 'v-enabled',
+          name: '启用版本',
+          enabled: true,
+          release_group: 'LoliHouse',
+          settings: {
+            best_version: 0,
+            best_version_full: 0,
+            filter_groups: [],
+            sites: [1],
+          },
+        },
+        {
+          id: 'v-disabled',
+          name: '停用版本',
+          enabled: false,
+          release_group: 'VCB',
+          settings: {
+            best_version: 0,
+            best_version_full: 0,
+            filter_groups: [],
+            sites: [2],
+          },
+        },
+      ],
+    })
+    server.use(
+      querySubscribeByMediaHandler('tmdb:115', existingRecord),
+      updateSubscribeHandler({ success: true }, 200, updated),
+    )
+    await renderSubscribeHarness({
+      isSubscribed: true,
+      media,
+      modes: { 1: 'normal' },
+      multi: {
+        modes: { 1: 'best_version_full' },
+        seasons: [{ season_number: 1 }],
+        visible: [1],
+      },
+      subscribedSeasons: [1],
+    })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'align-seasons' }))
+
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce())
+    const payload = updated.mock.calls[0][0] as Subscribe
+    expect(payload).toMatchObject({ best_version: 1, best_version_full: 1 })
+    expect(payload.version_rules?.[0].settings).toMatchObject({
+      best_version: 1,
+      best_version_full: 1,
+      sites: [1],
+    })
+    expect(payload.version_rules?.[1].settings).toMatchObject({
+      best_version: 0,
+      best_version_full: 0,
+      sites: [2],
+    })
+  })
+
+  it('surfaces FastAPI 422 detail errors via getApiErrorMessage when adding a subscribe fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    server.use(
+      http.post(subscribeApiUrls.create, () =>
+        HttpResponse.json(
+          {
+            detail: [{ loc: ['body', 'season'], msg: 'Input should be a valid integer' }],
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    await renderSubscribeHarness({ media: createSubscribeMovie({ title: '校验失败电影', tmdb_id: 116 }) })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'add-normal' }))
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining('Input should be a valid integer')),
+    )
+    consoleError.mockRestore()
+  })
+
+  it('isolates seasons across episode groups, forwards episode_group and type on delete, resets episodeGroup, and manages NProgress once', async () => {
+    const media = createSubscribeTv({ title: '剧集组隔离剧', tmdb_id: 120 })
+    const deleted = vi.fn()
+    const updated = vi.fn()
+    const created = vi.fn()
+    const revision = useSubscribeRefresh()
+    const initialRevision = revision.value
+    server.use(
+      deleteSubscribeByMediaHandler('tmdb:120', { success: true }, 200, url => deleted(url)),
+      querySubscribeByMediaHandler(
+        'tmdb:120',
+        createSubscribe({ episode_group: 'group-custom', id: 720, season: 2, tmdbid: 120, type: '电视剧' }),
+      ),
+      updateSubscribeHandler({ success: true }, 200, updated),
+      createSubscribeHandler({ data: { id: 721 }, success: true }, 200, created),
+      defaultSubscribeConfigHandler('电视剧', { show_edit_dialog: false }),
+    )
+    await renderSubscribeHarness({
+      isSubscribed: true,
+      media,
+      modesByGroup: {
+        '': { 1: 'normal' },
+        'group-custom': { 2: 'normal', 3: 'normal' },
+      },
+      multi: {
+        episodeGroup: 'group-custom',
+        modes: { 1: 'normal', 2: 'best_version' },
+        seasons: [{ season_number: 1 }, { season_number: 2 }],
+        visible: [1, 2, 3],
+      },
+      seasonsByGroup: {
+        '': [1],
+        'group-custom': [2, 3],
+      },
+    })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'align-seasons' }))
+
+    await waitFor(() => expect(mocks.doneProgress).toHaveBeenCalledOnce())
+    // 批量季操作串行受控执行，NProgress 仅成对启停一次
+    expect(mocks.startProgress).toHaveBeenCalledOnce()
+    // 仅退订 group-custom 的 S03（并透传 episode_group 与 type），绝不误删默认组 S01
+    expect(deleted).toHaveBeenCalledOnce()
+    expect((deleted.mock.calls[0][0] as URL).searchParams.get('season')).toBe('3')
+    expect((deleted.mock.calls[0][0] as URL).searchParams.get('episode_group')).toBe('group-custom')
+    expect((deleted.mock.calls[0][0] as URL).searchParams.get('type')).toBe('电视剧')
+    // 更新 group-custom 的 S02 模式
+    expect(updated).toHaveBeenCalledOnce()
+    // 允许在 group-custom 新建 S01（尽管默认组已有 S01）
+    expect(created).toHaveBeenCalledOnce()
+    expect(created.mock.calls[0][0]).toMatchObject({ episode_group: 'group-custom', season: 1 })
+    // remove / update / add 均触发订阅变更通知
+    expect(revision.value).toBe(initialRevision + 3)
+
+    // 跨调用后 episodeGroup 自动复位，后续普通新增不再残留 group-custom
+    created.mockClear()
+    await fireEvent.click(screen.getByRole('button', { name: 'add-normal' }))
+    await waitFor(() => expect(created).toHaveBeenCalledOnce())
+    expect(created.mock.calls[0][0]).toMatchObject({ episode_group: '' })
+  })
+
+  it('notifies subscribe refresh after standalone removeSubscribe succeeds and passes empty episode_group for default TV group', async () => {
+    const media = createSubscribeTv({ season: 1, title: '默认组退订通知剧', tmdb_id: 121 })
+    const deleted = vi.fn()
+    const revision = useSubscribeRefresh()
+    const initialRevision = revision.value
+    server.use(deleteSubscribeByMediaHandler('tmdb:121', { success: true }, 200, url => deleted(url)))
+
+    await renderSubscribeHarness({
+      actionSeason: 1,
+      isSubscribed: true,
+      media,
+      seasonsMap: { 1: true },
+      useSeasonMap: true,
+    })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'remove' }))
+
+    await waitFor(() => expect(deleted).toHaveBeenCalledOnce())
+    expect((deleted.mock.calls[0][0] as URL).searchParams.get('episode_group')).toBe('')
+    expect((deleted.mock.calls[0][0] as URL).searchParams.get('type')).toBe('电视剧')
+    expect(revision.value).toBe(initialRevision + 1)
+  })
+
+  it('silently ignores request cancellation errors without showing error toast in addSubscribe and removeSubscribe (UP-23b)', async () => {
+    const media = createSubscribeMovie({ title: '取消请求不误报电影', tmdb_id: 122 })
+    const canceledError = Object.assign(new Error('canceled'), {
+      code: 'ERR_CANCELED',
+      name: 'CanceledError',
+    })
+    const postSpy = vi.spyOn(api, 'post').mockRejectedValueOnce(canceledError)
+    const deleteSpy = vi.spyOn(api, 'delete').mockRejectedValueOnce(canceledError)
+    const consoleErrSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await renderSubscribeHarness({ media })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'add-normal' }))
+    await waitFor(() => expect(postSpy).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mocks.doneProgress).toHaveBeenCalledOnce())
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(consoleErrSpy).not.toHaveBeenCalled()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'remove' }))
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mocks.doneProgress).toHaveBeenCalledTimes(2))
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    expect(consoleErrSpy).not.toHaveBeenCalled()
+
+    postSpy.mockRestore()
+    deleteSpy.mockRestore()
+    consoleErrSpy.mockRestore()
   })
 })

@@ -399,6 +399,66 @@ describe('SubscribeListView loading and filtering', () => {
     expect(displayedNames()).toEqual([expectedName])
   })
 
+  it('prioritizes paused/pending states over best_version, uses derived progress for multi-version sorting/status, and keeps start_episode > 1 with 0 downloads as not_started', async () => {
+    const pausedWash = tv(21, 'Paused Wash', { best_version: 1, state: 'S' })
+    const pendingWash = tv(22, 'Pending Wash', { best_version: 1, state: 'P' })
+    const startOffsetNotStarted = tv(23, 'Offset Not Started', {
+      completed_episode: 12,
+      lack_episode: 12,
+      start_episode: 13,
+      total_episode: 24,
+    })
+    const multiVersionCompleted = tv(24, 'Multi Completed', {
+      completed_episode: 12,
+      lack_episode: 12, // 过期父行 lack_episode 不应误导完成判定和排序
+      total_episode: 12,
+      version_rules: [{ id: 'v1', name: 'V1', enabled: true, settings: { sites: [], filter_groups: [] } }],
+      version_progress: {
+        v1: { completed: true, episode_priority: {} },
+      },
+    })
+    const multiVersionMissing = tv(25, 'Multi Missing', {
+      completed_episode: 2,
+      lack_episode: 0, // 过期父行 lack_episode=0 不应排到 0 缺集或判已完成
+      total_episode: 12,
+      version_rules: [{ id: 'v1', name: 'V1', enabled: true, settings: { sites: [], filter_groups: [] } }],
+      version_progress: {
+        v1: { completed: false, episode_priority: {} },
+      },
+    })
+
+    const all = [pausedWash, pendingWash, startOffsetNotStarted, multiVersionCompleted, multiVersionMissing]
+
+    const pausedView = await renderList({ listResponse: all, statusFilter: 'paused', type: '电视剧' })
+    expect(await screen.findByText('Paused Wash')).toBeInTheDocument()
+    expect(displayedNames()).toEqual(['Paused Wash'])
+    pausedView.unmount()
+
+    const pendingView = await renderList({ listResponse: all, statusFilter: 'pending', type: '电视剧' })
+    expect(await screen.findByText('Pending Wash')).toBeInTheDocument()
+    expect(displayedNames()).toEqual(['Pending Wash'])
+    pendingView.unmount()
+
+    const notStartedView = await renderList({ listResponse: all, statusFilter: 'not_started', type: '电视剧' })
+    expect(await screen.findByText('Offset Not Started')).toBeInTheDocument()
+    expect(displayedNames()).toEqual(['Offset Not Started'])
+    notStartedView.unmount()
+
+    const completedView = await renderList({ listResponse: all, statusFilter: 'completed', type: '电视剧' })
+    expect(await screen.findByText('Multi Completed')).toBeInTheDocument()
+    expect(displayedNames()).toEqual(['Multi Completed'])
+    completedView.unmount()
+
+    const sortedView = await renderList({
+      listResponse: [multiVersionCompleted, multiVersionMissing],
+      sortBy: 'lack_episode',
+      type: '电视剧',
+    })
+    expect(await screen.findByText('Multi Missing')).toBeInTheDocument()
+    expect(displayedNames()).toEqual(['Multi Missing', 'Multi Completed'])
+    sortedView.unmount()
+  })
+
   it('shows the empty state after a successful empty list response', async () => {
     await renderList({ listResponse: [] })
 
@@ -741,7 +801,7 @@ describe('SubscribeListView batch operations', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'host-batch-delete' }))
 
     await waitFor(() => expect(deleted).toHaveBeenCalledOnce())
-    expect(mocks.toastError).toHaveBeenCalledWith('删除失败 1 个订阅')
+    expect(mocks.toastError).toHaveBeenCalledWith('删除失败 1 个订阅：rejected')
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     await waitFor(() => expect(batchState()).toMatchObject({ enabled: false, selectedCount: 0 }))
   })
@@ -760,7 +820,7 @@ describe('SubscribeListView batch operations', () => {
     await fireEvent.click(screen.getByRole('button', { name: buttonName }))
 
     await waitFor(() => expect(requested).toHaveBeenCalledOnce())
-    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(`${actionName}失败 1 个订阅`))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(`${actionName}失败 1 个订阅：rejected`))
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     await waitFor(() => expect(batchState()).toMatchObject({ enabled: false, selectedCount: 0 }))
   })
@@ -783,7 +843,7 @@ describe('SubscribeListView batch operations', () => {
     await waitFor(() => expect(firstRequested).toHaveBeenCalledOnce())
     await waitFor(() => expect(secondRequested).toHaveBeenCalledOnce())
     await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('成功启用 1 个订阅'))
-    expect(mocks.toastError).toHaveBeenCalledWith('启用失败 1 个订阅')
+    expect(mocks.toastError).toHaveBeenCalledWith('启用失败 1 个订阅：failed')
     await waitFor(() => expect(batchState()).toMatchObject({ enabled: false, selectedCount: 0 }))
   })
 

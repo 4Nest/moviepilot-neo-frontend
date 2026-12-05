@@ -747,7 +747,7 @@ onMounted(async () => {
               <VBtn
                 v-if="resolveHeaderButtonLabel(button) && !display.xs?.value"
                 :prepend-icon="button.icon"
-                :variant="button.variant || 'outlined'"
+                :variant="button.variant || 'tonal'"
                 :color="button.color ? resolveHeaderButtonColor(button) : undefined"
                 size="small"
                 rounded="lg"

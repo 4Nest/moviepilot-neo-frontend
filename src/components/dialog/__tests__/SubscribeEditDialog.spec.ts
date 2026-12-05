@@ -394,7 +394,15 @@ describe('SubscribeEditDialog', () => {
     await fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() => expect(saved).toHaveBeenCalledOnce())
-    expect(saved.mock.calls[0][0]).toMatchObject({ show_edit_dialog: true, type })
+    const payload = saved.mock.calls[0][0] as Record<string, unknown>
+    expect(payload).toMatchObject({ show_edit_dialog: true })
+    // 默认配置白名单严禁写入 id / name / tmdbid / episode_group / type 等实体脏字段
+    expect(payload).not.toHaveProperty('id')
+    expect(payload).not.toHaveProperty('name')
+    expect(payload).not.toHaveProperty('tmdbid')
+    expect(payload).not.toHaveProperty('episode_group')
+    expect(payload).not.toHaveProperty('type')
+    expect(payload).not.toHaveProperty('state')
     expect(events.save).toHaveBeenCalledOnce()
     expect(mocks.toastSuccess).toHaveBeenCalledWith(`${type}订阅默认规则保存成功`)
   })
@@ -473,8 +481,8 @@ describe('SubscribeEditDialog', () => {
       search_imdbid: true,
       season: 2,
       sites: [8092],
-      start_episode: '2',
-      total_episode: '24',
+      start_episode: 2,
+      total_episode: 24,
     })
     expect(events.save).toHaveBeenCalledWith(expect.objectContaining({ season: 2 }))
   })
@@ -491,8 +499,10 @@ describe('SubscribeEditDialog', () => {
     useDialogOptions()
     const { events } = await renderDialog({ default: true, type: '电影' })
     await screen.findByText('电影')
+    const saveButton = screen.getByRole('button', { name: '保存' })
+    await waitFor(() => expect(saveButton).not.toBeDisabled())
 
-    await fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await fireEvent.click(saveButton)
 
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(expectedMessage))
     expect(events.save).not.toHaveBeenCalled()
@@ -762,12 +772,461 @@ describe('SubscribeEditDialog', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(updated).toHaveBeenCalledOnce())
-    const payload = updated.mock.calls[0][0] as { version_rules?: SubscribeVersionRule[] }
+    const payload = updated.mock.calls[0][0] as Subscribe
+    // addVersion 保存时同样不将新版本设置覆写到父行顶层
+    expect(payload.include).toBe('STALE_TOP_LEVEL')
+    expect(payload.best_version).toBe(0)
+    expect(payload.search_imdbid).toBe(0)
     expect(payload.version_rules?.[0].settings.include).toBe('CHS')
     expect(payload.version_rules?.[0].settings.best_version).toBe(true)
     expect(payload.version_rules?.[0].settings.best_version_full).toBe(true)
     expect(payload.version_rules?.[0].settings.search_imdbid).toBe(true)
     expect(payload.version_rules?.[1].settings.best_version).toBe(true)
     expect(payload.version_rules?.[1].settings.search_imdbid).toBe(true)
+  })
+
+  it('keeps a legacy single subscription without version_rules unwrapped when edited and saved', async () => {
+    const record = createSubscribe({
+      best_version: 0,
+      id: 910,
+      keyword: '旧单订阅词',
+      name: '普通单订阅剧',
+      season: 1,
+      tmdbid: 9100,
+      total_episode: 12,
+      type: '电视剧',
+      version_rules: [],
+    })
+    const updated = vi.fn()
+    server.use(subscribeDetailsHandler(record.id, record), updateSubscribeHandler({ success: true }, 200, updated))
+    useDialogOptions({ tmdbId: 9100 })
+    const user = userEvent.setup()
+    await renderDialog({ subid: record.id })
+    await screen.findByText('普通单订阅剧 S01')
+
+    expect(screen.queryByText('默认版本')).not.toBeInTheDocument()
+    const keyword = screen.getByLabelText('搜索关键词')
+    await user.clear(keyword)
+    await user.type(keyword, '新单订阅词')
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    expect(screen.queryByLabelText('字幕组')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce())
+    const payload = updated.mock.calls[0][0] as Subscribe
+    expect(payload.keyword).toBe('新单订阅词')
+    expect(payload.version_rules).toBeUndefined()
+    expect(payload.version_mode).toBeUndefined()
+  })
+
+  it('preserves parent top-level fields and updates version manual_total_episode when editing a specific version', async () => {
+    const record = createSubscribe({
+      best_version: 0,
+      best_version_full: 0,
+      episode_group: 'eg-parent',
+      id: 911,
+      manual_total_episode: 0,
+      name: '多版本解耦测试剧',
+      save_path: '/downloads/parent',
+      season: 1,
+      sites: [1],
+      start_episode: 1,
+      tmdbid: 9110,
+      total_episode: 12,
+      type: '电视剧',
+      version_mode: 'all',
+      version_rules: [
+        {
+          id: 'v-1',
+          name: '版本一',
+          enabled: true,
+          release_group: 'GroupA',
+          settings: {
+            best_version: 0,
+            best_version_full: 0,
+            episode_group: 'eg-parent',
+            filter_groups: [],
+            manual_total_episode: 0,
+            save_path: '/downloads/parent',
+            sites: [1],
+            start_episode: 1,
+            total_episode: 12,
+          },
+        },
+        {
+          id: 'v-2',
+          name: '版本二',
+          enabled: true,
+          release_group: 'GroupB',
+          settings: {
+            best_version: 1,
+            best_version_full: 1,
+            episode_group: 'eg-v2',
+            filter_groups: [],
+            manual_total_episode: 0,
+            save_path: '/downloads/v2',
+            sites: [2],
+            start_episode: 2,
+            total_episode: 24,
+          },
+        },
+      ],
+    })
+    const updated = vi.fn()
+    server.use(subscribeDetailsHandler(record.id, record), updateSubscribeHandler({ success: true }, 200, updated))
+    useDialogOptions({ tmdbId: 9110 })
+    const user = userEvent.setup()
+    await renderDialog({ subid: record.id, versionId: 'v-2' })
+    await screen.findByText('多版本解耦测试剧 S01')
+
+    const totalInput = screen.getByLabelText('总集数')
+    expect(totalInput).toHaveValue('24')
+    await user.clear(totalInput)
+    await user.type(totalInput, '30')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce())
+    const payload = updated.mock.calls[0][0] as Subscribe
+    // 父行顶层字段保持原有值，不被 v-2 覆写
+    expect(payload).toMatchObject({
+      best_version: 0,
+      best_version_full: 0,
+      episode_group: 'eg-parent',
+      manual_total_episode: 0,
+      save_path: '/downloads/parent',
+      sites: [1],
+      start_episode: 1,
+      total_episode: 12,
+    })
+    const v1 = payload.version_rules?.find(rule => rule.id === 'v-1')
+    const v2 = payload.version_rules?.find(rule => rule.id === 'v-2')
+    expect(v1?.settings.total_episode).toBe(12)
+    expect(v2?.settings.total_episode).toBe(30)
+    expect(v2?.settings.manual_total_episode).toBe(1)
+  })
+
+  it('resets version manual_total_episode to 0 and submits null when clearing total_episode in a version', async () => {
+    const record = createSubscribe({
+      id: 912,
+      name: '清空总集数版本剧',
+      season: 1,
+      tmdbid: 9120,
+      total_episode: 12,
+      type: '电视剧',
+      version_mode: 'all',
+      version_rules: [
+        {
+          id: 'v-1',
+          name: '手动集数版',
+          enabled: true,
+          settings: {
+            filter_groups: [],
+            manual_total_episode: 1,
+            sites: [],
+            start_episode: 2,
+            total_episode: 24,
+          },
+        },
+      ],
+    })
+    const updated = vi.fn()
+    server.use(subscribeDetailsHandler(record.id, record), updateSubscribeHandler({ success: true }, 200, updated))
+    useDialogOptions({ tmdbId: 9120 })
+    const user = userEvent.setup()
+    await renderDialog({ subid: record.id, versionId: 'v-1' })
+    await screen.findByText('清空总集数版本剧 S01')
+
+    await user.clear(screen.getByLabelText('总集数'))
+    await user.clear(screen.getByLabelText('开始集数'))
+    await user.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce())
+    const payload = updated.mock.calls[0][0] as Subscribe
+    const v1 = payload.version_rules?.[0]
+    expect(v1?.settings.total_episode).toBeNull()
+    expect(v1?.settings.start_episode).toBeNull()
+    expect(v1?.settings.manual_total_episode).toBe(0)
+  })
+
+  it('normalizes cleared episode fields to null on single subscription save and blocks invalid numbers or ranges', async () => {
+    const record = createSubscribe({
+      id: 913,
+      name: '集数校验测试剧',
+      season: 1,
+      start_episode: 2,
+      tmdbid: 9130,
+      total_episode: 12,
+      type: '电视剧',
+    })
+    const updated = vi.fn()
+    server.use(subscribeDetailsHandler(record.id, record), updateSubscribeHandler({ success: true }, 200, updated))
+    useDialogOptions({ tmdbId: 9130 })
+    const user = userEvent.setup()
+    await renderDialog({ subid: record.id })
+    await screen.findByText('集数校验测试剧 S01')
+
+    const totalInput = screen.getByLabelText('总集数')
+    const startInput = screen.getByLabelText('开始集数')
+
+    for (const invalidValue of ['   ', '12.5', '-3']) {
+      await user.clear(totalInput)
+      await user.type(totalInput, invalidValue)
+      await user.click(screen.getByRole('button', { name: '保存' }))
+      expect(await screen.findByText('请输入有效的非负整数')).toBeInTheDocument()
+      expect(updated).not.toHaveBeenCalled()
+    }
+
+    // 开始集数大于总集数时阻断提交
+    await user.clear(totalInput)
+    await user.type(totalInput, '12')
+    await user.clear(startInput)
+    await user.type(startInput, '20')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect((await screen.findAllByText('开始集数不能大于总集数')).length).toBeGreaterThanOrEqual(1)
+    expect(updated).not.toHaveBeenCalled()
+
+    // 清空输入框后归一化为 null 提交
+    await user.clear(totalInput)
+    await user.clear(startInput)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce())
+    const payload = updated.mock.calls[0][0] as Subscribe
+    expect(payload.total_episode).toBeNull()
+    expect(payload.start_episode).toBeNull()
+  })
+
+  it('blocks saving when release_group, include, or exclude contains an invalid regex', async () => {
+    const record = createSubscribe({
+      id: 914,
+      name: '正则校验测试剧',
+      season: 1,
+      tmdbid: 9140,
+      type: '电视剧',
+      version_rules: [
+        {
+          id: 'v-regex',
+          name: '版本一',
+          enabled: true,
+          release_group: 'LoliHouse',
+          settings: { filter_groups: [], sites: [] },
+        },
+      ],
+    })
+    const updated = vi.fn()
+    server.use(subscribeDetailsHandler(record.id, record), updateSubscribeHandler({ success: true }, 200, updated))
+    useDialogOptions({ tmdbId: 9140 })
+    const user = userEvent.setup()
+    await renderDialog({ subid: record.id, versionId: 'v-regex' })
+    await screen.findByText('正则校验测试剧 S01')
+
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    const releaseGroupInput = screen.getByLabelText('字幕组')
+    await fireEvent.update(releaseGroupInput, '[unclosed')
+
+    // 切回基础 tab 后点保存也应自动跳回进阶 tab 并拦截非法正则
+    await user.click(screen.getByRole('tab', { name: '基础' }))
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('请输入有效的正则表达式')).toBeInTheDocument()
+    expect(updated).not.toHaveBeenCalled()
+
+    // 修正字幕组后在包含/排除项填入非法正则同样拦截
+    await fireEvent.update(releaseGroupInput, 'LoliHouse')
+    const includeInput = screen.getByLabelText('包含（关键字、正则式）')
+    await fireEvent.update(includeInput, '*invalid')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('请输入有效的正则表达式')).toBeInTheDocument()
+    expect(updated).not.toHaveBeenCalled()
+
+    await fireEvent.update(includeInput, '')
+    const excludeInput = screen.getByLabelText('排除（关键字、正则式）')
+    await fireEvent.update(excludeInput, '(broken')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('请输入有效的正则表达式')).toBeInTheDocument()
+    expect(updated).not.toHaveBeenCalled()
+  })
+
+  it('displays FastAPI 422 detail error messages via getApiErrorMessage', async () => {
+    const record = createSubscribe({ id: 915, name: '422报错测试项', tmdbid: 9150 })
+    server.use(
+      subscribeDetailsHandler(record.id, record),
+      http.put(subscribeApiUrls.update, () =>
+        HttpResponse.json(
+          {
+            detail: [{ loc: ['body', 'total_episode'], msg: 'Input should be a valid integer' }],
+          },
+          { status: 422 },
+        ),
+      ),
+    )
+    useDialogOptions({ tmdbId: 9150 })
+    await renderDialog({ subid: record.id })
+    await screen.findByText('422报错测试项')
+
+    await fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith('422报错测试项 更新失败：Input should be a valid integer！'),
+    )
+  })
+
+  it('allows clearing episode_group back to default and supports string episode group IDs', async () => {
+    const record = createSubscribe({
+      episode_group: '5f03f2f3c42a320033881111',
+      id: 916,
+      name: '剧集组清空测试剧',
+      season: 1,
+      tmdbid: 9160,
+      type: '电视剧',
+    })
+    const updated = vi.fn()
+    server.use(subscribeDetailsHandler(record.id, record), updateSubscribeHandler({ success: true }, 200, updated))
+    useDialogOptions({
+      episodeGroups: [{ episode_count: 12, group_count: 1, id: '5f03f2f3c42a320033881111', name: 'BD 排序' }],
+      tmdbId: 9160,
+    })
+    const user = userEvent.setup()
+    await renderDialog({ subid: record.id })
+    await screen.findByText('剧集组清空测试剧 S01')
+
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    const episodeGroupField = screen.getByLabelText('指定剧集组').closest('.v-autocomplete')
+    expect(episodeGroupField).not.toBeNull()
+    const clearBtn = episodeGroupField?.querySelector<HTMLElement>(
+      '.v-field__clearable button, .v-field__clearable .v-icon',
+    )
+    expect(clearBtn).not.toBeNull()
+    await fireEvent.click(clearBtn as HTMLElement)
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce())
+    expect((updated.mock.calls[0][0] as Subscribe).episode_group).toBe('')
+  })
+
+  it('shows error alert and disables save/cancel when default config or subscribe detail fails to load', async () => {
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const saved = vi.fn()
+    server.use(
+      defaultSubscribeConfigHandler('电影', {}, 500),
+      saveDefaultSubscribeConfigHandler('电影', { success: true }, 200, saved),
+    )
+    useDialogOptions()
+    const defaultView = await renderDialog({ default: true, type: '电影' })
+
+    expect(await screen.findByTestId('subscribe-edit-load-error')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(saved).not.toHaveBeenCalled()
+    defaultView.unmount()
+
+    const deleted = vi.fn()
+    server.use(
+      http.get(subscribeApiUrls.details(917), () => HttpResponse.json({ message: '订阅不存在' }, { status: 404 })),
+      deleteSubscribeByIdHandler(917, { success: true }, 200, deleted),
+    )
+    useDialogOptions()
+    await renderDialog({ subid: 917 })
+
+    expect(await screen.findByTestId('subscribe-edit-load-error')).toHaveTextContent('订阅不存在')
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '取消订阅' })).toBeDisabled()
+    expect(deleted).not.toHaveBeenCalled()
+    consoleLog.mockRestore()
+  })
+
+  it('renders inactive and removed site IDs with muted labels instead of raw numbers', async () => {
+    const record = createSubscribe({
+      id: 918,
+      name: '停用站点展示剧',
+      sites: [1, 2, 999],
+      tmdbid: 9180,
+      type: '电影',
+    })
+    server.use(subscribeDetailsHandler(record.id, record))
+    useDialogOptions({
+      sites: [
+        createSubscribeSite({ id: 1, is_active: true, name: '启用站点A' }),
+        createSubscribeSite({ id: 2, is_active: false, name: '旧站点B' }),
+      ],
+      tmdbId: 9180,
+    })
+
+    await renderDialog({ subid: record.id })
+    await screen.findByText('停用站点展示剧')
+
+    expect(await screen.findByText('启用站点A')).toBeInTheDocument()
+    expect(screen.getByText('旧站点B（已停用）')).toBeInTheDocument()
+    expect(screen.getByText('已停用/移除站点 #999')).toBeInTheDocument()
+  })
+
+  it('reloads data and unlocks save button when switching single, multi-version, and default config props on the same instance', async () => {
+    const singleRecord = createSubscribe({
+      id: 920,
+      name: '特别季单订阅',
+      season: 0,
+      tmdbid: 9200,
+      type: '电视剧',
+    })
+    const multiRecord = createSubscribe({
+      id: 921,
+      name: '多版本切换剧',
+      season: 1,
+      tmdbid: 9210,
+      type: '电视剧',
+      version_rules: [
+        {
+          id: 'v-alpha',
+          name: '版本甲',
+          enabled: true,
+          release_group: 'AlphaSub',
+          settings: { filter_groups: [], sites: [] },
+        },
+        {
+          id: 'v-beta',
+          name: '版本乙',
+          enabled: true,
+          release_group: 'BetaSub',
+          settings: { filter_groups: [], sites: [] },
+        },
+      ],
+    })
+    const singleFetches = vi.fn()
+    const multiFetches = vi.fn()
+    const defaultFetches = vi.fn()
+    server.use(
+      subscribeDetailsHandler(920, singleRecord, 200, singleFetches),
+      subscribeDetailsHandler(921, multiRecord, 200, multiFetches),
+      defaultSubscribeConfigHandler(
+        '电影',
+        createSubscribe({ id: 0, show_edit_dialog: true, type: '电影' }),
+        200,
+        defaultFetches,
+      ),
+    )
+    useDialogOptions({ tmdbId: 9200 })
+
+    // 1. 首次渲染单订阅（season=0 展示「特别篇」而非 S00）
+    const { rerender } = await renderDialog({ subid: 920 })
+    expect(await screen.findByText('特别季单订阅 特别篇')).toBeInTheDocument()
+    expect(singleFetches).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
+
+    // 2. 同实例切换至多版本订阅指定 versionId
+    await rerender({ modelValue: true, subid: 921, versionId: 'v-beta', default: false, addVersion: false })
+    expect(await screen.findByText('多版本切换剧 S01')).toBeInTheDocument()
+    expect(await screen.findByText('版本乙')).toBeInTheDocument()
+    expect(multiFetches).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
+
+    // 3. 同实例切换至默认配置模式
+    await rerender({
+      modelValue: true,
+      subid: undefined,
+      versionId: undefined,
+      default: true,
+      type: '电影',
+      addVersion: false,
+    })
+    await waitFor(() => expect(defaultFetches).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.getByLabelText('订阅时编辑更多规则')).toBeChecked())
+    expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
   })
 })

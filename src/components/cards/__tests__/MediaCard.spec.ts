@@ -1,3 +1,4 @@
+import api from '@/api'
 import type { MediaInfo } from '@/api/types'
 import MediaCard, { clearMediaCardDetailCache } from '@/components/cards/MediaCard.vue'
 import { clearCachedMediaSubscribeStatuses } from '@/utils/mediaStatusCache'
@@ -8,7 +9,7 @@ import { querySubscribeByMediaHandler, subscribeListHandler } from '@tests/suppo
 import { server } from '@tests/support/msw/server'
 import { renderWithProviders } from '@tests/support/render'
 import { HttpResponse, http } from 'msw'
-import { defineComponent, h, reactive } from 'vue'
+import { KeepAlive, defineComponent, h, reactive, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -201,6 +202,8 @@ describe('MediaCard', () => {
     expect(subscribeRequest.mock.calls[0][0].searchParams.get('season')).toBe('2')
     expect(subscribeRequest.mock.calls[0][0].searchParams.get('title')).toBe('视口状态剧集')
     expect(Object.fromEntries(existsRequest.mock.calls[0][0].searchParams)).toEqual({
+      media_id: '9101',
+      media_source: 'themoviedb',
       mtype: '电视剧',
       season: '2',
       title: '视口状态剧集',
@@ -1107,5 +1110,115 @@ describe('MediaCard', () => {
     await waitFor(() => expect(requests.length).toBeGreaterThan(1))
     requests.at(-1)?.fail()
     expect(requests.at(-1)?.src).toContain('no-image')
+  })
+
+  it('forwards media_source and media_id to mediaserver/exists for Bangumi and AniList cards (UP-14)', async () => {
+    const existsRequests: URL[] = []
+    server.use(
+      querySubscribeByMediaHandler('bangumi:425998', {}),
+      querySubscribeByMediaHandler('anilist:154587', {}),
+      mediaExistsHandler({ data: { item: { id: 'lib-bgm' } }, success: true }, 200, url => {
+        existsRequests.push(url)
+      }),
+    )
+
+    const bgmView = await renderCard(
+      createMediaInfo({
+        bangumi_id: 425998,
+        season: 1,
+        source: 'bangumi',
+        title: '葬送的芙莉莲',
+        tmdb_id: undefined,
+        type: '电视剧',
+      }),
+    )
+    getStatusObservers().at(-1)?.trigger()
+    await waitFor(() => expect(existsRequests).toHaveLength(1))
+    expect(existsRequests[0].searchParams.get('media_source')).toBe('bangumi')
+    expect(existsRequests[0].searchParams.get('media_id')).toBe('425998')
+    bgmView.unmount()
+
+    const aniView = await renderCard(
+      createMediaInfo({
+        anilist_id: 154587,
+        season: 1,
+        source: 'anilist',
+        title: 'Frieren',
+        tmdb_id: undefined,
+        type: '电视剧',
+      }),
+    )
+    getStatusObservers().at(-1)?.trigger()
+    await waitFor(() => expect(existsRequests).toHaveLength(2))
+    expect(existsRequests[1].searchParams.get('media_source')).toBe('anilist')
+    expect(existsRequests[1].searchParams.get('media_id')).toBe('154587')
+    aniView.unmount()
+  })
+
+  it('re-queries subscribe and exists status on onActivated after prior viewport requests were canceled (FE-01)', async () => {
+    const media = createMediaInfo({
+      season: 1,
+      title: '切页取消重查剧',
+      tmdb_id: 9951,
+      type: '电视剧',
+    })
+    let subscribeAttempts = 0
+    let existsAttempts = 0
+    const canceledError = Object.assign(new Error('canceled'), {
+      code: 'ERR_CANCELED',
+      name: 'CanceledError',
+    })
+
+    const apiGetSpy = vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === 'subscribe/media/tmdb:9951') {
+        subscribeAttempts += 1
+        if (subscribeAttempts === 1) throw canceledError
+        return { id: 951, season: 1 }
+      }
+      if (url === 'mediaserver/exists') {
+        existsAttempts += 1
+        if (existsAttempts === 1) throw canceledError
+        return { data: { item: { id: 'lib-951' } }, success: true }
+      }
+      return {}
+    })
+
+    const active = ref(true)
+    const KeepAliveHarness = defineComponent({
+      setup() {
+        return () => h(KeepAlive, null, () => (active.value ? [h(MediaCard, { media, width: '9rem' })] : []))
+      },
+    })
+
+    const { container } = await renderWithProviders(KeepAliveHarness)
+    getStatusObservers()[0]?.trigger()
+
+    await waitFor(() => {
+      expect(subscribeAttempts).toBe(1)
+      expect(existsAttempts).toBe(1)
+    })
+    // 首次请求被取消后，订阅爱心未点亮
+    expect(getActionButtons(container).at(-1)).not.toHaveClass('text-error')
+
+    // 模拟 keep-alive 切离再返回，触发 onActivated 重新拉取被取消的状态查询
+    active.value = false
+    await waitFor(() => expect(container.querySelector('.media-card')).toBeNull())
+    active.value = true
+
+    await waitFor(() => {
+      expect(subscribeAttempts).toBe(2)
+      expect(existsAttempts).toBe(2)
+      expect(getActionButtons(container).at(-1)).toHaveClass('text-error')
+    })
+
+    // 状态已落定后再次切离返回，不再重复请求
+    active.value = false
+    await waitFor(() => expect(container.querySelector('.media-card')).toBeNull())
+    active.value = true
+    await waitFor(() => expect(container.querySelector('.media-card')).not.toBeNull())
+    expect(subscribeAttempts).toBe(2)
+    expect(existsAttempts).toBe(2)
+
+    apiGetSpy.mockRestore()
   })
 })

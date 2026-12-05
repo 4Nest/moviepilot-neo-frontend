@@ -394,7 +394,7 @@ watch(
                 <VBtn
                   type="reset"
                   color="secondary"
-                  variant="outlined"
+                  variant="tonal"
                   size="small"
                   rounded="lg"
                   prepend-icon="mdi-refresh"
@@ -406,7 +406,7 @@ watch(
                 <VBtn
                   type="reset"
                   color="secondary"
-                  variant="outlined"
+                  variant="text"
                   size="small"
                   rounded="lg"
                   prepend-icon="mdi-image-sync-outline"

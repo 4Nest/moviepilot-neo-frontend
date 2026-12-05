@@ -142,7 +142,7 @@ watch(
             :color="props.selected ? 'primary' : 'medium-emphasis'"
             size="21"
           />
-          <div class="torrent-item__site-badge" :title="torrent?.site_name">
+          <div class="torrent-item__site-badge mp-well" :title="torrent?.site_name">
             <VImg
               v-if="siteIcon"
               :src="siteIcon"
@@ -176,10 +176,9 @@ watch(
           </span>
           <VChip
             v-if="meta?.season_episode"
-            color="primary"
-            variant="tonal"
+            variant="flat"
             size="x-small"
-            class="torrent-item__season torrent-chip font-weight-semibold"
+            class="torrent-item__season torrent-chip torrent-chip--neutral font-weight-semibold"
           >
             {{ meta?.season_episode }}
           </VChip>
@@ -219,28 +218,27 @@ watch(
         </div>
 
         <div class="torrent-item__tags d-flex flex-wrap">
-          <VChip v-if="meta?.web_source" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.web_source" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.web_source }}
           </VChip>
-          <VChip v-if="meta?.edition" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.edition" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.edition }}
           </VChip>
-          <VChip v-if="meta?.resource_pix" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.resource_pix" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.resource_pix }}
           </VChip>
-          <VChip v-if="meta?.video_encode" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.video_encode" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.video_encode }}
           </VChip>
-          <VChip v-if="meta?.resource_team" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.resource_team" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.resource_team }}
           </VChip>
           <VChip
             v-for="(label, index) in torrent?.labels"
             :key="index"
-            color="secondary"
             size="x-small"
-            variant="tonal"
-            class="torrent-chip"
+            variant="flat"
+            class="torrent-chip torrent-chip--neutral"
           >
             {{ label }}
           </VChip>
@@ -273,7 +271,6 @@ watch(
             size="x-small"
             density="comfortable"
             variant="text"
-            color="primary"
             class="torrent-item__detail-btn"
             @click.stop="openTorrentDetail"
           >
@@ -293,8 +290,9 @@ watch(
 .torrent-item {
   padding: 12px 15px !important;
   border: 1px solid var(--mp-border-card);
-  border-radius: 12px !important;
+  border-radius: var(--app-surface-radius) !important;
   background: rgb(var(--v-theme-surface));
+  box-shadow: var(--app-card-rest-shadow);
   transition:
     border-color 0.18s ease,
     box-shadow 0.18s ease,
@@ -307,8 +305,8 @@ watch(
 
 .torrent-item-hover-area:hover .torrent-item {
   border-color: var(--mp-border-hover);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
-  transform: translate3d(0, -2px, 0);
+  box-shadow: var(--app-card-hover-shadow);
+  transform: translate3d(0, -1px, 0);
 }
 
 .torrent-item__prepend {
@@ -321,9 +319,7 @@ watch(
   align-items: center;
   justify-content: center;
   padding: 5px 4px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 9px;
-  background: rgba(var(--v-theme-on-surface), 0.025);
   gap: 3px;
   inline-size: 46px;
 }
@@ -363,6 +359,11 @@ watch(
   font-size: 11px !important;
   font-variant-numeric: tabular-nums;
   padding-inline: 6px !important;
+}
+
+.torrent-chip--neutral {
+  background-color: var(--mp-tile-bg) !important;
+  color: rgba(var(--v-theme-on-surface), 0.74) !important;
 }
 
 .discount-banner {
@@ -430,16 +431,21 @@ watch(
 
 .torrent-item__append {
   padding-inline-start: 13px;
-  border-inline-start: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.08));
+  border-inline-start: 1px solid var(--mp-hairline);
   margin-inline-start: 12px;
 }
 
 .torrent-item__detail-btn {
   border-radius: 6px !important;
   block-size: 26px !important;
+  color: rgba(var(--v-theme-on-surface), 0.62);
   inline-size: 26px !important;
   min-inline-size: 26px !important;
   padding: 0 !important;
+}
+
+.torrent-item__detail-btn:hover {
+  color: rgb(var(--v-theme-on-surface));
 }
 
 .torrent-stat {
@@ -499,9 +505,8 @@ watch(
 }
 
 .site-icon--img {
-  border: 1px solid var(--mp-border-subtle);
-  background: rgba(255, 255, 255, 0.14);
-  padding: 2px;
+  background: transparent;
+  padding: 0;
 }
 
 .site-icon--img :deep(.v-img__img) {

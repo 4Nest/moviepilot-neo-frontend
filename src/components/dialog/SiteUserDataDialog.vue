@@ -425,221 +425,174 @@ onBeforeMount(() => {
 
 <template>
   <VDialog scrollable eager max-width="80rem" :fullscreen="!display.mdAndUp.value">
-    <VCard>
-      <VCardItem>
-        <VCardTitle>
+    <VCard class="site-data-dialog">
+      <VCardItem class="mp-dialog-header">
+        <VCardTitle class="site-data-dialog__title">
           {{ t('dialog.siteUserData.title') }} - {{ props.site?.name }}
-          <IconBtn :loading="refreshing" :disabled="refreshing" @click.stop="refreshSiteData" color="info"
-            ><VIcon icon="mdi-refresh"
-          /></IconBtn>
         </VCardTitle>
-        <VDialogCloseBtn @click="emit('close')" />
+        <template #append>
+          <VBtn
+            variant="tonal"
+            size="small"
+            color="primary"
+            prepend-icon="mdi-refresh"
+            :loading="refreshing"
+            :disabled="refreshing"
+            @click.stop="refreshSiteData"
+          >
+            {{ t('common.refresh') }}
+          </VBtn>
+        </template>
       </VCardItem>
-      <VDivider />
-      <VCardText class="pt-5">
-        <VAlert v-if="failedOperation" type="error" variant="tonal" class="mb-5">
-          <div class="d-flex flex-wrap align-center justify-space-between gap-3">
-            <div class="site-data-failure-message">
-              <div>
-                {{
-                  failedOperation === 'refresh'
-                    ? t('dialog.siteUserData.refreshFailed')
-                    : t('dialog.siteUserData.loadFailed')
-                }}
-              </div>
-              <div v-if="failureMessage" class="text-body-2 mt-1">{{ failureMessage }}</div>
+      <VDialogCloseBtn @click="emit('close')" />
+      <hr class="mp-hairline" />
+
+      <VCardText class="site-data-dialog__body">
+        <div v-if="failedOperation" role="alert" class="mp-inline-note mp-inline-note--error site-data-failure mb-5">
+          <VIcon icon="mdi-alert-circle-outline" size="18" />
+          <div class="site-data-failure-message">
+            <div class="font-weight-medium">
+              {{
+                failedOperation === 'refresh'
+                  ? t('dialog.siteUserData.refreshFailed')
+                  : t('dialog.siteUserData.loadFailed')
+              }}
             </div>
-            <VBtn
-              size="small"
-              variant="tonal"
-              prepend-icon="mdi-refresh"
-              :loading="refreshing || loading"
-              :disabled="refreshing || loading"
-              @click="retryFailedOperation"
-            >
-              {{ t('common.retry') }}
-            </VBtn>
+            <div v-if="failureMessage" class="text-body-2 mt-1">{{ failureMessage }}</div>
           </div>
-        </VAlert>
-        <VRow class="match-height site-data-summary-grid">
-          <!-- 用户信息 -->
-          <VCol cols="12" sm="6" md="3">
-            <VCard class="site-data-summary-card site-data-summary-card--primary">
-              <VCardText class="d-flex align-center">
-                <div class="d-flex justify-space-between" style="inline-size: 100%">
-                  <div class="d-flex flex-column gap-y-1 overflow-hidden">
-                    <span class="text-base">{{ t('dialog.siteUserData.userLevel') }}</span>
-                    <h5 class="text-h5 d-flex align-center gap-2 text-wrap">
-                      {{ siteData?.user_level || t('dialog.siteUserData.noData') }}
-                    </h5>
-                  </div>
-                  <VAvatar variant="tonal" size="42" rounded>
-                    <VIcon icon="mdi-account"></VIcon>
-                  </VAvatar>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
+          <VBtn
+            size="small"
+            variant="tonal"
+            color="error"
+            prepend-icon="mdi-refresh"
+            :loading="refreshing || loading"
+            :disabled="refreshing || loading"
+            @click="retryFailedOperation"
+          >
+            {{ t('common.retry') }}
+          </VBtn>
+        </div>
+
+        <!-- 8 项 KPI：单块无框 4×2 指标网格 -->
+        <section class="site-data-kpi-grid mp-well">
+          <!-- 用户等级 -->
+          <div class="site-data-kpi-item">
+            <span class="site-data-kpi-label">
+              <VIcon icon="mdi-account-outline" size="14" />
+              {{ t('dialog.siteUserData.userLevel') }}
+            </span>
+            <div class="site-data-kpi-value">
+              {{ siteData?.user_level || t('dialog.siteUserData.noData') }}
+            </div>
+          </div>
+
           <!-- 积分 -->
-          <VCol cols="12" sm="6" md="3">
-            <VCard class="site-data-summary-card site-data-summary-card--warning">
-              <VCardText class="d-flex align-center">
-                <div class="d-flex justify-space-between" style="inline-size: 100%">
-                  <div class="d-flex flex-column gap-y-1 overflow-hidden">
-                    <span class="text-base">{{ t('dialog.siteUserData.bonus') }}</span>
-                    <h5 class="text-h5 d-flex align-center gap-2 text-wrap">
-                      {{ siteData?.bonus?.toLocaleString() }}
-                      <span class="text-base font-weight-regular" :class="getDiffClass(diffData?.bonus)">
-                        ({{ getDiffString(diffData?.bonus) }})
-                      </span>
-                    </h5>
-                  </div>
-                  <VAvatar variant="tonal" size="42" rounded>
-                    <VIcon icon="mdi-scoreboard"></VIcon>
-                  </VAvatar>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
+          <div class="site-data-kpi-item">
+            <span class="site-data-kpi-label">
+              <VIcon icon="mdi-scoreboard-outline" size="14" />
+              {{ t('dialog.siteUserData.bonus') }}
+            </span>
+            <div class="site-data-kpi-value">
+              <span>{{ siteData?.bonus?.toLocaleString() }}</span>
+              <span class="site-data-kpi-delta" :class="getDiffClass(diffData?.bonus)">
+                ({{ getDiffString(diffData?.bonus) }})
+              </span>
+            </div>
+          </div>
+
           <!-- 分享率 -->
-          <VCol cols="12" sm="6" md="3">
-            <VCard class="site-data-summary-card site-data-summary-card--info">
-              <VCardText class="d-flex align-center">
-                <div class="d-flex justify-space-between" style="inline-size: 100%">
-                  <div class="d-flex flex-column gap-y-1">
-                    <span class="text-base">{{ t('dialog.siteUserData.ratio') }}</span>
-                    <h5 class="text-h5 d-flex align-center gap-2 text-wrap">
-                      {{ siteData?.ratio }}
-                      <span class="text-base font-weight-regular" :class="getDiffClass(diffData?.ratio)">
-                        ({{ getDiffString(diffData?.ratio) }})
-                      </span>
-                    </h5>
-                  </div>
-                  <VAvatar variant="tonal" size="42" rounded>
-                    <VIcon icon="mdi-percent"></VIcon>
-                  </VAvatar>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
+          <div class="site-data-kpi-item">
+            <span class="site-data-kpi-label">
+              <VIcon icon="mdi-percent" size="14" />
+              {{ t('dialog.siteUserData.ratio') }}
+            </span>
+            <div class="site-data-kpi-value">
+              <span>{{ siteData?.ratio }}</span>
+              <span class="site-data-kpi-delta" :class="getDiffClass(diffData?.ratio)">
+                ({{ getDiffString(diffData?.ratio) }})
+              </span>
+            </div>
+          </div>
+
           <!-- 总上传量 -->
-          <VCol cols="12" sm="6" md="3">
-            <VCard class="site-data-summary-card site-data-summary-card--success">
-              <VCardText class="d-flex align-center">
-                <div class="d-flex justify-space-between" style="inline-size: 100%">
-                  <div class="d-flex flex-column gap-y-1 overflow-hidden">
-                    <span class="text-base">{{ t('dialog.siteUserData.uploadTotal') }}</span>
-                    <h5 class="text-h5 d-flex align-center gap-2 text-wrap">
-                      {{ formatFileSize(siteData?.upload || 0) }}
-                      <span class="text-base font-weight-regular" :class="getDiffClass(diffData?.upload)">
-                        ({{ formatFileSize(diffData?.upload || 0, 2, true) }})
-                      </span>
-                    </h5>
-                  </div>
-                  <VAvatar variant="tonal" size="42" rounded>
-                    <VIcon icon="mdi-upload"></VIcon>
-                  </VAvatar>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
+          <div class="site-data-kpi-item">
+            <span class="site-data-kpi-label">
+              <VIcon icon="mdi-upload" size="14" />
+              {{ t('dialog.siteUserData.uploadTotal') }}
+            </span>
+            <div class="site-data-kpi-value">
+              <span>{{ formatFileSize(siteData?.upload || 0) }}</span>
+              <span class="site-data-kpi-delta" :class="getDiffClass(diffData?.upload)">
+                ({{ formatFileSize(diffData?.upload || 0, 2, true) }})
+              </span>
+            </div>
+          </div>
+
           <!-- 总下载量 -->
-          <VCol cols="12" sm="6" md="3">
-            <VCard class="site-data-summary-card site-data-summary-card--warning">
-              <VCardText class="d-flex align-center">
-                <div class="d-flex justify-space-between" style="inline-size: 100%">
-                  <div class="d-flex flex-column gap-y-1 overflow-hidden">
-                    <span class="text-base">{{ t('dialog.siteUserData.downloadTotal') }}</span>
-                    <h5 class="text-h5 d-flex align-center gap-2 text-wrap">
-                      {{ formatFileSize(siteData?.download || 0) }}
-                      <span class="text-base font-weight-regular" :class="getDiffClass(diffData?.download)">
-                        ({{ formatFileSize(diffData?.download || 0, 2, true) }})
-                      </span>
-                    </h5>
-                  </div>
-                  <VAvatar variant="tonal" size="42" rounded>
-                    <VIcon icon="mdi-download"></VIcon>
-                  </VAvatar>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
+          <div class="site-data-kpi-item">
+            <span class="site-data-kpi-label">
+              <VIcon icon="mdi-download" size="14" />
+              {{ t('dialog.siteUserData.downloadTotal') }}
+            </span>
+            <div class="site-data-kpi-value">
+              <span>{{ formatFileSize(siteData?.download || 0) }}</span>
+              <span class="site-data-kpi-delta" :class="getDiffClass(diffData?.download)">
+                ({{ formatFileSize(diffData?.download || 0, 2, true) }})
+              </span>
+            </div>
+          </div>
+
           <!-- 总做种数 -->
-          <VCol cols="12" sm="6" md="3">
-            <VCard class="site-data-summary-card site-data-summary-card--primary">
-              <VCardText class="d-flex align-center">
-                <div class="d-flex justify-space-between" style="inline-size: 100%">
-                  <div class="d-flex flex-column gap-y-1 overflow-hidden">
-                    <span class="text-base">{{ t('dialog.siteUserData.seedingCount') }}</span>
-                    <h5 class="text-h5 d-flex align-center gap-2 text-wrap">
-                      {{ siteData?.seeding?.toLocaleString() }}
-                      <span class="text-base font-weight-regular" :class="getDiffClass(diffData?.seeding)">
-                        ({{ getDiffString(diffData?.seeding) }})
-                      </span>
-                    </h5>
-                  </div>
-                  <VAvatar variant="tonal" size="42" rounded>
-                    <VIcon icon="mdi-seed"></VIcon>
-                  </VAvatar>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
+          <div class="site-data-kpi-item">
+            <span class="site-data-kpi-label">
+              <VIcon icon="mdi-seed-outline" size="14" />
+              {{ t('dialog.siteUserData.seedingCount') }}
+            </span>
+            <div class="site-data-kpi-value">
+              <span>{{ siteData?.seeding?.toLocaleString() }}</span>
+              <span class="site-data-kpi-delta" :class="getDiffClass(diffData?.seeding)">
+                ({{ getDiffString(diffData?.seeding) }})
+              </span>
+            </div>
+          </div>
+
           <!-- 总做种体积 -->
-          <VCol cols="12" sm="6" md="3">
-            <VCard class="site-data-summary-card site-data-summary-card--info">
-              <VCardText class="d-flex align-center">
-                <div class="d-flex justify-space-between" style="inline-size: 100%">
-                  <div class="d-flex flex-column gap-y-1 overflow-hidden">
-                    <span class="text-base">{{ t('dialog.siteUserData.seedingSize') }}</span>
-                    <h5 class="text-h5 d-flex align-center gap-2 text-wrap">
-                      {{ formatFileSize(siteData?.seeding_size || 0) }}
-                      <span class="text-base font-weight-regular" :class="getDiffClass(diffData?.seeding_size)">
-                        ({{ formatFileSize(diffData?.seeding_size || 0, 2, true) }})
-                      </span>
-                    </h5>
-                  </div>
-                  <VAvatar variant="tonal" size="42" rounded>
-                    <VIcon icon="mdi-database"></VIcon>
-                  </VAvatar>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
+          <div class="site-data-kpi-item">
+            <span class="site-data-kpi-label">
+              <VIcon icon="mdi-database-outline" size="14" />
+              {{ t('dialog.siteUserData.seedingSize') }}
+            </span>
+            <div class="site-data-kpi-value">
+              <span>{{ formatFileSize(siteData?.seeding_size || 0) }}</span>
+              <span class="site-data-kpi-delta" :class="getDiffClass(diffData?.seeding_size)">
+                ({{ formatFileSize(diffData?.seeding_size || 0, 2, true) }})
+              </span>
+            </div>
+          </div>
+
           <!-- 加入时间 -->
-          <VCol cols="12" sm="6" md="3">
-            <VCard class="site-data-summary-card site-data-summary-card--secondary">
-              <VCardText class="d-flex align-center">
-                <div class="d-flex justify-space-between" style="inline-size: 100%">
-                  <div class="d-flex flex-column gap-y-1 overflow-hidden">
-                    <span class="text-base">{{ t('dialog.siteUserData.joinTime') }}</span>
-                    <h5 class="text-h5 d-flex align-center gap-2 text-wrap">
-                      {{ siteData?.join_at?.split(' ')[0] }}
-                    </h5>
-                  </div>
-                  <VAvatar variant="tonal" size="42" rounded>
-                    <VIcon icon="mdi-calendar"></VIcon>
-                  </VAvatar>
-                </div>
-              </VCardText>
-            </VCard>
-          </VCol>
-        </VRow>
-        <VRow class="site-data-chart-grid match-height">
+          <div class="site-data-kpi-item">
+            <span class="site-data-kpi-label">
+              <VIcon icon="mdi-calendar-outline" size="14" />
+              {{ t('dialog.siteUserData.joinTime') }}
+            </span>
+            <div class="site-data-kpi-value">
+              {{ siteData?.join_at?.split(' ')[0] }}
+            </div>
+          </div>
+        </section>
+
+        <VRow class="site-data-chart-grid mt-4">
           <VCol cols="12" md="7">
-            <VCard class="site-data-chart-card">
-              <VCardItem class="site-data-chart-header">
-                <template #prepend>
-                  <VAvatar color="success" variant="tonal" size="34" rounded="lg">
-                    <VIcon icon="mdi-chart-areaspline" size="19" />
-                  </VAvatar>
-                </template>
-                <VCardTitle>{{ t('dialog.siteUserData.trafficHistory') }}</VCardTitle>
-                <template #append>
-                  <span class="site-data-chart-caption">GB</span>
-                </template>
-              </VCardItem>
-              <VCardText class="site-data-chart-content">
+            <section class="site-data-chart-panel mp-well">
+              <header class="site-data-chart-header">
+                <div class="site-data-chart-title">
+                  <VIcon icon="mdi-chart-areaspline" size="16" color="success" />
+                  <span>{{ t('dialog.siteUserData.trafficHistory') }}</span>
+                </div>
+                <span class="site-data-chart-caption">GB</span>
+              </header>
+              <div class="site-data-chart-content">
                 <div class="site-data-chart-plot">
                   <VApexChart type="line" :options="historyChartOptions" :series="historySeries" height="100%" />
                 </div>
@@ -651,31 +604,27 @@ onBeforeMount(() => {
                     ><i class="site-data-legend-dot site-data-legend-dot--download" />{{ historySeries[1].name }}</span
                   >
                 </div>
-              </VCardText>
-            </VCard>
+              </div>
+            </section>
           </VCol>
           <VCol cols="12" md="5">
-            <VCard class="site-data-chart-card">
-              <VCardItem class="site-data-chart-header">
-                <template #prepend>
-                  <VAvatar color="primary" variant="tonal" size="34" rounded="lg">
-                    <VIcon icon="mdi-chart-scatter-plot" size="19" />
-                  </VAvatar>
-                </template>
-                <VCardTitle>{{ t('dialog.siteUserData.seedingDistribution') }}</VCardTitle>
-                <template #append>
-                  <span class="site-data-chart-caption">GB</span>
-                </template>
-              </VCardItem>
-              <VCardText class="site-data-chart-content">
+            <section class="site-data-chart-panel mp-well">
+              <header class="site-data-chart-header">
+                <div class="site-data-chart-title">
+                  <VIcon icon="mdi-chart-scatter-plot" size="16" color="primary" />
+                  <span>{{ t('dialog.siteUserData.seedingDistribution') }}</span>
+                </div>
+                <span class="site-data-chart-caption">GB</span>
+              </header>
+              <div class="site-data-chart-content">
                 <div class="site-data-chart-plot">
                   <VApexChart type="scatter" :options="seedingChartOptions" :series="seedingSeries" height="100%" />
                 </div>
                 <div class="site-data-chart-legend">
                   <span><i class="site-data-legend-dot site-data-legend-dot--seed" />{{ seedingSeries[0].name }}</span>
                 </div>
-              </VCardText>
-            </VCard>
+              </div>
+            </section>
           </VCol>
         </VRow>
       </VCardText>
@@ -686,132 +635,131 @@ onBeforeMount(() => {
 </template>
 
 <style scoped>
+.mp-dialog-header {
+  padding-block: 14px;
+  padding-inline: 22px 54px;
+}
+
+.site-data-dialog__title {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.site-data-dialog__body {
+  padding: 20px 22px !important;
+}
+
+.site-data-failure {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
 .site-data-failure-message {
   flex: 1 1 16rem;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 
-.site-data-summary-card,
-.site-data-chart-card {
-  overflow: hidden;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  background: rgb(var(--v-theme-surface));
-  box-shadow: 0 0.35rem 1rem rgba(var(--v-theme-on-surface), 0.06);
+.site-data-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px 24px;
+  padding: 18px 20px;
 }
 
-.site-data-summary-card {
-  --site-data-accent: var(--v-theme-primary);
-
-  block-size: 100%;
-  transition:
-    border-color 0.2s ease,
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
+.site-data-kpi-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-inline-size: 0;
 }
 
-.site-data-summary-card--success {
-  --site-data-accent: var(--v-theme-success);
-}
-
-.site-data-summary-card--warning {
-  --site-data-accent: var(--v-theme-warning);
-}
-
-.site-data-summary-card--info {
-  --site-data-accent: var(--v-theme-info);
-}
-
-.site-data-summary-card--secondary {
-  --site-data-accent: var(--v-theme-secondary);
-}
-
-.site-data-summary-card:hover {
-  border-color: rgba(var(--site-data-accent), 0.34);
-  box-shadow: 0 0.5rem 1.25rem rgba(var(--v-theme-on-surface), 0.09);
-  transform: translateY(-2px);
-}
-
-.site-data-summary-card :deep(.v-card-text) {
-  position: relative;
-  z-index: 1;
-  min-block-size: 98px;
-  padding: 1rem;
-}
-
-.site-data-summary-card :deep(.v-card-text > .d-flex) {
-  gap: 0.85rem;
-}
-
-.site-data-summary-card .text-base {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 0.72rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-}
-
-.site-data-summary-card .text-h5 {
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: 1.05rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
-}
-
-.site-data-summary-card .text-h5 > .text-base {
+.site-data-kpi-label {
   display: inline-flex;
   align-items: center;
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 999px;
-  background: rgba(var(--v-theme-on-surface), 0.045);
-  font-size: 0.66rem;
-  font-weight: 600;
-  line-height: 1;
-  padding: 0.28rem 0.42rem;
+  gap: 5px;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.3;
 }
 
-.site-data-summary-card .text-h5 > .text-base.text-success {
-  border-color: rgba(var(--v-theme-success), 0.22);
-  background: rgba(var(--v-theme-success), 0.1);
+.site-data-kpi-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  color: rgba(var(--v-theme-on-surface), 0.94);
+  font-size: 1.05rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.site-data-kpi-delta {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 6px;
+}
+
+.site-data-kpi-delta.text-success {
+  background: rgba(var(--v-theme-success), 0.12);
   color: rgb(var(--v-theme-success)) !important;
 }
 
-.site-data-summary-card .text-h5 > .text-base.text-error {
-  border-color: rgba(var(--v-theme-error), 0.22);
-  background: rgba(var(--v-theme-error), 0.1);
+.site-data-kpi-delta.text-error {
+  background: rgba(var(--v-theme-error), 0.12);
   color: rgb(var(--v-theme-error)) !important;
 }
 
-.site-data-summary-card :deep(.v-avatar) {
-  flex: 0 0 auto;
-  border: 1px solid rgba(var(--site-data-accent), 0.18);
-  background: rgba(var(--site-data-accent), 0.13) !important;
-  box-shadow: 0 0.45rem 1rem rgba(var(--site-data-accent), 0.12);
-  color: rgb(var(--site-data-accent)) !important;
-}
-
-.site-data-chart-card {
+.site-data-chart-panel {
   display: flex;
   flex-direction: column;
   block-size: 100%;
   min-block-size: 310px;
+  padding: 16px 18px 14px;
 }
 
 .site-data-chart-header {
-  min-block-size: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-block-end: 10px;
 }
 
-.site-data-chart-header :deep(.v-card-title) {
+.site-data-chart-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-inline-size: 0;
+  color: rgba(var(--v-theme-on-surface), 0.88);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.site-data-chart-title > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .site-data-chart-caption {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  flex-shrink: 0;
+  color: rgba(var(--v-theme-on-surface), 0.56);
   font-size: 0.7rem;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
@@ -835,8 +783,8 @@ onBeforeMount(() => {
   align-items: center;
   justify-content: flex-start;
   gap: 1rem;
-  border-block-start: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  border-block-start: 1px solid var(--mp-hairline);
+  color: rgba(var(--v-theme-on-surface), 0.64);
   font-size: 0.72rem;
   padding-block-start: 0.65rem;
 }
@@ -853,7 +801,6 @@ onBeforeMount(() => {
   border-radius: 50%;
   block-size: 0.48rem;
   inline-size: 0.48rem;
-  box-shadow: 0 0 0 3px rgba(var(--v-theme-on-surface), 0.06);
 }
 
 .site-data-legend-dot--upload {
@@ -868,9 +815,26 @@ onBeforeMount(() => {
   background: rgb(var(--v-theme-primary));
 }
 
+@media (max-width: 960px) {
+  .site-data-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+    padding: 14px 16px;
+  }
+}
+
 @media (max-width: 600px) {
-  .site-data-chart-card {
-    min-block-size: 290px;
+  .mp-dialog-header {
+    padding-inline: 16px 48px;
+  }
+
+  .site-data-dialog__body {
+    padding: 16px !important;
+  }
+
+  .site-data-chart-panel {
+    min-block-size: 280px;
+    padding: 14px;
   }
 
   .site-data-chart-plot {

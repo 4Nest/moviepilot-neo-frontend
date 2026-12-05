@@ -16,18 +16,15 @@ function getStyleRule(selector: string) {
 }
 
 describe('PluginMarketSettingDialog theme surfaces', () => {
-  it('uses shared theme tokens for the view switch and editor containers', () => {
-    const modeSwitchRule = getStyleRule('.plugin-market-mode-switch')
-    const listWrapRule = getStyleRule('.plugin-market-list-wrap')
-    const textareaRule = getStyleRule('.plugin-market-textarea-field')
-
-    expect(modeSwitchRule).toContain('border: var(--app-grouped-list-border)')
-    expect(modeSwitchRule).toContain('background: var(--app-grouped-list-background)')
-    expect(dialogSource).toContain('background: var(--app-grouped-list-hover-background)')
-    expect(dialogSource).toContain('background: var(--app-grouped-list-active-background)')
-    expect(listWrapRule).toContain('border-radius: var(--app-grouped-list-radius)')
-    expect(listWrapRule).toContain('background: var(--app-grouped-list-background)')
-    expect(textareaRule).toContain('background: var(--app-grouped-list-background)')
+  it('uses Quiet Workbench primitives for the view switch, list, textarea, and inline notes', () => {
+    expect(dialogSource).toContain('mp-segmented plugin-market-mode-switch')
+    expect(dialogSource).toContain('mp-segmented__btn plugin-market-mode-button')
+    expect(dialogSource).toContain('plugin-market-list-wrap mp-well')
+    expect(dialogSource).toContain('<VTextarea')
+    expect(dialogSource).not.toContain('<textarea')
+    expect(dialogSource).toContain('mp-inline-note mp-inline-note--error')
+    expect(dialogSource).toContain('mp-inline-note mp-inline-note--warning')
+    expect(getStyleRule('.plugin-market-textarea-field')).toContain('background-color: var(--mp-surface-recessed)')
   })
 
   it('uses plugin-source wording instead of exposing the Wiki implementation detail', () => {

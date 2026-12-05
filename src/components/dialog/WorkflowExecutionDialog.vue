@@ -209,9 +209,7 @@ onMounted(() => {
     <VCard class="workflow-execution-dialog mp-dialog-card">
       <VCardItem class="mp-dialog-header">
         <template #prepend>
-          <VAvatar :color="currentStatus.color" variant="tonal" rounded="lg" size="32" class="me-2">
-            <VIcon icon="mdi-timeline-text-outline" size="18" />
-          </VAvatar>
+          <VIcon icon="mdi-timeline-text-outline" size="20" :color="currentStatus.color" class="me-2" />
         </template>
         <VCardTitle> {{ t('dialog.workflowExecution.title') }} · {{ detail?.name || workflow.name }} </VCardTitle>
         <template #append>
@@ -226,9 +224,9 @@ onMounted(() => {
         </template>
       </VCardItem>
       <VDialogCloseBtn @click="emit('close')" />
-      <VDivider />
+      <hr class="mp-hairline" />
 
-      <VCardText class="pa-4">
+      <VCardText class="mp-dialog-body">
         <div v-if="loading && !detail" class="workflow-execution-loading py-10 text-center">
           <VProgressCircular indeterminate color="primary" size="36" />
           <div class="text-body-2 text-medium-emphasis mt-3">
@@ -238,7 +236,7 @@ onMounted(() => {
 
         <template v-else>
           <!-- 顶部概览指标栏 -->
-          <div class="workflow-execution-summary">
+          <div class="workflow-execution-summary mp-well">
             <div class="workflow-execution-stat">
               <span class="workflow-execution-stat__label">{{ t('workflow.task.info.status') }}</span>
               <div>
@@ -270,17 +268,17 @@ onMounted(() => {
           </div>
 
           <!-- 失败摘要告警 -->
-          <VAlert
+          <div
             v-if="(detail?.state || workflow.state) === 'F' && (detail?.result || workflow.result)"
-            type="error"
-            variant="tonal"
-            density="compact"
-            icon="mdi-alert-circle-outline"
-            class="mt-3"
+            role="alert"
+            class="mp-inline-note mp-inline-note--error mt-3"
           >
-            <strong>{{ t('dialog.workflowExecution.failureSummary') }}：</strong>
-            {{ detail?.result || workflow.result }}
-          </VAlert>
+            <VIcon icon="mdi-alert-circle-outline" size="18" />
+            <span>
+              <strong>{{ t('dialog.workflowExecution.failureSummary') }}：</strong>
+              {{ detail?.result || workflow.result }}
+            </span>
+          </div>
 
           <!-- 节点执行明细 -->
           <div class="workflow-execution-section mt-4">
@@ -290,10 +288,10 @@ onMounted(() => {
             </div>
 
             <div v-if="detail?.nodes?.length" class="workflow-execution-nodes">
-              <div v-for="node in detail.nodes" :key="node.id" class="workflow-execution-node">
+              <div v-for="node in detail.nodes" :key="node.id" class="workflow-execution-node mp-well">
                 <div class="workflow-execution-node__main">
                   <div class="workflow-execution-node__identity">
-                    <VAvatar :color="resolveNodeStatus(node.state).color" variant="tonal" rounded="md" size="32">
+                    <VAvatar :color="resolveNodeStatus(node.state).color" variant="tonal" rounded="lg" size="32">
                       <VIcon :icon="getNodeIcon(node.type)" size="17" />
                     </VAvatar>
                     <div class="workflow-execution-node__titles">
@@ -332,7 +330,7 @@ onMounted(() => {
                       :key="chip.key"
                       color="primary"
                       size="x-small"
-                      variant="outlined"
+                      variant="tonal"
                     >
                       {{ chip.label }}
                     </VChip>
@@ -348,7 +346,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div v-else class="workflow-execution-empty text-body-2 text-medium-emphasis py-6 text-center">
+            <div v-else class="workflow-execution-empty mp-well text-body-2 text-medium-emphasis py-6 text-center">
               {{ t('dialog.workflowExecution.noNodes') }}
             </div>
           </div>
@@ -367,7 +365,7 @@ onMounted(() => {
             </VBtn>
 
             <VExpandTransition>
-              <div v-show="showHistory" class="workflow-execution-history__list mt-2">
+              <div v-show="showHistory" class="workflow-execution-history__list mp-well mt-2">
                 <div v-for="(step, idx) in detail.execute_history" :key="idx" class="workflow-execution-history__item">
                   <VIcon
                     :icon="step.result ? 'mdi-check-circle-outline' : 'mdi-close-circle-outline'"
@@ -385,11 +383,11 @@ onMounted(() => {
         </template>
       </VCardText>
 
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VBtn
           color="default"
-          variant="outlined"
+          variant="tonal"
           size="small"
           prepend-icon="mdi-vector-polyline"
           @click="emit('open-flow', workflow)"
@@ -422,6 +420,10 @@ onMounted(() => {
   padding-inline: 22px 48px;
 }
 
+.mp-dialog-body {
+  padding: 18px 22px !important;
+}
+
 .mp-dialog-footer {
   gap: 8px;
   padding: 10px 20px !important;
@@ -429,11 +431,8 @@ onMounted(() => {
 
 .workflow-execution-summary {
   display: grid;
-  padding: 12px 14px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: var(--app-control-radius);
-  background: rgba(var(--v-theme-on-surface), 0.03);
-  gap: 12px;
+  padding: 14px 16px;
+  gap: 12px 16px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -489,10 +488,7 @@ onMounted(() => {
 .workflow-execution-node {
   display: flex;
   flex-direction: column;
-  padding: 10px 12px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: var(--app-control-radius);
-  background: rgba(var(--v-theme-surface), 0.6);
+  padding: 11px 14px;
   gap: 8px;
 }
 
@@ -547,9 +543,9 @@ onMounted(() => {
 .workflow-execution-node__extra {
   display: flex;
   flex-direction: column;
-  border-block-start: 1px dashed rgba(var(--v-theme-on-surface), 0.08);
+  border-block-start: 1px solid var(--mp-hairline);
   gap: 6px;
-  padding-block-start: 6px;
+  padding-block-start: 8px;
 }
 
 .workflow-execution-node__outputs {
@@ -567,9 +563,7 @@ onMounted(() => {
 .workflow-execution-history__list {
   display: flex;
   flex-direction: column;
-  padding: 8px 10px;
-  border-radius: var(--app-control-radius);
-  background: rgba(var(--v-theme-on-surface), 0.03);
+  padding: 10px 12px;
   gap: 6px;
 }
 

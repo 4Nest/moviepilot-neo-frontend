@@ -8,7 +8,7 @@ const { connectivityTest } = useSetupWizard()
 
 <template>
   <!-- 连通性测试进度条 -->
-  <div v-if="connectivityTest.isTesting || connectivityTest.showResult" class="connectivity-test">
+  <div v-if="connectivityTest.isTesting || connectivityTest.showResult" class="connectivity-test mp-well">
     <!-- 测试中 -->
     <div v-if="connectivityTest.isTesting" class="connectivity-test__body">
       <VIcon icon="mdi-cog-sync" class="rotating" color="primary" size="20" />
@@ -41,9 +41,6 @@ const { connectivityTest } = useSetupWizard()
 .connectivity-test {
   margin: 0 21px 16px;
   padding: 13px 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.02);
   text-align: center;
 }
 

@@ -313,7 +313,7 @@ describe('dashboard page initial layout', () => {
 
     await renderDashboard()
 
-    expect(screen.getAllByTestId('dashboard-item')).toHaveLength(10)
+    expect(screen.getAllByTestId('dashboard-item')).toHaveLength(6)
     expect(mocks.gridInit).toHaveBeenCalledWith(expect.objectContaining({ animate: true }), expect.any(HTMLElement))
 
     remoteOrder.resolve({ data: { value: [{ id: 'systemInfo', key: '' }] } })
@@ -634,7 +634,7 @@ describe('dashboard page initial layout', () => {
 
     let loadedWidgets = mocks.grid.load.mock.calls.at(-1)?.[0] as Array<Record<string, unknown>>
     expect(loadedWidgets.find(widget => widget.id === 'systemInfo')).toEqual(
-      expect.objectContaining({ x: 8, y: 27, w: 4 }),
+      expect.objectContaining({ x: 8, y: 44, w: 4 }),
     )
 
     mocks.grid.load.mockClear()
@@ -643,7 +643,7 @@ describe('dashboard page initial layout', () => {
 
     loadedWidgets = mocks.grid.load.mock.calls.at(-1)?.[0] as Array<Record<string, unknown>>
     expect(loadedWidgets.find(widget => widget.id === 'systemInfo')).toEqual(
-      expect.objectContaining({ x: 8, y: 27, w: 4 }),
+      expect.objectContaining({ x: 8, y: 44, w: 4 }),
     )
   })
 
@@ -659,7 +659,7 @@ describe('dashboard page initial layout', () => {
 
     await renderDashboard()
 
-    await waitFor(() => expect(screen.getAllByTestId('dashboard-item')).toHaveLength(10))
+    await waitFor(() => expect(screen.getAllByTestId('dashboard-item')).toHaveLength(6))
   })
 
   it('registers the default desktop widgets in target position order', async () => {
@@ -673,24 +673,20 @@ describe('dashboard page initial layout', () => {
     })
 
     await renderDashboard()
-    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(10))
+    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(6))
 
     expect(mocks.grid.makeWidget.mock.calls.map(([, widget]) => widget.id)).toEqual([
       'storage',
       'mediaStatistic',
-      'speed',
-      'recentImports',
-      'scheduler',
-      'memory',
-      'cpu',
-      'quickActions',
-      'systemInfo',
       'mediaRecommend',
+      'recentImports',
+      'speed',
+      'scheduler',
     ])
     const desktopReturnWidgets = mocks.grid.load.mock.calls.at(-1)?.[0] as Array<Record<string, unknown>>
-    expect(desktopReturnWidgets).toHaveLength(10)
+    expect(desktopReturnWidgets).toHaveLength(6)
     expect(desktopReturnWidgets.find(widget => widget.id === 'mediaRecommend')).toEqual(
-      expect.objectContaining({ x: 0, y: 33, w: 8 }),
+      expect.objectContaining({ x: 0, y: 7, w: 8 }),
     )
   })
 
@@ -698,16 +694,12 @@ describe('dashboard page initial layout', () => {
     localStorage.setItem(
       'MP_DASHBOARD_GRID_AUTO_HEIGHTS',
       JSON.stringify({
-        cpu: 18,
         mediaRecommend: 27,
         mediaStatistic: 11,
-        memory: 18,
-        quickActions: 9,
         recentImports: 27,
         scheduler: 23,
         speed: 19,
         storage: 11,
-        systemInfo: 10,
       }),
     )
     mocks.apiGet.mockImplementation((url: string) => {
@@ -720,7 +712,7 @@ describe('dashboard page initial layout', () => {
     })
 
     await renderDashboard()
-    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(10))
+    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(6))
     await waitFor(() => expect(mocks.grid.load).toHaveBeenCalled())
 
     const loadedWidgets = mocks.grid.load.mock.calls.at(-1)?.[0] as Array<Record<string, unknown>>
@@ -730,14 +722,10 @@ describe('dashboard page initial layout', () => {
     >
     expect(widgets.storage).toEqual(expect.objectContaining({ x: 0, y: 0, w: 4, h: 11 }))
     expect(widgets.mediaStatistic).toEqual(expect.objectContaining({ x: 4, y: 0, w: 8, h: 11 }))
-    expect(widgets.speed).toEqual(expect.objectContaining({ x: 0, y: 7, w: 4, h: 19 }))
-    expect(widgets.recentImports).toEqual(expect.objectContaining({ x: 4, y: 7, w: 4, h: 27 }))
-    expect(widgets.scheduler).toEqual(expect.objectContaining({ x: 8, y: 7, w: 4, h: 23 }))
-    expect(widgets.memory).toEqual(expect.objectContaining({ x: 0, y: 22, w: 4, h: 18 }))
-    expect(widgets.cpu).toEqual(expect.objectContaining({ x: 4, y: 22, w: 4, h: 18 }))
-    expect(widgets.quickActions).toEqual(expect.objectContaining({ x: 8, y: 22, w: 4, h: 9 }))
-    expect(widgets.systemInfo).toEqual(expect.objectContaining({ x: 8, y: 27, w: 4, h: 10 }))
-    expect(widgets.mediaRecommend).toEqual(expect.objectContaining({ x: 0, y: 33, w: 8, h: 27 }))
+    expect(widgets.mediaRecommend).toEqual(expect.objectContaining({ x: 0, y: 7, w: 8, h: 27 }))
+    expect(widgets.recentImports).toEqual(expect.objectContaining({ x: 8, y: 7, w: 4, h: 27 }))
+    expect(widgets.speed).toEqual(expect.objectContaining({ x: 0, y: 24, w: 4, h: 19 }))
+    expect(widgets.scheduler).toEqual(expect.objectContaining({ x: 4, y: 24, w: 8, h: 23 }))
     await waitFor(() => {
       const autoHeights = JSON.parse(localStorage.getItem('MP_DASHBOARD_GRID_AUTO_HEIGHTS') || '{}')
       expect(autoHeights.speed).toBe(19)
@@ -937,7 +925,7 @@ describe('dashboard page initial layout', () => {
     })
 
     await renderDashboard()
-    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(10))
+    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(6))
     mocks.grid.column.mockClear()
     mocks.grid.makeWidget.mockClear()
     mocks.grid.removeAll.mockClear()
@@ -947,7 +935,7 @@ describe('dashboard page initial layout', () => {
     await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('/user/config/DashboardGridLayoutMobile'))
     await waitFor(() => expect(mocks.grid.column).toHaveBeenCalledWith(1, 'list'))
     await waitFor(() => expect(mocks.grid.removeAll).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(10))
+    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(6))
     expect(mocks.grid.setAnimation).toHaveBeenCalledWith(true)
     expect(mocks.grid.makeWidget.mock.calls.map(([, widget]) => widget.id)).toEqual([
       'storage',
@@ -955,11 +943,7 @@ describe('dashboard page initial layout', () => {
       'mediaRecommend',
       'speed',
       'scheduler',
-      'cpu',
-      'memory',
       'recentImports',
-      'quickActions',
-      'systemInfo',
     ])
     mocks.grid.makeWidget.mockClear()
 
@@ -971,11 +955,7 @@ describe('dashboard page initial layout', () => {
       'mediaRecommend',
       'speed',
       'scheduler',
-      'cpu',
-      'memory',
       'recentImports',
-      'quickActions',
-      'systemInfo',
     ])
 
     mocks.grid.column.mockClear()
@@ -987,18 +967,14 @@ describe('dashboard page initial layout', () => {
     await waitFor(() => expect(desktopProfileReads).toBe(2))
     await waitFor(() => expect(mocks.grid.column).toHaveBeenCalledWith(12, 'moveScale'))
     await waitFor(() => expect(mocks.grid.removeAll).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(10))
+    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalledTimes(6))
     expect(mocks.grid.makeWidget.mock.calls.map(([, widget]) => widget.id)).toEqual([
       'storage',
       'mediaStatistic',
-      'speed',
-      'recentImports',
-      'scheduler',
-      'memory',
-      'cpu',
-      'quickActions',
-      'systemInfo',
       'mediaRecommend',
+      'recentImports',
+      'speed',
+      'scheduler',
     ])
     mocks.grid.makeWidget.mockClear()
 
@@ -1007,14 +983,10 @@ describe('dashboard page initial layout', () => {
     expect(mocks.grid.makeWidget.mock.calls.map(([, widget]) => widget.id)).toEqual([
       'storage',
       'mediaStatistic',
-      'speed',
-      'recentImports',
-      'scheduler',
-      'memory',
-      'cpu',
-      'quickActions',
-      'systemInfo',
       'mediaRecommend',
+      'recentImports',
+      'speed',
+      'scheduler',
     ])
   })
 

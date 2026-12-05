@@ -25,7 +25,10 @@ interface SeasonDialogProps {
   modelValue?: boolean
   selectedSeason?: number
   subscribedSeasonModes?: Record<number, SubscribeMode>
+  subscribedSeasonModesByGroup?: Record<string, Record<number, SubscribeMode>>
   subscribedSeasons?: number[]
+  subscribedSeasonsByGroup?: Record<string, number[]>
+  superUser?: boolean
 }
 
 /** 创建可由测试主动完成的异步门闩。 */
@@ -52,6 +55,7 @@ function createTvMedia(overrides: Partial<MediaInfo> = {}) {
 
 /** 使用完整应用依赖渲染季订阅弹窗。 */
 async function renderDialog(props: SeasonDialogProps = {}) {
+  const { superUser = true, ...dialogProps } = props
   const events = {
     close: vi.fn(),
     subscribe: vi.fn(),
@@ -75,11 +79,14 @@ async function renderDialog(props: SeasonDialogProps = {}) {
           TMDB_IMAGE_DOMAIN: 'image.tmdb.org',
         },
       },
+      user: {
+        superUser,
+      },
     },
     props: {
       media: createTvMedia(),
       modelValue: true,
-      ...props,
+      ...dialogProps,
       onClose: events.close,
       onSubscribe: events.subscribe,
     },
@@ -115,7 +122,7 @@ describe('SubscribeSeasonDialog', () => {
       createMediaSeason({ air_date: '2022-03-04', episode_count: 5, season_number: 2 }),
     ]
     const states = [
-      createNotExistMediaInfo({ episodes: [1, 2, 3], season: 0, total_episode: 3 }),
+      // 第 0 季已入库（后端 notexists 不返回已入库季）；第 1 季部分缺失；第 2 季全部缺失
       createNotExistMediaInfo({ episodes: [1, 2], season: 1, total_episode: 4 }),
       createNotExistMediaInfo({ episodes: [], season: 2, total_episode: 5 }),
     ]
@@ -337,7 +344,7 @@ describe('SubscribeSeasonDialog', () => {
     server.use(
       mediaSeasonsHandler(seasons),
       mediaNotExistsHandler([
-        createNotExistMediaInfo({ episodes: [1], season: 0, total_episode: 1 }),
+        // 第 0 季不在缺失列表中表示已入库；第 1 季全部缺失；第 2 季部分缺失
         createNotExistMediaInfo({ episodes: [], season: 1, total_episode: 12 }),
         createNotExistMediaInfo({ episodes: [1], season: 2, total_episode: 12 }),
       ]),
@@ -365,7 +372,7 @@ describe('SubscribeSeasonDialog', () => {
     expect(events.subscribe).toHaveBeenCalledOnce()
     const [selected, states, episodeGroup, modes, visible] = events.subscribe.mock.calls[0]
     expect(selected).toEqual(seasons)
-    expect(states).toEqual({ 0: 0, 1: 2, 2: 1 })
+    expect(states).toEqual({ 1: 2, 2: 1 })
     expect(episodeGroup).toBe('')
     expect(modes).toMatchObject({ 0: 'normal', 1: 'best_version', 2: 'best_version' })
     expect(visible).toEqual([0, 1, 2])
@@ -611,5 +618,141 @@ describe('SubscribeSeasonDialog', () => {
     await settleRequests()
     expect(screen.getByText('第 2 季')).toBeInTheDocument()
     expect(screen.queryByText('第 9 季')).not.toBeInTheDocument()
+  })
+
+  it('hides mode switching on already-subscribed seasons for non-superusers while allowing unsubscribe and new-season mode selection', async () => {
+    const media = createTvMedia({ tmdb_id: 7398 })
+    const seasons = [createMediaSeason({ season_number: 1 }), createMediaSeason({ season_number: 2 })]
+    server.use(
+      mediaSeasonsHandler(seasons),
+      mediaNotExistsHandler([
+        createNotExistMediaInfo({ episodes: [], season: 1, total_episode: 12 }),
+        createNotExistMediaInfo({ episodes: [], season: 2, total_episode: 12 }),
+      ]),
+      mediaEpisodeGroupsHandler(media.tmdb_id!, []),
+    )
+    const user = userEvent.setup()
+    const { events } = await renderDialog({
+      defaultSubscribeMode: 'normal',
+      media,
+      subscribedSeasonModes: { 1: 'normal' },
+      subscribedSeasons: [1],
+      superUser: false,
+    })
+
+    expect(await screen.findByText('第 2 季')).toBeInTheDocument()
+    await settleRequests()
+
+    // 非超管对已订阅第 1 季隐藏订阅模式按钮组，避免误触发 PUT subscribe/ 403
+    expect(within(seasonRow(1)).queryByRole('button', { name: '普通订阅' })).not.toBeInTheDocument()
+    expect(within(seasonRow(1)).queryByRole('button', { name: '分集洗版' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '提交订阅' })).toBeDisabled()
+
+    // 未订阅的第 2 季仍允许正常选择订阅模式，且已订阅第 1 季仍允许取消勾选退订
+    await user.click(seasonRow(2))
+    expect(within(seasonRow(2)).getByRole('button', { name: '普通订阅' })).toBeInTheDocument()
+    await user.click(within(seasonRow(2)).getByRole('button', { name: '分集洗版' }))
+    await user.click(seasonRow(1))
+
+    await user.click(screen.getByRole('button', { name: '提交订阅' }))
+    expect(events.subscribe).toHaveBeenCalledOnce()
+    const [selected, , , modes] = events.subscribe.mock.calls[0]
+    expect(selected).toEqual([seasons[1]])
+    expect(modes).toMatchObject({ 2: 'best_version' })
+  })
+
+  it('shows loading/unknown states and defaults to normal mode instead of best_version_full while loading or on 502 error', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const missingGate = createDeferred()
+    const media = createTvMedia({ tmdb_id: 7401 })
+    server.use(
+      mediaSeasonsHandler([createMediaSeason({ season_number: 1 })]),
+      mediaNotExistsHandler([], 502, async () => {
+        await missingGate.promise
+      }),
+      mediaEpisodeGroupsHandler(media.tmdb_id!, []),
+    )
+    const user = userEvent.setup()
+    const { events } = await renderDialog({
+      defaultSubscribeMode: 'normal',
+      media,
+      selectedSeason: 1,
+    })
+
+    expect(await screen.findByText('第 1 季')).toBeInTheDocument()
+    // 加载中不误标「已入库」，也不默认全集洗版
+    expect(within(seasonRow(1)).getByText('检测中...')).toBeInTheDocument()
+    expect(within(seasonRow(1)).queryByText('已入库')).not.toBeInTheDocument()
+    expect(within(seasonRow(1)).getByRole('button', { name: '普通订阅' })).toHaveClass('v-btn--active')
+
+    // 媒体库 502 失败后显示「状态未知」，保持「普通订阅」而非「全集洗版」
+    missingGate.resolve()
+    expect(await within(seasonRow(1)).findByText('状态未知')).toBeInTheDocument()
+    expect(within(seasonRow(1)).queryByText('已入库')).not.toBeInTheDocument()
+    expect(within(seasonRow(1)).getByRole('button', { name: '普通订阅' })).toHaveClass('v-btn--active')
+
+    await user.click(screen.getByRole('button', { name: '提交订阅' }))
+    expect(events.subscribe.mock.calls[0][3]).toMatchObject({ 1: 'normal' })
+    consoleError.mockRestore()
+  })
+
+  it('treats explicit full-season missing episodes (episodes.length >= total_episode) as missing rather than in-library', async () => {
+    const media = createTvMedia({ tmdb_id: 7402 })
+    server.use(
+      mediaSeasonsHandler([createMediaSeason({ episode_count: 3, season_number: 1 })]),
+      mediaNotExistsHandler([createNotExistMediaInfo({ episodes: [1, 2, 3], season: 1, total_episode: 3 })]),
+      mediaEpisodeGroupsHandler(media.tmdb_id!, []),
+    )
+    const user = userEvent.setup()
+    const { events } = await renderDialog({
+      defaultSubscribeMode: 'normal',
+      media,
+      selectedSeason: 1,
+    })
+
+    expect(await screen.findByText('第 1 季')).toBeInTheDocument()
+    expect(await within(seasonRow(1)).findByText('缺失')).toBeInTheDocument()
+    expect(within(seasonRow(1)).queryByText('已入库')).not.toBeInTheDocument()
+    expect(within(seasonRow(1)).getByRole('button', { name: '普通订阅' })).toHaveClass('v-btn--active')
+
+    await user.click(screen.getByRole('button', { name: '提交订阅' }))
+    expect(events.subscribe.mock.calls[0][1]).toEqual({ 1: 2 })
+    expect(events.subscribe.mock.calls[0][3]).toMatchObject({ 1: 'normal' })
+  })
+
+  it('isolates subscribed seasons across episode groups so switching groups never mixes default subscriptions', async () => {
+    const media = createTvMedia({ tmdb_id: 7403 })
+    server.use(
+      mediaSeasonsHandler([createMediaSeason({ season_number: 1 })]),
+      mediaNotExistsHandler([createNotExistMediaInfo({ episodes: [], season: 1, total_episode: 12 })]),
+      mediaEpisodeGroupsHandler(media.tmdb_id!, [
+        { episode_count: 12, group_count: 1, id: 'group-custom', name: '自定义剧集组' },
+      ]),
+      mediaGroupSeasonsHandler('group-custom', [createMediaSeason({ season_number: 1 })]),
+    )
+    const user = userEvent.setup()
+    const { events } = await renderDialog({
+      media,
+      subscribedSeasonModesByGroup: { '': { 1: 'best_version' } },
+      subscribedSeasonsByGroup: { '': [1] },
+    })
+
+    // 默认剧集组 S01 已订阅
+    expect(await screen.findByText('第 1 季')).toBeInTheDocument()
+    expect(within(seasonRow(1)).getByText('已订阅')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '提交订阅' })).toBeDisabled()
+
+    // 切换到自定义剧集组后，S01 不显示「已订阅」且可独立勾选提交
+    await user.click(await screen.findByRole('button', { name: /自定义剧集组/ }))
+    expect(await screen.findByText('第 1 季')).toBeInTheDocument()
+    await settleRequests()
+    expect(within(seasonRow(1)).queryByText('已订阅')).not.toBeInTheDocument()
+
+    await user.click(seasonRow(1))
+    await user.click(screen.getByRole('button', { name: '提交订阅' }))
+    expect(events.subscribe).toHaveBeenCalledOnce()
+    const [selected, , groupId] = events.subscribe.mock.calls[0]
+    expect(selected.map((item: MediaSeason) => item.season_number)).toEqual([1])
+    expect(groupId).toBe('group-custom')
   })
 })

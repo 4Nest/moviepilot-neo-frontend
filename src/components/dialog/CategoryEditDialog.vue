@@ -461,7 +461,7 @@ onMounted(() => {
           </VTab>
         </VTabs>
       </div>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body mp-tabbed-dialog__body mp-tabbed-dialog__body--tall">
         <div v-if="loading" class="d-flex justify-center align-center" style="min-block-size: 300px">
           <VProgressCircular indeterminate color="primary" size="48" />
@@ -471,14 +471,15 @@ onMounted(() => {
           <VWindowItem value="movie">
             <draggable v-model="movieList" handle=".drag-handle" item-key="id" animation="200">
               <template #item="{ element, index }">
-                <div class="category-item mb-3">
+                <div class="category-item mp-well mb-3">
                   <div class="category-item__header">
                     <VTextField
                       v-model="element.name"
                       :label="t('setting.category.name')"
                       density="compact"
                       hide-details
-                      variant="outlined"
+                      variant="solo-filled"
+                      flat
                       class="category-item__name"
                       prepend-inner-icon="mdi-tag-outline"
                     />
@@ -506,7 +507,8 @@ onMounted(() => {
                         chips
                         closable-chips
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         prepend-inner-icon="mdi-movie-filter-outline"
                       />
@@ -522,7 +524,8 @@ onMounted(() => {
                         chips
                         closable-chips
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         prepend-inner-icon="mdi-earth"
                       />
@@ -538,7 +541,8 @@ onMounted(() => {
                         chips
                         closable-chips
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         prepend-inner-icon="mdi-translate"
                       />
@@ -549,7 +553,8 @@ onMounted(() => {
                         :label="t('setting.category.year')"
                         :placeholder="t('setting.category.yearPlaceholder')"
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         prepend-inner-icon="mdi-calendar-range"
                       />
@@ -561,8 +566,8 @@ onMounted(() => {
 
             <VBtn
               block
-              color="default"
-              variant="outlined"
+              color="primary"
+              variant="tonal"
               size="small"
               prepend-icon="mdi-plus"
               class="mt-2 add-category-btn"
@@ -575,14 +580,15 @@ onMounted(() => {
           <VWindowItem value="tv">
             <draggable v-model="tvList" handle=".drag-handle" item-key="id" animation="200">
               <template #item="{ element, index }">
-                <div class="category-item mb-3">
+                <div class="category-item mp-well mb-3">
                   <div class="category-item__header">
                     <VTextField
                       v-model="element.name"
                       :label="t('setting.category.name')"
                       density="compact"
                       hide-details
-                      variant="outlined"
+                      variant="solo-filled"
+                      flat
                       class="category-item__name"
                       prepend-inner-icon="mdi-tag-outline"
                     />
@@ -610,7 +616,8 @@ onMounted(() => {
                         chips
                         closable-chips
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         prepend-inner-icon="mdi-movie-filter-outline"
                       />
@@ -626,7 +633,8 @@ onMounted(() => {
                         chips
                         closable-chips
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         prepend-inner-icon="mdi-earth"
                       />
@@ -642,7 +650,8 @@ onMounted(() => {
                         chips
                         closable-chips
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         prepend-inner-icon="mdi-translate"
                       />
@@ -653,7 +662,8 @@ onMounted(() => {
                         :label="t('setting.category.year')"
                         :placeholder="t('setting.category.yearPlaceholder')"
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         prepend-inner-icon="mdi-calendar-range"
                       />
@@ -665,8 +675,8 @@ onMounted(() => {
 
             <VBtn
               block
-              color="default"
-              variant="outlined"
+              color="primary"
+              variant="tonal"
               size="small"
               prepend-icon="mdi-plus"
               class="mt-2 add-category-btn"
@@ -677,9 +687,10 @@ onMounted(() => {
           </VWindowItem>
 
           <VWindowItem value="advanced">
-            <VAlert type="info" variant="tonal" density="compact" class="mb-3">
-              {{ t('setting.category.advancedHint') }}
-            </VAlert>
+            <div class="mp-inline-note mp-inline-note--info mb-3">
+              <VIcon icon="mdi-information-outline" size="18" />
+              <span>{{ t('setting.category.advancedHint') }}</span>
+            </div>
 
             <div v-if="rawLoading" class="d-flex justify-center align-center" style="min-block-size: 300px">
               <VProgressCircular indeterminate color="primary" size="48" />
@@ -698,21 +709,22 @@ onMounted(() => {
                   <VProgressCircular indeterminate color="primary" size="48" />
                 </VOverlay>
               </div>
-              <VAlert v-if="rawError" type="error" variant="tonal" density="compact" class="mt-3">
-                {{ rawError }}
-              </VAlert>
+              <div v-if="rawError" role="alert" class="mp-inline-note mp-inline-note--error mt-3">
+                <VIcon icon="mdi-alert-circle-outline" size="18" />
+                <span>{{ rawError }}</span>
+              </div>
             </template>
           </VWindowItem>
         </VWindow>
       </VCardText>
 
-      <VDivider />
+      <hr class="mp-hairline" />
 
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VBtn
           v-if="activeTab === 'advanced'"
           color="default"
-          variant="outlined"
+          variant="tonal"
           size="small"
           prepend-icon="mdi-restore"
           :disabled="rawLoading || restoring || saving"
@@ -760,9 +772,6 @@ onMounted(() => {
 }
 
 .category-item {
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
-  border-radius: 10px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.025));
   padding: 14px 16px;
 }
 
@@ -771,7 +780,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-block-end: 14px;
+  margin-block-end: 12px;
 }
 
 .category-item__name {
@@ -780,7 +789,6 @@ onMounted(() => {
 
 .mp-editor-shell {
   overflow: hidden;
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.12));
   border-radius: 10px;
 }
 
@@ -800,12 +808,6 @@ onMounted(() => {
 
 .add-category-btn {
   border-radius: 10px;
-  border-style: dashed !important;
-  transition: all 0.2s ease;
-}
-
-.add-category-btn:hover {
-  border-style: solid !important;
 }
 
 .disable-tab-transition > * {

@@ -403,7 +403,7 @@ describe('DefaultLayout', () => {
 
     const labeledBtn = wrapper.get('[data-testid="labeled-history-btn"]')
     expect(labeledBtn.text()).toContain('订阅历史')
-    expect(labeledBtn.attributes('data-variant')).toBe('outlined')
+    expect(labeledBtn.attributes('data-variant')).toBe('tonal')
     await labeledBtn.trigger('click')
     expect(labeledAction).toHaveBeenCalledOnce()
 

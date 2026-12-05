@@ -183,10 +183,9 @@ watch(
             {{ media?.title ?? meta?.name }}
             <VChip
               v-if="meta?.season_episode"
-              color="primary"
-              variant="tonal"
+              variant="flat"
               size="x-small"
-              class="torrent-card__season torrent-chip font-weight-semibold"
+              class="torrent-card__season torrent-chip torrent-chip--neutral font-weight-semibold"
             >
               {{ meta?.season_episode }}
             </VChip>
@@ -230,30 +229,29 @@ watch(
         <div v-if="meta?.subtitle || torrent?.description" class="torrent-card__description mb-2">
           {{ meta?.subtitle || torrent?.description }}
         </div>
-        <!-- 资源标签区吸附内容底部，统一协调的 tonal 小胶囊 -->
+        <!-- 资源标签区吸附内容底部，普通技术参数降噪为中性浅底胶囊，主色仅保留优惠与 H&R -->
         <div class="torrent-card__tags d-flex flex-wrap mt-auto">
-          <VChip v-if="meta?.web_source" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.web_source" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.web_source }}
           </VChip>
-          <VChip v-if="meta?.edition" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.edition" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.edition }}
           </VChip>
-          <VChip v-if="meta?.resource_pix" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.resource_pix" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.resource_pix }}
           </VChip>
-          <VChip v-if="meta?.video_encode" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.video_encode" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.video_encode }}
           </VChip>
-          <VChip v-if="meta?.resource_team" color="primary" size="x-small" variant="tonal" class="torrent-chip">
+          <VChip v-if="meta?.resource_team" size="x-small" variant="flat" class="torrent-chip torrent-chip--neutral">
             {{ meta?.resource_team }}
           </VChip>
           <VChip
             v-for="(label, index) in torrent?.labels"
             :key="index"
-            color="secondary"
             size="x-small"
-            variant="tonal"
-            class="torrent-chip"
+            variant="flat"
+            class="torrent-chip torrent-chip--neutral"
           >
             {{ label }}
           </VChip>
@@ -329,7 +327,6 @@ watch(
             size="x-small"
             density="comfortable"
             variant="text"
-            color="primary"
             class="torrent-card__detail-btn"
             @click.stop="openTorrentDetail()"
           >
@@ -379,6 +376,11 @@ watch(
   padding-inline: 6px !important;
 }
 
+.torrent-chip--neutral {
+  background-color: var(--mp-tile-bg) !important;
+  color: rgba(var(--v-theme-on-surface), 0.74) !important;
+}
+
 .torrent-card-hover-area {
   inline-size: 100%;
 }
@@ -386,8 +388,9 @@ watch(
 /* 卡片悬停效果 */
 .torrent-card {
   border: 1px solid var(--mp-border-card);
-  border-radius: 12px !important;
+  border-radius: var(--app-surface-radius) !important;
   background-color: rgb(var(--v-theme-surface));
+  box-shadow: var(--app-card-rest-shadow) !important;
 }
 
 .torrent-card--selected {
@@ -466,7 +469,7 @@ watch(
 
 .torrent-card__footer {
   flex-wrap: nowrap;
-  border-color: var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.08)) !important;
+  border-color: var(--mp-hairline) !important;
   gap: 6px;
   min-block-size: 38px !important;
   padding: 8px 14px !important;
@@ -487,9 +490,14 @@ watch(
 .torrent-card__detail-btn {
   border-radius: 6px !important;
   block-size: 26px !important;
+  color: rgba(var(--v-theme-on-surface), 0.62);
   inline-size: 26px !important;
   min-inline-size: 26px !important;
   padding: 0 !important;
+}
+
+.torrent-card__detail-btn:hover {
+  color: rgb(var(--v-theme-on-surface));
 }
 
 .torrent-card__stats {
@@ -515,8 +523,7 @@ watch(
 }
 
 .torrent-card__site-avatar--img {
-  border: 1px solid var(--mp-border-subtle);
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--mp-tile-bg);
   padding: 2px;
 }
 

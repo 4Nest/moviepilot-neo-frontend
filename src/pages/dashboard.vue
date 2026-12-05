@@ -61,18 +61,18 @@ interface DashboardGridLayoutItem {
   h?: number
 }
 
-// 参考桌面端设计稿定义默认排布；用户保存过的布局仍优先于这里的初始值。
+// 参考桌面端设计稿定义默认排布；默认仅展示 6 张高频核心卡，其余辅助卡可在设置中随时开启。
 const DASHBOARD_DESKTOP_DEFAULT_LAYOUT: DashboardGridLayoutConfig = {
   storage: { x: 0, y: 0, w: 4, h: 7 },
   mediaStatistic: { x: 4, y: 0, w: 8, h: 7 },
-  speed: { x: 0, y: 7, w: 4, h: 12 },
-  recentImports: { x: 4, y: 7, w: 4, h: 15 },
-  scheduler: { x: 8, y: 7, w: 4, h: 15 },
-  memory: { x: 0, y: 22, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
-  cpu: { x: 4, y: 22, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
-  quickActions: { x: 8, y: 22, w: 4, h: 5 },
-  systemInfo: { x: 8, y: 27, w: 4, h: 6 },
-  mediaRecommend: { x: 0, y: 33, w: 8, h: 17 },
+  mediaRecommend: { x: 0, y: 7, w: 8, h: 17 },
+  recentImports: { x: 8, y: 7, w: 4, h: 15 },
+  speed: { x: 0, y: 24, w: 4, h: 12 },
+  scheduler: { x: 4, y: 24, w: 8, h: 15 },
+  memory: { x: 0, y: 39, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
+  cpu: { x: 4, y: 39, w: 4, h: DASHBOARD_RESOURCE_CHART_ROWS },
+  quickActions: { x: 8, y: 39, w: 4, h: 5 },
+  systemInfo: { x: 8, y: 44, w: 4, h: 6 },
 }
 
 // 单个设备档位的仪表盘配置，将布局与显示项绑定到同一份持久化数据。
@@ -215,7 +215,7 @@ const dashboardConfigs = ref<DashboardItem[]>([
     name: t('dashboard.scheduler'),
     key: '',
     attrs: {},
-    cols: { cols: 12, md: 4 },
+    cols: { cols: 12, md: 8 },
     rows: 15,
     elements: [],
   },
@@ -418,7 +418,7 @@ function clampGridNumber(value: unknown, min: number, max: number, fallback: num
   return Math.min(max, Math.max(min, Math.round(numericValue)))
 }
 
-// 获取仪表盘内置组件的默认显示配置。
+// 获取仪表盘内置组件的默认显示配置：默认保留 6 张高频核心卡，低频辅助卡与重复快捷操作可在设置中按需开启。
 function getDefaultDashboardEnableConfig(): DashboardEnableConfig {
   return {
     mediaStatistic: true,
@@ -427,15 +427,15 @@ function getDefaultDashboardEnableConfig(): DashboardEnableConfig {
     speed: true,
     storage: true,
     weeklyOverview: false,
-    cpu: true,
-    memory: true,
+    cpu: false,
+    memory: false,
     network: false,
     library: false,
     playing: false,
     latest: false,
     recentImports: true,
-    quickActions: true,
-    systemInfo: true,
+    quickActions: false,
+    systemInfo: false,
   }
 }
 
@@ -1686,51 +1686,58 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="route.path === '/dashboard'" class="mp-page-action-bar">
-    <VBtn
-      size="small"
-      variant="outlined"
-      rounded="lg"
-      prepend-icon="mdi-tune"
-      data-testid="dashboard-settings-btn"
-      @click="openDashboardSettings"
-    >
-      {{ t('dashboard.settings') }}
-    </VBtn>
-    <VBtn
-      v-if="isLayoutEditing"
-      size="small"
-      variant="outlined"
-      rounded="lg"
-      prepend-icon="mdi-restore"
-      data-testid="dashboard-reset-layout-btn"
-      @click="resetDashboardGridLayout"
-    >
-      {{ t('dashboard.resetLayout') }}
-    </VBtn>
-    <VBtn
-      v-if="isLayoutEditing"
-      size="small"
-      variant="outlined"
-      rounded="lg"
-      prepend-icon="mdi-close"
-      data-testid="dashboard-cancel-layout-btn"
-      @click="cancelDashboardLayoutEditing"
-    >
-      {{ t('common.cancel') }}
-    </VBtn>
-    <VBtn
-      size="small"
-      :variant="isLayoutEditing ? 'flat' : 'outlined'"
-      :color="isLayoutEditing ? 'primary' : undefined"
-      rounded="lg"
-      :prepend-icon="isLayoutEditing ? 'mdi-check' : 'mdi-view-dashboard-edit'"
-      data-testid="dashboard-edit-layout-btn"
-      @click="toggleDashboardLayoutEditing"
-    >
-      {{ isLayoutEditing ? t('dashboard.exitEditMode') : t('dashboard.editLayout') }}
-    </VBtn>
-  </div>
+  <header
+    v-if="route.path === '/dashboard'"
+    class="dashboard-page-header"
+    :class="{ 'mp-batch-bar dashboard-page-header--editing': isLayoutEditing }"
+  >
+    <h1 class="dashboard-page-header__title">{{ t('navItems.dashboard') }}</h1>
+    <div class="dashboard-page-header__actions">
+      <VBtn
+        size="small"
+        variant="text"
+        rounded="lg"
+        prepend-icon="mdi-tune"
+        data-testid="dashboard-settings-btn"
+        @click="openDashboardSettings"
+      >
+        {{ t('dashboard.settings') }}
+      </VBtn>
+      <VBtn
+        v-if="isLayoutEditing"
+        size="small"
+        variant="tonal"
+        rounded="lg"
+        prepend-icon="mdi-restore"
+        data-testid="dashboard-reset-layout-btn"
+        @click="resetDashboardGridLayout"
+      >
+        {{ t('dashboard.resetLayout') }}
+      </VBtn>
+      <VBtn
+        v-if="isLayoutEditing"
+        size="small"
+        variant="text"
+        rounded="lg"
+        prepend-icon="mdi-close"
+        data-testid="dashboard-cancel-layout-btn"
+        @click="cancelDashboardLayoutEditing"
+      >
+        {{ t('common.cancel') }}
+      </VBtn>
+      <VBtn
+        size="small"
+        :variant="isLayoutEditing ? 'flat' : 'tonal'"
+        :color="isLayoutEditing ? 'primary' : undefined"
+        rounded="lg"
+        :prepend-icon="isLayoutEditing ? 'mdi-check' : 'mdi-view-dashboard-edit'"
+        data-testid="dashboard-edit-layout-btn"
+        @click="toggleDashboardLayoutEditing"
+      >
+        {{ isLayoutEditing ? t('dashboard.exitEditMode') : t('dashboard.editLayout') }}
+      </VBtn>
+    </div>
+  </header>
 
   <!-- 仪表板 -->
   <div ref="dashboardGridRef" class="grid-stack dashboard-grid" :class="{ 'is-editing': isLayoutEditing }">
@@ -1769,6 +1776,39 @@ onBeforeUnmount(() => {
 
 <style scoped>
 /* stylelint-disable selector-pseudo-class-no-unknown */
+
+.dashboard-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block-end: 4px;
+  padding-inline: 8px;
+}
+
+.dashboard-page-header--editing {
+  margin-block-end: 8px;
+  padding-block: 8px;
+  padding-inline: 12px;
+}
+
+.dashboard-page-header__title {
+  margin: 0;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.dashboard-page-header__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
 
 .dashboard-grid {
   pointer-events: auto;
@@ -1912,13 +1952,17 @@ onBeforeUnmount(() => {
 }
 
 @media (width <= 600px) {
-  .mp-page-action-bar {
+  .dashboard-page-header {
     gap: 6px;
-    margin-block-end: 8px;
+    margin-block-end: 4px;
     padding-inline: 2px;
   }
 
-  .mp-page-action-bar :deep(.v-btn) {
+  .dashboard-page-header__title {
+    font-size: 18px;
+  }
+
+  .dashboard-page-header__actions :deep(.v-btn) {
     font-size: 12px;
     padding-inline: 10px;
   }

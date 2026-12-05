@@ -24,10 +24,6 @@ const usedPercent = computed(() => {
 const animatedStorage = useAnimatedDashboardNumber(storage, {
   duration: 900,
 })
-const animatedUsed = useAnimatedDashboardNumber(used, {
-  delay: 60,
-  duration: 820,
-})
 
 const animatedUsedPercent = useAnimatedDashboardNumber(usedPercent, {
   delay: 80,
@@ -35,9 +31,6 @@ const animatedUsedPercent = useAnimatedDashboardNumber(usedPercent, {
 })
 
 const animatedStorageText = computed(() => formatDashboardFileSize(animatedStorage.value, 2, storage.value))
-const animatedUsedText = computed(() => formatDashboardFileSize(animatedUsed.value, 2, used.value))
-const available = computed(() => Math.max(0, storage.value - used.value))
-const availableText = computed(() => formatDashboardFileSize(available.value, 2, available.value))
 const animatedUsedPercentValue = computed(() => Math.round(animatedUsedPercent.value * 10) / 10)
 const animatedUsedPercentText = computed(() => animatedUsedPercentValue.value.toFixed(1))
 
@@ -64,11 +57,6 @@ useKeepAliveRefresh(getStorage)
   <VCard class="dashboard-summary-card dashboard-grid-fill">
     <VCardItem class="dashboard-summary-header">
       <VCardTitle>{{ t('dashboard.storage') }}</VCardTitle>
-      <template #append>
-        <div class="storage-badge" aria-hidden="true">
-          <VIcon icon="mdi-harddisk" size="18" />
-        </div>
-      </template>
     </VCardItem>
     <VCardText class="dashboard-summary-content">
       <div class="animated-storage-value">
@@ -84,31 +72,11 @@ useKeepAliveRefresh(getStorage)
           rounded
         />
       </div>
-      <div class="animated-storage-caption">
-        {{
-          t('dashboard.storageSummary', {
-            available: availableText,
-            total: animatedStorageText,
-            used: animatedUsedText,
-          })
-        }}
-      </div>
     </VCardText>
   </VCard>
 </template>
 
 <style lang="scss" scoped>
-.storage-badge {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background-color: rgba(var(--v-theme-primary), 0.1);
-  block-size: 34px;
-  color: rgb(var(--v-theme-primary));
-  inline-size: 34px;
-}
-
 .dashboard-summary-card {
   position: relative;
   display: flex;
@@ -119,7 +87,7 @@ useKeepAliveRefresh(getStorage)
 }
 
 .dashboard-summary-header {
-  padding: 14px 16px 6px;
+  padding: 14px 16px 8px;
 }
 
 .dashboard-summary-content {
@@ -139,7 +107,7 @@ useKeepAliveRefresh(getStorage)
 
 .animated-storage-meta {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 13.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   line-height: 1.3;
@@ -152,17 +120,6 @@ useKeepAliveRefresh(getStorage)
 
 .animated-storage-progress {
   overflow: hidden;
-}
-
-.animated-storage-caption {
-  overflow: hidden;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
-  margin-block-start: 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 @media (width <= 600px) {
@@ -185,12 +142,6 @@ useKeepAliveRefresh(getStorage)
   .animated-storage-meta {
     font-size: 12.5px;
     margin-block-start: 4px;
-  }
-
-  .animated-storage-caption {
-    overflow-wrap: anywhere;
-    white-space: normal;
-    word-break: normal;
   }
 }
 </style>

@@ -12,6 +12,7 @@ import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
 import { useToast } from 'vue-toastification'
+import { toBooleanFlag } from '@/utils/subscribeNormalize'
 
 type SubscribeFileTab = 'download' | 'library'
 type EpisodeStatus = 'library' | 'download' | 'missing'
@@ -25,6 +26,7 @@ interface SubscribeEpisodeGroup {
   download: SubscribeDownloadFileInfo[]
   library: SubscribeLibraryFileInfo[]
   status: EpisodeStatus
+  inRange: boolean
 }
 
 interface FileStatItem {
@@ -111,12 +113,16 @@ function formatEpisodeLabel(episodeNumber: number) {
 }
 
 /**
- * 根据单集文件命中情况判断当前集状态。
+ * 根据单集文件命中情况及 skip_library_check 设置判断当前集状态。
  */
 function resolveEpisodeStatus(
   download: SubscribeDownloadFileInfo[],
   library: SubscribeLibraryFileInfo[],
+  skipLibraryCheck: boolean,
 ): EpisodeStatus {
+  if (skipLibraryCheck) {
+    return download.length ? 'download' : 'missing'
+  }
   if (library.length) return 'library'
   if (download.length) return 'download'
   return 'missing'
@@ -280,9 +286,34 @@ function selectEpisode(episodeNumber: number) {
 // 订阅信息
 const subscribe = computed(() => subScribeInfo.value?.subscribe)
 
+const isSkipLibraryCheck = computed(() => toBooleanFlag(subscribe.value?.skip_library_check))
+
+// 有效订阅区间（电视剧）：结合 start_episode / total_episode 计算 [start, end]
+const effectiveEpisodeRange = computed<{ start: number; end: number } | null>(() => {
+  if (subscribe.value?.type === '电影') return null
+  const subscribeTotal = subscribe.value?.total_episode ?? 0
+  if (subscribeTotal <= 0) return null
+  const start = Math.max(subscribe.value?.start_episode || 1, 1)
+  // 常规区间为 [start, total]；若 start > total（累计集号配置），则目标区间为 [start, start + total - 1]
+  const end = subscribeTotal >= start ? subscribeTotal : start + subscribeTotal - 1
+  return { start, end }
+})
+
+const hasCustomEpisodeRange = computed(() => {
+  const range = effectiveEpisodeRange.value
+  return Boolean(range && range.start > 1)
+})
+
+function isEpisodeInRange(episodeNumber: number): boolean {
+  const range = effectiveEpisodeRange.value
+  if (!range) return true
+  return episodeNumber >= range.start && episodeNumber <= range.end
+}
+
 // 所有集的展示数据
 const episodeGroups = computed<SubscribeEpisodeGroup[]>(() => {
   const episodes = subScribeInfo.value?.episodes ?? {}
+  const skipLibrary = isSkipLibraryCheck.value
 
   return Object.keys(episodes)
     .map(key => Number(key))
@@ -300,30 +331,34 @@ const episodeGroups = computed<SubscribeEpisodeGroup[]>(() => {
         backdrop: item?.backdrop,
         download,
         library,
-        status: resolveEpisodeStatus(download, library),
+        status: resolveEpisodeStatus(download, library, skipLibrary),
+        inRange: isEpisodeInRange(episodeNumber),
       }
     })
 })
 
-// 总集数
-const totalCount = computed(() => {
-  const subscribeTotal = subscribe.value?.total_episode ?? 0
-  if (subscribe.value?.type === '电影') return Math.max(episodeGroups.value.length, 1)
+// 处于有效订阅区间内的集，用于统计下载、入库与缺失数，避免非订阅区间拉高缺集数
+const effectiveEpisodeGroups = computed(() => episodeGroups.value.filter(item => item.inRange))
 
-  // 电视剧以起始集到总集数作为目标范围，自定义起始集需要换算为实际集数。
-  const startEpisode = subscribe.value?.start_episode || 1
-  const targetCount = subscribeTotal >= startEpisode ? subscribeTotal - startEpisode + 1 : 0
-  return Math.max(targetCount, episodeGroups.value.length)
+// 有效订阅总集数
+const totalCount = computed(() => {
+  if (subscribe.value?.type === '电影') return Math.max(episodeGroups.value.length, 1)
+  const range = effectiveEpisodeRange.value
+  if (range) return range.end - range.start + 1
+  return episodeGroups.value.length
 })
 
-// 已下载集数
-const downloadedCount = computed(() => episodeGroups.value.filter(item => item.download.length).length)
+// 有效区间内已下载集数
+const downloadedCount = computed(() => effectiveEpisodeGroups.value.filter(item => item.download.length).length)
 
-// 已入库集数
-const libraryCount = computed(() => episodeGroups.value.filter(item => item.library.length).length)
+// 有效区间内已入库集数
+const libraryCount = computed(() => effectiveEpisodeGroups.value.filter(item => item.library.length).length)
 
-// 缺失集数
-const missingCount = computed(() => Math.max(totalCount.value - libraryCount.value, 0))
+// 有效区间内缺失集数：开启不检测媒体库时按未下载统计，否则按未入库统计
+const missingCount = computed(() => {
+  const satisfiedCount = isSkipLibraryCheck.value ? downloadedCount.value : libraryCount.value
+  return Math.max(totalCount.value - satisfiedCount, 0)
+})
 
 // 顶部统计卡片
 const statItems = computed<FileStatItem[]>(() => [
@@ -433,36 +468,53 @@ onBeforeMount(() => {
                     <VSkeletonLoader class="w-100 h-100" />
                   </template>
                 </VImg>
-                <div class="subscribe-files-poster-card__caption">
-                  <span>{{ subscribe?.name }}</span>
-                </div>
               </div>
 
               <div class="subscribe-files-hero__meta">
-                <div class="subscribe-files-hero__eyebrow">
-                  <VIcon icon="mdi-folder-play-outline" size="18" />
-                  <span>{{ t('dialog.subscribeFiles.title') }}</span>
-                </div>
                 <h2 class="subscribe-files-hero__title">{{ subscribe?.name }}</h2>
                 <div class="subscribe-files-hero__chips">
-                  <VChip v-if="subscribe?.season != null" color="primary" variant="flat" size="small">
+                  <VChip v-if="subscribe?.season != null" color="primary" variant="tonal" size="small">
                     {{ t('dialog.subscribeFiles.season', { number: subscribe.season }) }}
                   </VChip>
                   <VChip v-if="subscribe?.year" variant="tonal" size="small">{{ subscribe.year }}</VChip>
                   <VChip
                     :color="getSubscribeStateColor(subscribe?.state)"
-                    variant="flat"
+                    variant="tonal"
                     size="small"
-                    prepend-icon="mdi-check-circle"
+                    prepend-icon="mdi-check-circle-outline"
                   >
                     {{ getSubscribeStateText(subscribe?.state) }}
                   </VChip>
+                  <VChip
+                    v-if="hasCustomEpisodeRange && effectiveEpisodeRange"
+                    color="info"
+                    variant="tonal"
+                    size="small"
+                  >
+                    {{
+                      t('dialog.subscribeFiles.effectiveRange', {
+                        start: effectiveEpisodeRange.start,
+                        end: effectiveEpisodeRange.end,
+                      })
+                    }}
+                  </VChip>
+                  <VChip v-if="isSkipLibraryCheck" color="warning" variant="tonal" size="small">
+                    {{ t('dialog.subscribeEdit.skipLibraryCheck') }}
+                  </VChip>
+                </div>
+                <div
+                  v-if="isSkipLibraryCheck"
+                  class="mp-inline-note mp-inline-note--warning subscribe-files-skip-note mt-2"
+                  data-testid="skip-library-check-hint"
+                >
+                  <VIcon icon="mdi-alert-outline" size="16" />
+                  <span>{{ t('dialog.subscribeFiles.skipLibraryCheckHint') }}</span>
                 </div>
                 <p class="subscribe-files-hero__description">
                   {{ selectedEpisode?.description || subscribe?.description || t('dialog.subscribeFiles.noOverview') }}
                 </p>
                 <div class="subscribe-files-stats">
-                  <div v-for="item in statItems" :key="item.key" class="subscribe-files-stat-card">
+                  <div v-for="item in statItems" :key="item.key" class="subscribe-files-stat-card mp-well">
                     <div class="subscribe-files-stat-card__icon">
                       <VIcon :icon="item.icon" :color="item.color" size="22" />
                     </div>
@@ -483,7 +535,7 @@ onBeforeMount(() => {
           </section>
 
           <section class="subscribe-files-content">
-            <aside v-if="display.mdAndUp.value" class="subscribe-files-episode-rail">
+            <aside v-if="display.mdAndUp.value" class="subscribe-files-episode-rail mp-well">
               <div class="subscribe-files-episode-rail__header">
                 <div>
                   <span>{{ t('dialog.subscribeFiles.episodeList') }}</span>
@@ -507,6 +559,9 @@ onBeforeMount(() => {
                 >
                   <span class="subscribe-files-episode-item__label">{{ episode.episodeLabel }}</span>
                   <span class="subscribe-files-episode-item__title">{{ episode.title }}</span>
+                  <VChip v-if="!episode.inRange" color="secondary" variant="tonal" size="x-small" class="me-1">
+                    {{ t('dialog.subscribeFiles.outsideRange') }}
+                  </VChip>
                   <VChip :color="getEpisodeStatusColor(episode.status)" variant="tonal" size="x-small">
                     {{ getEpisodeStatusText(episode.status) }}
                   </VChip>
@@ -568,7 +623,7 @@ onBeforeMount(() => {
                       <article
                         v-for="(file, index) in selectedFiles"
                         :key="resolveFileKey(activeTab, file, index)"
-                        class="subscribe-files-file-card"
+                        class="subscribe-files-file-card mp-well"
                       >
                         <div class="subscribe-files-file-card__media">
                           <VIcon
@@ -599,13 +654,6 @@ onBeforeMount(() => {
                               size="x-small"
                             >
                               {{ resolveLibraryStorageLabel(file as SubscribeLibraryFileInfo) }}
-                            </VChip>
-                            <VChip :color="activeTab === 'download' ? 'info' : 'success'" variant="flat" size="x-small">
-                              {{
-                                activeTab === 'download'
-                                  ? t('dialog.subscribeFiles.statusDownloaded')
-                                  : t('dialog.subscribeFiles.statusInLibrary')
-                              }}
                             </VChip>
                           </div>
                           <h3 class="subscribe-files-file-card__title">
@@ -679,7 +727,7 @@ onBeforeMount(() => {
                 <article
                   v-for="episode in mobileEpisodeGroups"
                   :key="episode.episodeNumber"
-                  class="subscribe-files-mobile-card"
+                  class="subscribe-files-mobile-card mp-well"
                   :class="`subscribe-files-mobile-card--${episode.status}`"
                 >
                   <div class="subscribe-files-mobile-card__header">
@@ -778,28 +826,14 @@ onBeforeMount(() => {
   overflow: hidden;
   flex: 1 1 auto;
   flex-direction: column;
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.12));
-  border-radius: 14px;
   background: rgb(var(--v-theme-surface));
   block-size: 100%;
   color: rgb(var(--v-theme-on-surface));
   inline-size: 100%;
   min-block-size: 0;
 
-  --sfd-border-opacity: 0.12;
-  --sfd-panel-opacity: 0.12;
-  --sfd-panel-strong-opacity: 0.18;
-  --sfd-code-opacity: 0.16;
-  --sfd-muted-opacity: 0.7;
-}
-
-.subscribe-files-dialog__close {
-  position: absolute;
-  z-index: 8;
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
-  background: rgb(var(--v-theme-surface));
-  inset-block-start: 0.75rem;
-  inset-inline-end: 0.75rem;
+  --sfd-code-opacity: 0.06;
+  --sfd-muted-opacity: 0.68;
 }
 
 .subscribe-files-dialog__body {
@@ -822,7 +856,7 @@ onBeforeMount(() => {
   position: relative;
   overflow: hidden;
   flex: 0 0 auto;
-  border-block-end: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
+  border-block-end: 1px solid var(--mp-hairline);
   background:
     var(--subscribe-files-backdrop, none) center / cover,
     rgb(var(--v-theme-surface));
@@ -848,29 +882,13 @@ onBeforeMount(() => {
 .subscribe-files-poster-card {
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.14);
-  border-radius: 12px;
+  border-radius: 10px;
   aspect-ratio: 2 / 3;
-  background: rgba(var(--v-theme-surface), var(--sfd-panel-strong-opacity));
+  background: var(--mp-surface-recessed);
 }
 
 .subscribe-files-poster-card__image {
   block-size: 100%;
-}
-
-.subscribe-files-poster-card__caption {
-  position: absolute;
-  display: flex;
-  align-items: flex-end;
-  background: rgba(15, 23, 42, 0.75);
-  color: white;
-  font-size: 0.85rem;
-  font-weight: 700;
-  inset-block-end: 0;
-  inset-inline: 0;
-  line-height: 1.25;
-  padding-block: 0.5rem;
-  padding-inline: 0.65rem;
 }
 
 .subscribe-files-hero__meta {
@@ -878,42 +896,39 @@ onBeforeMount(() => {
   padding-inline-end: 2.5rem;
 }
 
-.subscribe-files-hero__eyebrow {
-  display: flex;
-  align-items: center;
-  color: rgba(var(--v-theme-on-surface), var(--sfd-muted-opacity));
-  font-size: 0.85rem;
-  font-weight: 600;
-  gap: 0.35rem;
-  letter-spacing: 0.04em;
-}
-
 .subscribe-files-hero__title {
   overflow: hidden;
-  font-size: 1.35rem;
+  font-size: 1.3rem;
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 1.25;
-  margin-block: 0.35rem;
+  margin-block: 0 0.4rem;
   text-overflow: ellipsis;
 }
 
 .subscribe-files-hero__chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: 0.45rem;
+}
+
+.subscribe-files-skip-note {
+  align-items: center;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  max-inline-size: 42rem;
 }
 
 .subscribe-files-hero__description {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  color: rgba(var(--v-theme-on-surface), 0.76);
-  font-size: 0.86rem;
+  color: rgba(var(--v-theme-on-surface), 0.74);
+  font-size: 0.85rem;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   line-height: 1.5;
-  margin-block: 0.55rem 0;
+  margin-block: 0.5rem 0;
   max-inline-size: 40rem;
 }
 
@@ -928,10 +943,7 @@ onBeforeMount(() => {
 .subscribe-files-stat-card {
   display: grid;
   align-items: center;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: var(--app-surface-radius);
-  background: rgba(var(--v-theme-surface), var(--sfd-panel-opacity));
+  padding: 0.55rem 0.75rem;
   gap: 0.5rem;
   grid-template-columns: auto 1fr;
 }
@@ -947,7 +959,7 @@ onBeforeMount(() => {
 .subscribe-files-stat-card__icon {
   display: grid;
   border-radius: 50%;
-  background: rgba(var(--v-theme-on-surface), 0.06);
+  background: rgba(var(--v-theme-on-surface), 0.05);
   block-size: 2rem;
   inline-size: 2rem;
   place-items: center;
@@ -969,27 +981,26 @@ onBeforeMount(() => {
   display: grid;
   overflow: hidden;
   flex: 1 1 0;
-  gap: 0.75rem;
+  gap: 1rem;
   grid-template-columns: 17rem minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-block-size: 12rem;
-  padding-block: 0 1rem;
-  padding-inline: 1rem;
-}
-
-.subscribe-files-episode-rail,
-.subscribe-files-main {
-  overflow: hidden;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: var(--app-surface-radius);
-  background: rgba(var(--v-theme-surface), var(--sfd-panel-opacity));
-  block-size: 100%;
-  min-block-size: 0;
+  padding: 1rem;
 }
 
 .subscribe-files-episode-rail {
   display: flex;
+  overflow: hidden;
   flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+}
+
+.subscribe-files-main {
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+  block-size: 100%;
   min-block-size: 0;
 }
 
@@ -997,8 +1008,8 @@ onBeforeMount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.75rem;
-  border-block-end: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  padding: 0.75rem 0.85rem;
+  border-block-end: 1px solid var(--mp-hairline);
   gap: 0.75rem;
 }
 
@@ -1009,7 +1020,7 @@ onBeforeMount(() => {
 
 .subscribe-files-episode-rail__header span {
   color: rgba(var(--v-theme-on-surface), var(--sfd-muted-opacity));
-  font-size: 0.85rem;
+  font-size: 0.8rem;
 }
 
 .subscribe-files-episode-list {
@@ -1017,77 +1028,76 @@ onBeforeMount(() => {
   overflow: auto;
   flex: 1 1 auto;
   flex-direction: column;
-  padding: 0.6rem;
-  gap: 0.35rem;
+  padding: 0.5rem;
+  gap: 0.3rem;
   min-block-size: 0;
 }
 
 .subscribe-files-episode-item {
   display: grid;
   align-items: center;
-  padding: 0.65rem;
+  padding: 0.55rem 0.65rem;
   border: 1px solid transparent;
-  border-radius: calc(var(--app-surface-radius) - 0.25rem);
+  border-radius: 8px;
   background: transparent;
   color: rgb(var(--v-theme-on-surface));
-  column-gap: 0.65rem;
+  column-gap: 0.6rem;
   cursor: pointer;
-  grid-template-columns: 2.75rem minmax(0, 1fr) auto auto;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto auto;
   text-align: start;
   transition:
-    background 0.18s ease,
-    border-color 0.18s ease,
-    transform 0.18s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard);
 }
 
-.subscribe-files-episode-item:hover,
+.subscribe-files-episode-item:hover:not(.subscribe-files-episode-item--active) {
+  background: var(--mp-tile-hover-bg);
+}
+
 .subscribe-files-episode-item--active {
-  border-color: rgba(var(--v-theme-primary), 0.38);
-  background: rgba(var(--v-theme-primary), 0.08);
+  border-color: var(--mp-tile-selected-border);
+  background: var(--mp-tile-selected-bg);
 }
 
 .subscribe-files-episode-item__label {
   display: grid;
-  border-radius: 0.75rem;
-  background: rgba(var(--v-theme-primary), 0.18);
-  block-size: 2.4rem;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-primary), 0.12);
+  block-size: 2.2rem;
   color: rgb(var(--v-theme-primary));
-  font-weight: 800;
-  inline-size: 2.4rem;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  inline-size: 2.2rem;
   place-items: center;
 }
 
 .subscribe-files-episode-item__title {
   overflow: hidden;
-  font-weight: 600;
+  font-size: 0.86rem;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .subscribe-files-episode-item__icon {
-  opacity: 0.9;
-}
-
-.subscribe-files-main {
-  display: flex;
-  flex-direction: column;
-  min-block-size: 0;
+  opacity: 0.88;
 }
 
 .subscribe-files-tabs {
-  padding-block: 0.75rem 0;
-  padding-inline: 0.75rem;
+  padding-block: 0 0.75rem;
+  padding-inline: 0.25rem;
 }
 
 .subscribe-files-tab-group {
   display: grid;
   overflow: hidden;
   padding: 3px;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
   background: var(--mp-tab-groove-bg);
-  block-size: 34px;
-  gap: 3px;
+  block-size: 32px;
+  gap: 2px;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   inline-size: min(24rem, 100%);
 }
@@ -1106,9 +1116,10 @@ onBeforeMount(() => {
 }
 
 .subscribe-files-tab-group__button {
+  border: 1px solid transparent;
   border-radius: 6px !important;
   block-size: 26px !important;
-  color: rgba(var(--v-theme-on-surface), 0.65);
+  color: rgba(var(--v-theme-on-surface), 0.64);
   font-size: 0.8125rem;
   font-weight: 500;
   letter-spacing: 0;
@@ -1117,9 +1128,10 @@ onBeforeMount(() => {
 }
 
 .subscribe-files-tab-group__button--active {
+  border-color: var(--mp-tab-active-border);
   background: var(--mp-tab-active-bg) !important;
   box-shadow: var(--mp-tab-active-shadow);
-  color: rgb(var(--v-theme-primary)) !important;
+  color: rgb(var(--v-theme-on-surface)) !important;
   font-weight: 600;
 }
 
@@ -1127,7 +1139,7 @@ onBeforeMount(() => {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  padding: 0.75rem;
+  padding: 0 0.25rem;
   min-block-size: 0;
 }
 
@@ -1136,6 +1148,8 @@ onBeforeMount(() => {
   align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
+  padding-block-end: 0.65rem;
+  border-block-end: 1px solid var(--mp-hairline);
   margin-block-end: 0.75rem;
 }
 
@@ -1147,17 +1161,18 @@ onBeforeMount(() => {
 
 .subscribe-files-detail__title span {
   color: rgb(var(--v-theme-primary));
-  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
 .subscribe-files-detail__title strong {
-  font-size: 1.1rem;
+  font-size: 1rem;
 }
 
 .subscribe-files-detail__subtitle {
   color: rgba(var(--v-theme-on-surface), var(--sfd-muted-opacity));
-  font-size: 0.85rem;
-  margin-block-start: 0.2rem;
+  font-size: 0.8rem;
+  margin-block-start: 0.15rem;
 }
 
 .subscribe-files-file-list {
@@ -1165,27 +1180,24 @@ onBeforeMount(() => {
   overflow: auto;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0.8rem;
+  gap: 0.7rem;
   min-block-size: 0;
   padding-block-end: 0.25rem;
 }
 
 .subscribe-files-file-card {
   display: grid;
-  padding: 0.9rem;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: var(--app-surface-radius);
-  background: rgba(var(--v-theme-surface), var(--sfd-panel-opacity));
+  padding: 0.85rem 1rem;
   gap: 0.8rem;
   grid-template-columns: auto minmax(0, 1fr);
 }
 
 .subscribe-files-file-card__media {
   display: grid;
-  border-radius: 0.85rem;
-  background: rgba(var(--v-theme-on-surface), 0.06);
-  block-size: 2.5rem;
-  inline-size: 2.5rem;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.05);
+  block-size: 2.35rem;
+  inline-size: 2.35rem;
   place-items: center;
 }
 
@@ -1202,10 +1214,10 @@ onBeforeMount(() => {
 
 .subscribe-files-file-card__title {
   overflow: hidden;
-  font-size: 0.96rem;
-  font-weight: 700;
-  line-height: 1.5;
-  margin-block: 0.6rem 0.35rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin-block: 0.45rem 0.3rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1215,18 +1227,17 @@ onBeforeMount(() => {
   flex-wrap: wrap;
   color: rgba(var(--v-theme-on-surface), var(--sfd-muted-opacity));
   font-size: 0.78rem;
-  gap: 0.4rem 0.8rem;
-  margin-block-end: 0.65rem;
+  gap: 0.35rem 0.8rem;
+  margin-block-end: 0.6rem;
 }
 
 .subscribe-files-path-block {
   display: grid;
   align-items: center;
-  padding: 0.65rem;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: calc(var(--app-surface-radius) - 0.25rem);
+  padding: 0.55rem 0.65rem;
+  border-radius: 8px;
   background: rgba(var(--v-theme-on-surface), var(--sfd-code-opacity));
-  gap: 0.55rem;
+  gap: 0.45rem;
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
@@ -1234,7 +1245,7 @@ onBeforeMount(() => {
   display: flex;
   align-items: center;
   color: rgba(var(--v-theme-on-surface), var(--sfd-muted-opacity));
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   gap: 0.25rem;
   grid-column: 1 / -1;
 }
@@ -1244,8 +1255,8 @@ onBeforeMount(() => {
   overflow: hidden;
   color: rgba(var(--v-theme-on-surface), 0.88);
   font-family: 'JetBrains Mono', SFMono-Regular, Consolas, monospace;
-  font-size: 0.8rem;
-  line-height: 1.55;
+  font-size: 0.78rem;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
@@ -1262,8 +1273,8 @@ onBeforeMount(() => {
 .subscribe-files-empty {
   display: grid;
   align-content: center;
-  border: 1px dashed rgba(var(--v-theme-on-surface), 0.16);
-  border-radius: var(--app-surface-radius);
+  border-radius: 10px;
+  background: var(--mp-surface-recessed);
   color: rgba(var(--v-theme-on-surface), var(--sfd-muted-opacity));
   gap: 0.5rem;
   justify-items: center;
@@ -1280,37 +1291,36 @@ onBeforeMount(() => {
   overflow: hidden auto;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: 0.75rem;
   min-block-size: 0;
-  padding-block: 0.85rem 1rem;
-  padding-inline: 1rem;
+  padding-block: 0.5rem 1rem;
+  padding-inline: 0.75rem;
 }
 
 .subscribe-files-mobile-card {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
-  border-radius: var(--app-surface-radius);
-  background: rgba(var(--v-theme-surface), var(--sfd-panel-opacity));
+  border-radius: 10px;
 }
 
 .subscribe-files-mobile-card__header {
   display: grid;
   align-items: center;
-  padding: 0.85rem;
+  padding: 0.8rem 0.85rem;
   gap: 0.65rem;
-  grid-template-columns: 3rem minmax(0, 1fr) auto;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
 }
 
 .subscribe-files-mobile-card__episode {
   display: grid;
   flex-shrink: 0;
-  border-radius: 0.8rem;
-  background: rgba(var(--v-theme-primary), 0.18);
-  block-size: 3rem;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-primary), 0.12);
+  block-size: 2.75rem;
   color: rgb(var(--v-theme-primary));
-  font-size: 1.05rem;
-  font-weight: 800;
-  inline-size: 3rem;
-  min-inline-size: 3rem;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  inline-size: 2.75rem;
+  min-inline-size: 2.75rem;
   place-items: center;
 }
 
@@ -1328,24 +1338,24 @@ onBeforeMount(() => {
 .subscribe-files-mobile-card__title span,
 .subscribe-files-mobile-card__empty {
   color: rgba(var(--v-theme-on-surface), var(--sfd-muted-opacity));
-  font-size: 0.8rem;
+  font-size: 0.78rem;
 }
 
 .subscribe-files-mobile-card__files {
   display: grid;
-  padding: 0.85rem;
-  border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  gap: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border-block-start: 1px solid var(--mp-hairline);
+  gap: 0.7rem;
 }
 
 .subscribe-files-mobile-file {
   display: grid;
-  gap: 0.55rem;
+  gap: 0.5rem;
 }
 
 .subscribe-files-mobile-file__title {
   overflow: hidden;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1374,13 +1384,8 @@ onBeforeMount(() => {
 }
 
 .subscribe-files-dialog.v-theme--light {
-  --sfd-accent-opacity: 0.08;
-  --sfd-border-opacity: 0.11;
-  --sfd-dialog-opacity: 0.96;
-  --sfd-panel-opacity: 0.62;
-  --sfd-panel-strong-opacity: 0.76;
-  --sfd-code-opacity: 0.05;
-  --sfd-muted-opacity: 0.68;
+  --sfd-code-opacity: 0.045;
+  --sfd-muted-opacity: 0.64;
 }
 
 @media (width <= 960px) {
@@ -1416,23 +1421,15 @@ onBeforeMount(() => {
   }
 
   .subscribe-files-poster-card {
-    border-radius: 1rem;
-  }
-
-  .subscribe-files-poster-card__caption {
-    display: none;
+    border-radius: 10px;
   }
 
   .subscribe-files-hero__meta {
     padding-inline-end: 2.25rem;
   }
 
-  .subscribe-files-hero__eyebrow {
-    display: none;
-  }
-
   .subscribe-files-hero__title {
-    font-size: 1.35rem;
+    font-size: 1.25rem;
     margin-block: 0 0.35rem;
   }
 
@@ -1485,9 +1482,6 @@ onBeforeMount(() => {
     overflow: hidden;
     flex: 1 1 auto;
     flex-direction: column;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
     min-block-size: 0;
   }
 
@@ -1504,7 +1498,7 @@ onBeforeMount(() => {
   .subscribe-files-mobile-card__header {
     align-items: start;
     gap: 0.5rem 0.75rem;
-    grid-template-columns: 3rem minmax(0, 1fr);
+    grid-template-columns: 2.75rem minmax(0, 1fr);
     grid-template-rows: auto auto;
   }
 

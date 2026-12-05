@@ -130,12 +130,12 @@ registerHeaderTab({
     {
       icon: 'mdi-filter-multiple-outline',
       variant: 'text',
-      color: computed(() => (isFilterFormEmpty.value ? '' : 'primary')),
+      color: computed(() => (filterMarketPluginDialog.value || !isFilterFormEmpty.value ? 'primary' : '')),
       class: 'settings-icon-button',
       dataAttr: 'market-filter-btn',
 
       action: () => {
-        filterMarketPluginDialog.value = true
+        filterMarketPluginDialog.value = !filterMarketPluginDialog.value
       },
       show: computed(() => activeTab.value === 'market'),
     },
@@ -155,7 +155,7 @@ registerHeaderTab({
       title: t('dialog.pluginMarketSetting.title'),
       label: t('dialog.pluginMarketSetting.title'),
       icon: 'mdi-store-cog',
-      variant: 'outlined',
+      variant: 'tonal',
       testId: 'plugin-market-setting-btn',
 
       action: () => {
@@ -167,7 +167,7 @@ registerHeaderTab({
       title: t('plugin.newFolder'),
       label: t('plugin.newFolder'),
       icon: 'mdi-folder-plus',
-      variant: 'outlined',
+      variant: 'tonal',
       testId: 'plugin-new-folder-btn',
 
       action: () => {
@@ -294,13 +294,12 @@ const filterForm = reactive({
   repo: [] as string[],
 })
 
-// 默认背景
-const defaultGradient =
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(33, 150, 243, 0.7) 0%, rgba(33, 150, 243, 0.8) 100%)'
+// 默认背景留空，由文件夹卡片遵循当前主题表面渲染
+const defaultGradient = ''
 // 默认文件夹图标
 const defaultIcon = 'mdi-folder'
-// 默认文件夹颜色
-const defaultColor = '#2196F3'
+// 默认文件夹颜色（遵循当前主题主色）
+const defaultColor = 'primary'
 
 // 计算过滤表单是否全部为空
 const isFilterFormEmpty = computed(() => {
@@ -309,21 +308,38 @@ const isFilterFormEmpty = computed(() => {
   )
 })
 
-// 关闭插件市场过滤菜单。
+// 收起插件市场页内筛选条。
 function closeMarketFilterMenu() {
   filterMarketPluginDialog.value = false
 }
 
-// 选择插件市场排序项并关闭过滤菜单。
+// 切换插件市场排序项。
 function selectMarketSort(value: PluginSortKey) {
   activeSort.value = value
-  closeMarketFilterMenu()
 }
 
-// 提交插件市场关键字过滤并关闭过滤菜单。
+// 切换插件市场多维筛选中的单个选项。
+function toggleMarketFilterOption(field: 'author' | 'label' | 'repo', value: string) {
+  const list = filterForm[field]
+  const index = list.indexOf(value)
+  if (index >= 0) {
+    list.splice(index, 1)
+  } else {
+    list.push(value)
+  }
+}
+
+// 重置插件市场筛选条件。
+function resetMarketFilters() {
+  filterForm.name = ''
+  filterForm.author = []
+  filterForm.label = []
+  filterForm.repo = []
+}
+
+// 提交插件市场关键字过滤（保留筛选条展开便于连续组合筛选）。
 function submitMarketNameFilter(event: KeyboardEvent) {
   if (event.isComposing) return
-  closeMarketFilterMenu()
 }
 
 // 已安装插件过滤窗口
@@ -1929,9 +1945,11 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
               :placeholder="t('plugin.name')"
               prepend-inner-icon="mdi-magnify"
               density="compact"
-              variant="outlined"
+              variant="solo-filled"
+              flat
               hide-details
               clearable
+              class="mp-search-field"
               @keyup.enter="submitInstalledNameFilter"
             />
           </div>
@@ -1962,111 +1980,10 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
       </VMenu>
     </Teleport>
 
-    <!-- 插件市场过滤下拉菜单 -->
-    <Teleport to="body" v-if="filterMarketPluginDialog">
-      <VMenu
-        v-model="filterMarketPluginDialog"
-        :close-on-content-click="false"
-        :activator="'[data-menu-activator=market-filter-btn]'"
-        location="bottom end"
-      >
-        <VCard class="plugin-filter-menu-card" min-width="260" max-width="320">
-          <!-- 名称搜索 -->
-          <div class="pa-3">
-            <VTextField
-              v-model="filterForm.name"
-              :placeholder="t('plugin.name')"
-              prepend-inner-icon="mdi-magnify"
-              density="compact"
-              variant="outlined"
-              hide-details
-              clearable
-              @keyup.enter="submitMarketNameFilter"
-            />
-          </div>
-          <VDivider class="mt-2" />
-          <!-- 排序 -->
-          <VList density="compact" class="px-2 py-1">
-            <VListSubheader>{{ t('plugin.sortTitle') }}</VListSubheader>
-            <VListItem
-              v-for="option in sortOptions"
-              :key="option.value"
-              :active="(activeSort || 'count') === option.value"
-              @click="selectMarketSort(option.value)"
-              density="compact"
-            >
-              <VListItemTitle>{{ option.title }}</VListItemTitle>
-              <template #append>
-                <VIcon v-if="(activeSort || 'count') === option.value" icon="mdi-check" color="primary" size="small" />
-              </template>
-            </VListItem>
-          </VList>
-          <!-- 下拉多选筛选项 -->
-          <VDivider />
-          <VList density="compact" class="market-filter-options-list px-2 py-1">
-            <VListSubheader>{{ t('common.filter') }}</VListSubheader>
-            <VListItem>
-              <VSelect
-                v-if="authorFilterOptions.length > 0"
-                v-model="filterForm.author"
-                :items="authorFilterOptions"
-                :label="t('plugin.author')"
-                mobile-control-width="75%"
-                multiple
-                chips
-                closable-chips
-                density="compact"
-                variant="outlined"
-                hide-details
-                clearable
-              />
-            </VListItem>
-            <VListItem>
-              <VSelect
-                v-if="labelFilterOptions.length > 0"
-                v-model="filterForm.label"
-                :items="labelFilterOptions"
-                :label="t('plugin.label')"
-                mobile-control-width="75%"
-                multiple
-                chips
-                closable-chips
-                density="compact"
-                variant="outlined"
-                hide-details
-                clearable
-              />
-            </VListItem>
-            <VListItem>
-              <VSelect
-                v-if="repoFilterOptions.length > 0"
-                v-model="filterForm.repo"
-                :items="repoFilterOptions"
-                :label="t('plugin.repository')"
-                mobile-control-width="75%"
-                multiple
-                chips
-                closable-chips
-                density="compact"
-                variant="outlined"
-                hide-details
-                clearable
-              />
-            </VListItem>
-          </VList>
-        </VCard>
-      </VMenu>
-    </Teleport>
-
     <VWindow v-model="activeTab" class="disable-tab-transition" :touch="false">
       <!-- 我的插件 -->
       <VWindowItem value="installed">
         <div>
-          <VPageContentTitle
-            v-if="installedFilter"
-            :title="t('plugin.filter', { name: installedFilter })"
-            class="plugin-inline-page-title"
-          />
           <LoadingBanner v-if="!isRefreshed && !installedLoadError" class="mt-12" />
           <NoDataFound
             v-if="installedLoadError && !isRefreshed"
@@ -2080,14 +1997,26 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
               </VBtn>
             </template>
           </NoDataFound>
-          <VAlert v-if="sortMode" color="warning" variant="tonal" class="mb-3 py-0 app-surface-static">
-            <div class="d-flex flex-wrap align-center justify-space-between gap-2 py-2">
-              <span class="text-body-2">{{ t('common.sortModeHint') }}</span>
-              <VBtn size="small" rounded="lg" variant="tonal" color="error" @click="sortMode = false">
-                {{ t('common.exit') }}
-              </VBtn>
-            </div>
-          </VAlert>
+          <div
+            v-if="sortMode"
+            class="mp-well plugin-sort-bar d-flex flex-wrap align-center justify-space-between gap-2 mb-3"
+            role="status"
+          >
+            <span class="d-inline-flex align-center gap-2 text-body-2 text-medium-emphasis">
+              <VIcon icon="mdi-drag-variant" size="16" color="primary" />
+              <span>{{ t('common.sortModeHint') }}</span>
+            </span>
+            <VBtn
+              size="small"
+              rounded="lg"
+              variant="tonal"
+              color="primary"
+              prepend-icon="mdi-check"
+              @click="sortMode = false"
+            >
+              {{ t('common.exit') }}
+            </VBtn>
+          </div>
 
           <!-- 文件夹和插件网格 -->
           <div v-if="(mixedSortList.length > 0 || displayedPlugins.length > 0) && isRefreshed">
@@ -2231,6 +2160,124 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
       <!-- 插件市场 -->
       <VWindowItem value="market">
         <div>
+          <!-- 页内可折叠无框筛选条：取代菜单内套娃多选下拉框 -->
+          <section
+            v-if="filterMarketPluginDialog"
+            class="mp-well market-filter-bar mb-3"
+            :aria-label="t('common.filter')"
+          >
+            <div class="market-filter-bar__top">
+              <VTextField
+                v-model="filterForm.name"
+                :placeholder="t('plugin.name')"
+                :aria-label="t('plugin.name')"
+                prepend-inner-icon="mdi-magnify"
+                density="compact"
+                variant="solo-filled"
+                flat
+                hide-details
+                clearable
+                class="mp-search-field market-filter-bar__search"
+                @keyup.enter="submitMarketNameFilter"
+              />
+
+              <div class="market-filter-bar__sort" role="group" :aria-label="t('plugin.sortTitle')">
+                <span class="market-filter-bar__label">{{ t('plugin.sortTitle') }}</span>
+                <div class="mp-pill-strip">
+                  <button
+                    v-for="option in sortOptions"
+                    :key="option.value"
+                    type="button"
+                    class="mp-toggle-pill"
+                    :class="{ 'is-active': (activeSort || 'count') === option.value }"
+                    :aria-pressed="(activeSort || 'count') === option.value"
+                    @click="selectMarketSort(option.value)"
+                  >
+                    {{ option.title }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="market-filter-bar__actions">
+                <VBtn
+                  v-if="!isFilterFormEmpty"
+                  size="small"
+                  variant="text"
+                  color="secondary"
+                  rounded="lg"
+                  prepend-icon="mdi-restore"
+                  @click="resetMarketFilters"
+                >
+                  {{ t('common.reset') }}
+                </VBtn>
+                <IconBtn
+                  size="small"
+                  :aria-label="t('common.close')"
+                  :title="t('common.close')"
+                  @click="closeMarketFilterMenu"
+                >
+                  <VIcon icon="mdi-chevron-up" size="18" />
+                </IconBtn>
+              </div>
+            </div>
+
+            <div
+              v-if="labelFilterOptions.length > 0 || repoFilterOptions.length > 0 || authorFilterOptions.length > 0"
+              class="market-filter-bar__facets"
+            >
+              <div v-if="labelFilterOptions.length > 0" class="market-filter-bar__row">
+                <span class="market-filter-bar__label">{{ t('plugin.label') }}</span>
+                <div class="mp-pill-strip market-filter-bar__pills" role="group" :aria-label="t('plugin.label')">
+                  <button
+                    v-for="item in labelFilterOptions"
+                    :key="item"
+                    type="button"
+                    class="mp-toggle-pill"
+                    :class="{ 'is-active': filterForm.label.includes(item) }"
+                    :aria-pressed="filterForm.label.includes(item)"
+                    @click="toggleMarketFilterOption('label', item)"
+                  >
+                    {{ item }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="repoFilterOptions.length > 0" class="market-filter-bar__row">
+                <span class="market-filter-bar__label">{{ t('plugin.repository') }}</span>
+                <div class="mp-pill-strip market-filter-bar__pills" role="group" :aria-label="t('plugin.repository')">
+                  <button
+                    v-for="item in repoFilterOptions"
+                    :key="item"
+                    type="button"
+                    class="mp-toggle-pill"
+                    :class="{ 'is-active': filterForm.repo.includes(item) }"
+                    :aria-pressed="filterForm.repo.includes(item)"
+                    @click="toggleMarketFilterOption('repo', item)"
+                  >
+                    {{ item }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="authorFilterOptions.length > 0" class="market-filter-bar__row">
+                <span class="market-filter-bar__label">{{ t('plugin.author') }}</span>
+                <div class="mp-pill-strip market-filter-bar__pills" role="group" :aria-label="t('plugin.author')">
+                  <button
+                    v-for="item in authorFilterOptions"
+                    :key="item"
+                    type="button"
+                    class="mp-toggle-pill"
+                    :class="{ 'is-active': filterForm.author.includes(item) }"
+                    :aria-pressed="filterForm.author.includes(item)"
+                    @click="toggleMarketFilterOption('author', item)"
+                  >
+                    {{ item }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
           <LoadingBanner
             v-if="
               (!isAppMarketLoaded && !marketLoadError) || (isMarketRefreshing && displayUninstalledList.length === 0)
@@ -2287,12 +2334,8 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
 <style scoped lang="scss">
 /* stylelint-disable selector-pseudo-class-no-unknown */
 
-.plugin-inline-page-title,
-.plugin-inline-page-title :deep(*) {
-  font-size: 20px !important;
-  font-weight: 600 !important;
-  line-height: 1.35 !important;
-  margin-block: 4px 10px !important;
+.plugin-sort-bar {
+  padding: 8px 12px;
 }
 
 .plugin-filter-menu-card {
@@ -2307,23 +2350,89 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
   font-size: 13px;
 }
 
-@media (width < 960px) {
-  // 弹出菜单使用紧凑录入行，避免叠加全局移动表单高度与列表项纵向留白。
-  .market-filter-options-list :deep(.v-list-item) {
-    padding-block: 0;
-  }
+.market-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
 
-  .market-filter-options-list :deep(.app-responsive-input) {
-    min-block-size: 3rem;
-    padding-block: 0.125rem;
-  }
+.market-filter-bar__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.market-filter-bar__search {
+  flex: 1 1 180px;
+  max-inline-size: 260px;
+  min-inline-size: 160px;
+}
+
+.market-filter-bar__sort {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-inline-size: 0;
+}
+
+.market-filter-bar__actions {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.market-filter-bar__facets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-block-start: 1px solid var(--mp-hairline);
+  padding-block-start: 10px;
+}
+
+.market-filter-bar__row {
+  display: grid;
+  align-items: start;
+  gap: 8px;
+  grid-template-columns: 44px minmax(0, 1fr);
+}
+
+.market-filter-bar__label {
+  flex-shrink: 0;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 26px;
+  white-space: nowrap;
+}
+
+.market-filter-bar__pills {
+  max-block-size: 64px;
+  overflow-y: auto;
+  scrollbar-width: thin;
 }
 
 @media (width <= 600px) {
-  .plugin-inline-page-title,
-  .plugin-inline-page-title :deep(*) {
-    font-size: 18px !important;
-    margin-block: 2px 8px !important;
+  .market-filter-bar {
+    padding: 10px 12px;
+  }
+
+  .market-filter-bar__search {
+    max-inline-size: none;
+  }
+
+  .market-filter-bar__row {
+    gap: 4px;
+    grid-template-columns: 1fr;
+  }
+
+  .market-filter-bar__label {
+    line-height: 1.3;
   }
 
   .grid-plugin-card {

@@ -107,9 +107,7 @@ const parseProps = (rawProps: PropRecord, model: FormModel): PropRecord => {
   if (hiddenByShow) {
     const rawClass = parsedProps.class
     if (typeof rawClass === 'string') {
-      const filtered = rawClass
-        .split(/\s+/)
-        .filter(token => token && token !== 'd-flex')
+      const filtered = rawClass.split(/\s+/).filter(token => token && token !== 'd-flex')
       parsedProps.class = [...filtered, 'd-none'].join(' ')
     } else if (Array.isArray(rawClass)) {
       parsedProps.class = [...rawClass.filter(token => token !== 'd-flex'), 'd-none']

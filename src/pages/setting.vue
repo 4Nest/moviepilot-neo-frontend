@@ -34,10 +34,8 @@ interface SettingSectionAnchor {
 
 interface SettingNavItem {
   tab: string
-  group: 'foundation' | 'automation' | 'delivery'
   title: string
   shortHint: string
-  description: string
   icon: string
   accent: 'primary' | 'info' | 'success' | 'warning'
   sections: SettingSectionAnchor[]
@@ -67,7 +65,7 @@ function handleThemeLayoutChange(event: Event) {
   themeLayout.value = (event as CustomEvent<ThemeCustomizerSettings>).detail.layout
 }
 
-// 仅在水平顶部导航或原生 App 外壳模式下向顶栏暴露动态标签，桌面垂直模式下由左侧设定工作台统一承载
+// 仅在水平顶部导航或原生 App 外壳模式下向全局顶栏暴露动态标签，垂直布局模式下由页面顶部一体栏承载
 const settingTabs = computed(() => getSettingTabs(t))
 const headerTabItems = computed(() =>
   themeLayout.value === 'horizontal' || nativeChromeActive.value ? settingTabs.value : [],
@@ -81,10 +79,8 @@ registerHeaderTab({
 const settingNavItems = computed<SettingNavItem[]>(() => [
   {
     tab: 'system',
-    group: 'foundation',
     title: t('settingTabs.system.title'),
     shortHint: '域名令牌 · 代理/TMDB · 下载与媒体服',
-    description: '管理访问域名与 API 令牌、TMDB 元数据与网络代理、下载客户端及媒体库服务器连接。',
     icon: 'mdi-server-network',
     accent: 'primary',
     sections: [
@@ -98,6 +94,7 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
         id: 'sec-system-advanced',
         label: '高级参数与网络',
         icon: 'mdi-tune-vertical',
+        advancedTab: 'system',
         keywords: [
           '高级设置',
           '代理',
@@ -129,10 +126,8 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
   },
   {
     tab: 'directory',
-    group: 'foundation',
     title: t('settingTabs.directory.title'),
     shortHint: '存储源 · 目录映射 · 分类与重命名',
-    description: '管理本地磁盘与网盘存储源、下载目录到媒体库目录的整理映射、二级分类策略与重命名模板。',
     icon: 'mdi-folder-multiple-outline',
     accent: 'info',
     sections: [
@@ -158,10 +153,8 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
   },
   {
     tab: 'site',
-    group: 'automation',
     title: t('settingTabs.site.title'),
     shortHint: 'CookieCloud · 防盾仿真 · 熔断保护 · 重置',
-    description: '配置 CookieCloud 账号自动同步、站点数据定时刷新、FlareSolverr 仿真防盾、健康熔断保护及站点重置。',
     icon: 'mdi-web',
     accent: 'primary',
     sections: [
@@ -193,10 +186,8 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
   },
   {
     tab: 'rule',
-    group: 'automation',
     title: t('settingTabs.rule.title'),
     shortHint: '自定义规则 · 规则组 · 选种优先级',
-    description: '编排正则过滤规则与体积条件、组合多套优先级规则组，并定义多资源命中时的选种排序策略。',
     icon: 'mdi-tune-variant',
     accent: 'warning',
     sections: [
@@ -222,10 +213,8 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
   },
   {
     tab: 'search',
-    group: 'automation',
     title: t('settingTabs.search.title'),
     shortHint: '搜索数据源 · 搜索过滤 · 索引站点',
-    description: '设定影视元数据搜索源（TMDB / 豆瓣 / Bangumi）、搜索过滤规则组、任务标签与默认勾选站点。',
     icon: 'mdi-magnify',
     accent: 'info',
     sections: [
@@ -233,7 +222,7 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
         id: 'sec-search-basic',
         label: '搜索基础参数',
         icon: 'mdi-magnify-expand',
-        keywords: ['搜索数据源', '豆瓣', 'bangumi', '下载标签', '页数', '下载字幕', '多名称搜索'],
+        keywords: ['搜索数据源', '豆瓣', 'bangumi', '下载标签', '页数', '多名称搜索'],
       },
       {
         id: 'sec-search-sites',
@@ -245,10 +234,8 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
   },
   {
     tab: 'subscribe',
-    group: 'automation',
     title: t('settingTabs.subscribe.title'),
     shortHint: 'RSS 周期 · 洗版规则 · 分类自动填充',
-    description: '管理订阅运行模式、RSS 轮询周期、默认洗版规则组、参与订阅站点与二级分类自动填充策略。',
     icon: 'mdi-rss',
     accent: 'success',
     sections: [
@@ -274,10 +261,8 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
   },
   {
     tab: 'notification',
-    group: 'delivery',
     title: t('settingTabs.notification.title'),
     shortHint: '推送渠道 · 消息模板 · 范围与时段',
-    description: '接入企业微信、Telegram、App 推送渠道，定制 Jinja2 消息模板，并控制场景接收范围与静默窗口。',
     icon: 'mdi-bell-outline',
     accent: 'warning',
     sections: [
@@ -308,28 +293,6 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
     ],
   },
 ])
-
-const navGroups = computed(() => [
-  {
-    key: 'foundation',
-    label: '基础与存储',
-    items: settingNavItems.value.filter(item => item.group === 'foundation'),
-  },
-  {
-    key: 'automation',
-    label: '站点与自动化',
-    items: settingNavItems.value.filter(item => item.group === 'automation'),
-  },
-  {
-    key: 'delivery',
-    label: '消息与触达',
-    items: settingNavItems.value.filter(item => item.group === 'delivery'),
-  },
-])
-
-const currentNavItem = computed(
-  () => settingNavItems.value.find(item => item.tab === activeTab.value) ?? settingNavItems.value[0],
-)
 
 // 高级系统设置子面板直达索引（供顶部搜索一键唤起弹窗对应页签）
 const advancedDeepEntries = [
@@ -397,20 +360,10 @@ const advancedDeepEntries = [
   },
 ]
 
-// 侧栏底部高频运维工具直达列表
+// 顶部搜索可用的高频运维工具直达列表
 const quickUtilityItems = computed(() => {
   const pickTool = (dialogId: string) => visibleShortcuts.value.find(item => item.dialog === dialogId)
-  const list: Array<{ key: string; title: string; subtitle: string; icon: string; invoke: () => void }> = [
-    {
-      key: 'setup-wizard',
-      title: '配置向导',
-      subtitle: '分步引导检查核心服务配置',
-      icon: 'mdi-wizard-hat',
-      invoke: () => {
-        router.push('/setup')
-      },
-    },
-  ]
+  const list: Array<{ key: string; title: string; subtitle: string; icon: string; invoke: () => void }> = []
 
   const toolDefs = [
     { id: 'words', fallbackTitle: '识别词与屏蔽词', fallbackSub: '自定义集数偏移与替换词表' },
@@ -451,7 +404,7 @@ const quickJumpResults = computed<QuickJumpResult[]>(() => {
           title: sec.label,
           subtitle: nav.shortHint,
           icon: sec.icon,
-          action: () => jumpToSection(nav.tab, sec.id),
+          action: () => (sec.advancedTab ? jumpToAdvancedTab(sec.advancedTab) : jumpToSection(nav.tab, sec.id)),
         })
       }
     }
@@ -472,7 +425,7 @@ const quickJumpResults = computed<QuickJumpResult[]>(() => {
     }
   }
 
-  // 3. 匹配运维工具与向导
+  // 3. 匹配运维工具
   for (const tool of quickUtilityItems.value) {
     const haystack = `${tool.title} ${tool.subtitle}`.toLowerCase()
     if (haystack.includes(q)) {
@@ -588,11 +541,29 @@ onUnmounted(() => {
 
 <template>
   <div class="settings-workbench">
-    <!-- 左侧常驻设定导航台（桌面端 >= 1080px 常驻粘性导航，窄屏自动折叠为紧凑顶栏） -->
-    <aside class="settings-sidebar" aria-label="系统设定分类导航">
+    <!-- 顶部一体导航栏：7 大设定分类横向切换 + 全局配置项即时搜索跳板 -->
+    <div class="settings-topbar" :class="{ 'settings-topbar--search-only': headerTabItems.length > 0 }">
+      <nav v-if="headerTabItems.length === 0" class="settings-topbar__nav" aria-label="系统设定分类导航">
+        <button
+          v-for="item in settingNavItems"
+          :key="item.tab"
+          type="button"
+          class="settings-topbar__tab"
+          :class="{ 'is-active': activeTab === item.tab }"
+          :title="item.shortHint"
+          :aria-current="activeTab === item.tab ? 'page' : undefined"
+          @click="selectTab(item.tab)"
+        >
+          <span class="settings-topbar__tab-icon" :class="`settings-topbar__tab-icon--${item.accent}`">
+            <VIcon :icon="item.icon" size="15" />
+          </span>
+          <span class="settings-topbar__tab-title">{{ item.title }}</span>
+        </button>
+      </nav>
+
       <!-- 全局配置项即时检索跳板 -->
       <div class="settings-search-box">
-        <div class="settings-search-input-wrap">
+        <div class="settings-search-input-wrap mp-search-field">
           <VIcon icon="mdi-magnify" size="16" class="settings-search-icon" />
           <input
             v-model="searchQuery"
@@ -640,96 +611,10 @@ onUnmounted(() => {
           <div v-else class="settings-search-empty">未找到匹配的设置模块</div>
         </div>
       </div>
+    </div>
 
-      <!-- 桌面端分组垂直导航 -->
-      <nav class="settings-nav-groups" aria-label="设置域列表">
-        <div v-for="group in navGroups" :key="group.key" class="settings-nav-group">
-          <div class="settings-nav-group__label">{{ group.label }}</div>
-          <button
-            v-for="item in group.items"
-            :key="item.tab"
-            type="button"
-            class="settings-nav-item"
-            :class="{ 'is-active': activeTab === item.tab }"
-            :title="item.shortHint"
-            :aria-current="activeTab === item.tab ? 'page' : undefined"
-            @click="selectTab(item.tab)"
-          >
-            <span class="settings-nav-item__icon" :class="`settings-nav-item__icon--${item.accent}`">
-              <VIcon :icon="item.icon" size="16" />
-            </span>
-            <span class="settings-nav-item__title">{{ item.title }}</span>
-          </button>
-        </div>
-      </nav>
-
-      <!-- 窄屏横向分类胶囊栏（< 1080px 显示） -->
-      <div class="settings-mobile-tabs" role="tablist" aria-label="设置分类">
-        <button
-          v-for="item in settingNavItems"
-          :key="item.tab"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === item.tab"
-          class="settings-mobile-tab"
-          :class="{ 'is-active': activeTab === item.tab }"
-          @click="selectTab(item.tab)"
-        >
-          <VIcon :icon="item.icon" size="15" />
-          <span>{{ item.title }}</span>
-        </button>
-      </div>
-
-      <!-- 侧栏底部：运维工具与配置向导直达区 -->
-      <div class="settings-tools-card">
-        <div class="settings-tools-card__head">
-          <span>运维工具与向导</span>
-        </div>
-        <div class="settings-tools-list">
-          <button
-            v-for="tool in quickUtilityItems"
-            :key="tool.key"
-            type="button"
-            class="settings-tool-link"
-            :title="tool.subtitle"
-            @click="tool.invoke()"
-          >
-            <VIcon :icon="tool.icon" size="15" class="settings-tool-link__icon" />
-            <span class="settings-tool-link__title">{{ tool.title }}</span>
-            <VIcon icon="mdi-arrow-top-right" size="13" class="settings-tool-link__ext" />
-          </button>
-        </div>
-      </div>
-    </aside>
-
-    <!-- 右侧主配置舞台 -->
+    <!-- 主配置舞台 -->
     <div class="settings-main">
-      <!-- 当前分类导览头 + 页内模块锚点胶囊 -->
-      <header class="settings-stage-banner">
-        <div class="settings-stage-banner__lead">
-          <div class="settings-stage-banner__icon" :class="`settings-nav-item__icon--${currentNavItem.accent}`">
-            <VIcon :icon="currentNavItem.icon" size="20" />
-          </div>
-          <div class="settings-stage-banner__copy">
-            <h1 class="settings-stage-banner__title">{{ currentNavItem.title }}</h1>
-            <p class="settings-stage-banner__desc">{{ currentNavItem.description }}</p>
-          </div>
-        </div>
-
-        <div class="settings-stage-banner__anchors" role="navigation" aria-label="本页模块快速跳转">
-          <button
-            v-for="sec in currentNavItem.sections"
-            :key="sec.id"
-            type="button"
-            class="settings-anchor-pill"
-            @click="scrollAndPulseElement(sec.id)"
-          >
-            <VIcon :icon="sec.icon" size="13" class="settings-anchor-pill__icon" />
-            <span>{{ sec.label }}</span>
-          </button>
-        </div>
-      </header>
-
       <!-- 按需懒挂载的 7 大设置面板 -->
       <VWindow v-model="activeTab" class="settings-content-window disable-tab-transition" :touch="false">
         <VWindowItem value="system">
@@ -762,60 +647,153 @@ onUnmounted(() => {
 .settings-workbench {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   inline-size: 100%;
   min-inline-size: 0;
 }
 
-@media (width >= 1080px) {
-  .settings-workbench {
-    display: grid;
-    align-items: start;
-    gap: 18px;
-    grid-template-columns: 204px minmax(0, 1fr);
-  }
-}
-
-/* ===== 左侧常驻导航栏 ===== */
-.settings-sidebar {
-  position: relative;
+/* ===== 顶部一体导航栏 ===== */
+.settings-topbar {
+  position: sticky;
   z-index: 30;
+  inset-block-start: calc(var(--layout-navbar-block-size, 64px) + 6px);
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border: 1px solid var(--mp-border-card);
+  border-radius: 12px;
+  background-color: rgb(var(--v-theme-surface));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  gap: 8px 12px;
   min-inline-size: 0;
 }
 
-@media (width >= 1080px) {
-  .settings-sidebar {
-    position: sticky;
-    z-index: 30;
-    inset-block-start: 78px;
+.settings-topbar--search-only {
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.settings-topbar__nav {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 
-/* 搜索跳板框 */
+.settings-topbar__tab-title {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.settings-topbar__tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  block-size: 34px;
+  color: rgba(var(--v-theme-on-surface), 0.78);
+  cursor: pointer;
+  gap: 7px;
+  text-align: start;
+  transition:
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
+  white-space: nowrap;
+
+  &:focus-visible {
+    outline: 2px solid rgba(var(--v-theme-primary), 0.55);
+    outline-offset: 1px;
+  }
+
+  &:hover:not(.is-active) {
+    background: var(--mp-tile-bg);
+    color: rgb(var(--v-theme-on-surface));
+  }
+
+  &.is-active {
+    border-color: var(--mp-tile-selected-border);
+    background: var(--mp-tile-selected-bg);
+
+    .settings-topbar__tab-title {
+      color: rgb(var(--v-theme-primary));
+      font-weight: 600;
+    }
+  }
+}
+
+.settings-topbar__tab-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-primary), 0.1);
+  block-size: 22px;
+  color: rgb(var(--v-theme-primary));
+  inline-size: 22px;
+}
+
+.settings-topbar__tab-icon--info {
+  background: rgba(var(--v-theme-info), 0.1);
+  color: rgb(var(--v-theme-info));
+}
+
+.settings-topbar__tab-icon--success {
+  background: rgba(var(--v-theme-success), 0.1);
+  color: rgb(var(--v-theme-success));
+}
+
+.settings-topbar__tab-icon--warning {
+  background: rgba(var(--v-theme-warning), 0.12);
+  color: rgb(var(--v-theme-warning));
+}
+
+/* 搜索跳板框（对齐 .mp-search-field 无框凹槽风格） */
 .settings-search-box {
   position: relative;
   z-index: 20;
+  flex: 0 0 auto;
+  inline-size: clamp(190px, 21vw, 256px);
 }
 
 .settings-search-input-wrap {
   display: flex;
   align-items: center;
   padding: 0 10px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 9px;
-  background: rgb(var(--v-theme-surface));
-  block-size: 36px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background-color: var(--mp-surface-recessed);
+  block-size: 32px;
   gap: 7px;
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
+
+  &:hover {
+    background-color: var(--mp-tile-hover-bg);
+  }
 
   &:focus-within {
-    border-color: rgb(var(--v-theme-primary));
-    box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.14);
+    border-color: rgba(var(--v-theme-primary), 0.55);
+    background-color: rgb(var(--v-theme-surface));
   }
 }
 
@@ -863,14 +841,14 @@ onUnmounted(() => {
   position: absolute;
   z-index: 40;
   inset-block-start: calc(100% + 6px);
-  inset-inline: 0;
+  inset-inline-end: 0;
   overflow: hidden;
   padding: 5px;
   border: 1px solid var(--mp-border-hover);
   border-radius: 10px;
   background: rgb(var(--v-theme-surface));
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
-  min-inline-size: min(340px, 90vw);
+  min-inline-size: min(360px, 92vw);
 }
 
 .settings-search-item {
@@ -955,327 +933,17 @@ onUnmounted(() => {
   text-align: center;
 }
 
-/* 桌面端分组导航面板 */
-.settings-nav-groups {
-  display: none;
-  flex-direction: column;
-  padding: 10px 8px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 12px;
-  background: rgb(var(--v-theme-surface));
-  gap: 10px;
-}
-
-@media (width >= 1080px) {
-  .settings-nav-groups {
-    display: flex;
-  }
-}
-
-.settings-nav-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.settings-nav-group + .settings-nav-group {
-  border-block-start: 1px solid var(--mp-border-subtle);
-  padding-block-start: 9px;
-}
-
-.settings-nav-group__label {
-  padding: 0 8px 4px;
-  color: rgba(var(--v-theme-on-surface), 0.44);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-}
-
-.settings-nav-item {
-  display: flex;
-  align-items: center;
-  padding: 5px 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  block-size: 34px;
-  cursor: pointer;
-  gap: 9px;
-  inline-size: 100%;
-  text-align: start;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease;
-
-  &:hover {
-    background: var(--mp-item-bg);
-  }
-
-  &.is-active {
-    border-color: rgba(var(--v-theme-primary), 0.22);
-    background: rgba(var(--v-theme-primary), 0.09);
-
-    .settings-nav-item__title {
-      color: rgb(var(--v-theme-primary));
-      font-weight: 600;
-    }
-  }
-}
-
-.settings-nav-item__icon {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  background: rgba(var(--v-theme-primary), 0.1);
-  block-size: 25px;
-  color: rgb(var(--v-theme-primary));
-  inline-size: 25px;
-}
-
-.settings-nav-item__icon--info {
-  background: rgba(var(--v-theme-info), 0.1);
-  color: rgb(var(--v-theme-info));
-}
-
-.settings-nav-item__icon--success {
-  background: rgba(var(--v-theme-success), 0.1);
-  color: rgb(var(--v-theme-success));
-}
-
-.settings-nav-item__icon--warning {
-  background: rgba(var(--v-theme-warning), 0.12);
-  color: rgb(var(--v-theme-warning));
-}
-
-.settings-nav-item__title {
-  flex: 1 1 auto;
-  overflow: hidden;
-  color: rgba(var(--v-theme-on-surface), 0.9);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 移动端/平板顶部胶囊栏 */
-.settings-mobile-tabs {
-  display: flex;
-  overflow-x: auto;
-  gap: 6px;
-  padding-block: 2px;
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
-}
-
-@media (width >= 1080px) {
-  .settings-mobile-tabs {
-    display: none;
-  }
-}
-
-.settings-mobile-tab {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  padding: 6px 11px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 8px;
-  background: rgb(var(--v-theme-surface));
-  color: rgba(var(--v-theme-on-surface), 0.76);
-  cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 500;
-  gap: 6px;
-  line-height: 1.25;
-  white-space: nowrap;
-
-  &.is-active {
-    border-color: rgba(var(--v-theme-primary), 0.4);
-    background: rgba(var(--v-theme-primary), 0.12);
-    color: rgb(var(--v-theme-primary));
-    font-weight: 600;
-  }
-}
-
-/* 运维工具与向导直达区 */
-.settings-tools-card {
-  display: none;
-  flex-direction: column;
-  padding: 10px 8px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 12px;
-  background: rgb(var(--v-theme-surface));
-  gap: 4px;
-}
-
-@media (width >= 1080px) {
-  .settings-tools-card {
-    display: flex;
-  }
-}
-
-.settings-tools-card__head {
-  padding: 0 8px 4px;
-  color: rgba(var(--v-theme-on-surface), 0.44);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-}
-
-.settings-tools-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.settings-tool-link {
-  display: flex;
-  align-items: center;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: rgba(var(--v-theme-on-surface), 0.78);
-  cursor: pointer;
-  font-size: 12.5px;
-  font-weight: 500;
-  gap: 8px;
-  inline-size: 100%;
-  text-align: start;
-  transition:
-    background-color 0.14s ease,
-    color 0.14s ease;
-
-  &:hover {
-    background: var(--mp-item-bg);
-    color: rgb(var(--v-theme-primary));
-
-    .settings-tool-link__ext {
-      opacity: 1;
-      transform: translate(1px, -1px);
-    }
-  }
-}
-
-.settings-tool-link__icon {
-  flex-shrink: 0;
-  color: rgba(var(--v-theme-on-surface), 0.54);
-}
-
-.settings-tool-link__title {
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.settings-tool-link__ext {
-  flex-shrink: 0;
-  opacity: 0.42;
-  transition:
-    opacity 0.14s ease,
-    transform 0.14s ease;
-}
-
-/* ===== 右侧主配置舞台 ===== */
+/* ===== 主配置舞台 ===== */
 .settings-main {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
   min-inline-size: 0;
 }
 
-.settings-stage-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 18px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 12px;
-  background:
-    radial-gradient(120% 140% at 0% 0%, rgba(var(--v-theme-primary), 0.07), transparent 55%),
-    rgb(var(--v-theme-surface));
-  gap: 12px 16px;
-}
-
-.settings-stage-banner__lead {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-inline-size: 0;
-}
-
-.settings-stage-banner__icon {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  block-size: 38px;
-  inline-size: 38px;
-}
-
-.settings-stage-banner__copy {
-  min-inline-size: 0;
-}
-
-.settings-stage-banner__title {
-  margin: 0;
-  color: rgb(var(--v-theme-on-surface));
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  line-height: 1.3;
-}
-
-.settings-stage-banner__desc {
-  margin: 2px 0 0;
-  color: rgba(var(--v-theme-on-surface), 0.58);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.settings-stage-banner__anchors {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.settings-anchor-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 10px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 7px;
-  background: var(--mp-item-bg);
-  color: rgba(var(--v-theme-on-surface), 0.78);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-  gap: 5px;
-  line-height: 1.3;
-  transition:
-    border-color 0.15s ease,
-    background-color 0.15s ease,
-    color 0.15s ease;
-
-  &:hover {
-    border-color: rgba(var(--v-theme-primary), 0.4);
-    background: rgba(var(--v-theme-primary), 0.08);
-    color: rgb(var(--v-theme-primary));
-  }
-}
-
-.settings-anchor-pill__icon {
-  opacity: 0.78;
+/* 顶栏吸顶时确保锚点定位留足偏移，不被顶栏遮挡 */
+:deep(.mp-setting-card) {
+  scroll-margin-block-start: calc(var(--layout-navbar-block-size, 64px) + 68px);
 }
 
 /* 锚点定位高亮微动画 */
@@ -1295,6 +963,23 @@ onUnmounted(() => {
   }
 }
 
+@media (width <= 960px) {
+  .settings-topbar {
+    position: static;
+    gap: 8px;
+  }
+
+  .settings-search-box {
+    flex: 1 1 100%;
+    inline-size: 100%;
+  }
+
+  .settings-search-dropdown {
+    inset-inline: 0;
+    min-inline-size: 0;
+  }
+}
+
 /* ===== 移动端（<= 600px）紧凑分层与防溢出适配 ===== */
 @media (width <= 600px) {
   .settings-workbench {
@@ -1302,8 +987,25 @@ onUnmounted(() => {
     padding-block-end: env(safe-area-inset-bottom, 0px);
   }
 
-  .settings-sidebar {
-    gap: 8px;
+  .settings-topbar {
+    padding: 6px;
+    border-radius: 10px;
+  }
+
+  .settings-topbar__tab {
+    padding: 4px 8px;
+    border-radius: 7px;
+    block-size: 30px;
+    gap: 5px;
+  }
+
+  .settings-topbar__tab-icon {
+    block-size: 20px;
+    inline-size: 20px;
+  }
+
+  .settings-topbar__tab-title {
+    font-size: 12px;
   }
 
   .settings-search-input-wrap {
@@ -1325,73 +1027,14 @@ onUnmounted(() => {
     word-break: normal;
   }
 
-  .settings-mobile-tabs {
-    gap: 6px;
-    scroll-padding-inline: 4px;
-  }
-
-  .settings-mobile-tab {
-    padding: 5px 10px;
-    border-radius: 7px;
-    font-size: 12px;
-    gap: 5px;
-  }
-
   .settings-main {
     gap: 12px;
-  }
-
-  .settings-stage-banner {
-    padding: 12px 14px;
-    border-radius: 10px;
-    gap: 10px;
-  }
-
-  .settings-stage-banner__lead {
-    align-items: flex-start;
-    gap: 10px;
-  }
-
-  .settings-stage-banner__icon {
-    border-radius: 8px;
-    block-size: 32px;
-    inline-size: 32px;
-  }
-
-  .settings-stage-banner__title {
-    font-size: 14.5px;
-    font-weight: 600;
-  }
-
-  .settings-stage-banner__desc {
-    font-size: 11.5px;
-    overflow-wrap: anywhere;
-    word-break: normal;
-  }
-
-  .settings-stage-banner__anchors {
-    flex-wrap: nowrap;
-    inline-size: 100%;
-    overflow-x: auto;
-    padding-block-end: 2px;
-    scrollbar-width: none;
-
-    &::-webkit-scrollbar {
-      display: none;
-    }
-  }
-
-  .settings-anchor-pill {
-    flex: 0 0 auto;
-    padding: 4px 8px;
-    border-radius: 7px;
-    font-size: 11.5px;
-    white-space: nowrap;
   }
 
   /* 统一子视图设定卡片在 375px 下的头部与操作栏布局，避免标题与右侧按钮互相挤压 */
   :deep(.mp-setting-card) {
     border-radius: 10px !important;
+    scroll-margin-block-start: calc(var(--layout-navbar-block-size, 56px) + 12px);
 
     > .v-card-item {
       grid-template-areas:

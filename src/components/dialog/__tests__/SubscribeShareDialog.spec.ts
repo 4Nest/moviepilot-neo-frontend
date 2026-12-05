@@ -215,7 +215,40 @@ describe('SubscribeShareDialog', () => {
     expect(document.querySelector('.v-card-subtitle')).toHaveTextContent('测试电影')
     expect(document.querySelector('.v-card-subtitle')).not.toHaveTextContent('季')
     const titleInput = screen.getByLabelText('标题')
+    // 电影分享标题不再残留尾部空格
+    expect(titleInput).toHaveValue('测试电影')
     await fireEvent.update(titleInput, '更新后的分享标题')
     expect(titleInput).toHaveValue('更新后的分享标题')
+  })
+
+  it('blocks whitespace-only comment or share user and trims fields on submit', async () => {
+    const payloads: unknown[] = []
+    server.use(
+      shareSubscribeHandler({ success: true }, 200, payload => {
+        payloads.push(payload)
+      }),
+    )
+    const { sub } = await renderDialog(1, '空白校验剧')
+    const user = userEvent.setup()
+
+    await user.type(screen.getByLabelText('说明'), '   ')
+    await user.type(screen.getByLabelText('分享用户'), '   ')
+    await user.click(screen.getByRole('button', { name: '确认分享' }))
+    await flushPromises()
+    expect(payloads).toHaveLength(0)
+
+    await user.clear(screen.getByLabelText('说明'))
+    await user.type(screen.getByLabelText('说明'), '  清晰说明  ')
+    await user.clear(screen.getByLabelText('分享用户'))
+    await user.type(screen.getByLabelText('分享用户'), '  分享人A  ')
+    await user.click(screen.getByRole('button', { name: '确认分享' }))
+
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]).toEqual({
+      share_comment: '清晰说明',
+      share_title: `${sub.name} S01`,
+      share_user: '分享人A',
+      subscribe_id: sub.id,
+    })
   })
 })

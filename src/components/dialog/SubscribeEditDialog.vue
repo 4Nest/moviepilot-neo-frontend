@@ -1,48 +1,29 @@
 <script lang="ts" setup>
 import { useToast } from 'vue-toastification'
-import { numberValidator } from '@/@validators'
-import api from '@/api'
-import type {
-  DownloaderConf,
-  FilterRuleGroup,
-  Site,
-  Subscribe,
-  SubscribeVersionRule,
-  SubscribeVersionSettings,
-  TransferDirectoryConf,
-} from '@/api/types'
 import { useDisplay } from 'vuetify'
+import api, { getApiErrorMessage } from '@/api'
+import type { Subscribe, SubscribeVersionRule } from '@/api/types'
+import SubscribeRuleFields from '@/components/dialog/SubscribeRuleFields.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useI18n } from '@/composables/useChineseText'
-import { qualityOptions, resolutionOptions, effectOptions } from '@/api/constants'
-import { formatSeason } from '@/@core/utils/formatters'
+import { useSubscribeFormOptions } from '@/composables/useSubscribeFormOptions'
 import {
-  buildDownloadDirectoryOptions,
-  filterDownloadDirectoryOption,
-  toDownloadDirectoryValue,
-  toDownloadPath,
-} from '@/utils/downloadDirectory'
+  buildSingleSubscribeUpdatePayload,
+  buildVersionedSubscribeUpdatePayload,
+  cloneJson,
+  createInitialSubscribeForm,
+  formatSubscribeDisplayName,
+  getDefaultSubscribeConfigUrl,
+  initSubscribeEditSession,
+} from '@/utils/subscribeEditPayload'
+import { buildDefaultSubscribeConfigPayload, normalizeSubscribeFlags } from '@/utils/subscribeNormalize'
 
-// 从变更请求异常中提取可展示消息，并为非标准错误提供稳定兜底。
-function getRequestErrorMessage(error: unknown, fallback: string) {
-  if (typeof error === 'object' && error !== null) {
-    const responseMessage = (error as { response?: { data?: { message?: unknown } } }).response?.data?.message
-    if (typeof responseMessage === 'string' && responseMessage) return responseMessage
-  }
-  if (error instanceof Error && error.message) return error.message
-  return fallback
-}
-
-// i18n
 const { t } = useI18n()
-
-// 显示器宽度
 const display = useDisplay()
-
-// 确认框
 const createConfirm = useConfirm()
+const $toast = useToast()
 
-// 输入参数
+// 保持对外 Props 与 Emits 100% 向后兼容
 const props = defineProps({
   subid: Number,
   default: Boolean,
@@ -53,118 +34,69 @@ const props = defineProps({
   addVersion: Boolean,
 })
 
-// 定义触发的自定义事件
 const emit = defineEmits(['remove', 'save', 'close'])
 
 const activeTab = ref('basic')
-const subscribeFormRef = ref()
+const ruleFieldsRef = ref<InstanceType<typeof SubscribeRuleFields>>()
 const saving = ref(false)
 const deleting = ref(false)
 
-const optionalNumberValidator = (val: unknown) =>
-  val === undefined || val === null || val === '' || numberValidator(val)
-
-function toBooleanFlag(val: unknown): boolean {
-  return val === 1 || val === true
-}
-
-function normalizeVersionSettingsFlags(settings?: Record<string, unknown> | null) {
-  if (!settings || typeof settings !== 'object') return
-  settings.best_version = toBooleanFlag(settings.best_version)
-  settings.best_version_full = toBooleanFlag(settings.best_version_full)
-  settings.search_imdbid = toBooleanFlag(settings.search_imdbid)
-  if ('manual_total_episode' in settings && settings.manual_total_episode !== undefined) {
-    settings.manual_total_episode = toBooleanFlag(settings.manual_total_episode)
-  }
-  if ('wash' in settings && settings.wash !== undefined) {
-    settings.wash = toBooleanFlag(settings.wash)
-  }
-}
-
-function normalizeSubscribeFlags(target?: object | null) {
-  if (!target || typeof target !== 'object') return
-  const record = target as Record<string, unknown>
-  normalizeVersionSettingsFlags(record)
-  record.skip_library_check = toBooleanFlag(record.skip_library_check)
-  if ('show_edit_dialog' in record && record.show_edit_dialog !== undefined) {
-    record.show_edit_dialog = toBooleanFlag(record.show_edit_dialog)
-  }
-  if (Array.isArray(record.version_rules)) {
-    record.version_rules.forEach((rule: SubscribeVersionRule) => {
-      normalizeVersionSettingsFlags(rule?.settings as unknown as Record<string, unknown>)
-    })
-  }
-}
-
-// 站点数据列表
-const siteList = ref<Site[]>([])
-
-// 下载目录列表
-const downloadDirectories = ref<TransferDirectoryConf[]>([])
-
-// 站点选择下载框
-const selectSitesOptions = ref<{ [key: number]: string }[]>([])
-
-// 所有规则组列表
-const filterRuleGroups = ref<FilterRuleGroup[]>([])
-
-// 版本编辑状态：每个版本保存完整设置快照，运行进度永不进入写请求
+// 订阅编辑表单与多版本状态
+const subscribeForm = ref<Subscribe>(createInitialSubscribeForm(props.subid))
 const versionRules = ref<SubscribeVersionRule[]>([])
 const activeVersionId = ref<string | null>(null)
-// 版本规则是否已从服务端加载完成:加载前不渲染依赖规则数量的开关,避免闪烁
-const versionRulesLoaded = ref(false)
+const originalSubscribe = ref<Subscribe | null>(null)
+let initialActiveVersionTotalEpisode: number | null = null
 
-const versionSettingKeys: (keyof SubscribeVersionSettings)[] = [
-  'keyword',
-  'filter',
-  'include',
-  'exclude',
-  'quality',
-  'resolution',
-  'effect',
-  'total_episode',
-  'start_episode',
-  'sites',
-  'downloader',
-  'best_version',
-  'best_version_full',
-  'save_path',
-  'search_imdbid',
-  'manual_total_episode',
-  'custom_words',
-  'media_category',
-  'filter_groups',
-  'episode_group',
-]
+// 加载态守卫：加载完成前或失败后禁止保存/取消订阅，避免覆盖服务端数据
+const subscribeLoaded = ref(false)
+const defaultConfigLoaded = ref(false)
+const loadErrorMessage = ref('')
+const isFormReady = computed(() => (props.default ? defaultConfigLoaded.value : subscribeLoaded.value))
+let loadRequestToken = 0
 
-function makeVersionId() {
-  // crypto.randomUUID 仅在安全上下文可用；局域网 IP 访问等场景降级为随机 ID
-  return globalThis.crypto?.randomUUID?.() ?? `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
-}
-function settingsFromSubscribe(value: Subscribe): SubscribeVersionSettings {
-  const settings = {} as SubscribeVersionSettings
-  for (const key of versionSettingKeys) settings[key] = value[key] as never
-  settings.sites = [...(value.sites ?? [])]
-  settings.filter_groups = [...(value.filter_groups ?? [])]
-  return settings
-}
+// 共享表单选项源（站点/规则组/下载器/目录/剧集组）
+const {
+  downloaderOptions,
+  episodeGroups,
+  filterRuleGroupOptions,
+  getSiteSelectOptions,
+  loadEpisodeGroups,
+  loadFormOptions,
+  targetDirectoryOptions,
+} = useSubscribeFormOptions({ siteSource: 'rss' })
 
-function ensureVersionRules(value: Subscribe) {
-  const existing = value.version_rules ?? []
-  if (existing.length) {
-    versionRules.value = JSON.parse(JSON.stringify(existing)) as SubscribeVersionRule[]
-    activeVersionId.value = versionRules.value[0].id
-    return
-  }
-  const id = makeVersionId()
-  versionRules.value = [{ id, name: '默认版本', enabled: true, settings: settingsFromSubscribe(value) }]
-  activeVersionId.value = id
-}
+const selectSitesOptions = computed(() =>
+  getSiteSelectOptions(subscribeForm.value.sites, id => t('dialog.subscribeEdit.inactiveSite', { id })),
+)
+
+const episodeGroupOptions = computed(() =>
+  episodeGroups.value.map(item => ({
+    title: item.name,
+    subtitle: `${item.group_count} 季 • ${item.episode_count} 集`,
+    value: item.id,
+  })),
+)
+
+const seasonItems = ref(
+  Array.from({ length: 101 }, (_, i) => ({
+    title: t('dialog.subscribeEdit.seasonFormat', { number: i }),
+    value: i,
+  })),
+)
 
 const activeVersion = computed(() => versionRules.value.find(rule => rule.id === activeVersionId.value))
-const activeVersionSettings = computed(() => activeVersion.value?.settings)
+const activeVersionReleaseGroup = computed({
+  get: () => activeVersion.value?.release_group,
+  set: (value: string | undefined) => {
+    if (activeVersion.value) activeVersion.value.release_group = value
+  },
+})
 
-// 版本名称就地编辑：默认纯文本展示，点击切换为输入框
+const isTvSubscribe = computed(() => props.type === '电视剧' || subscribeForm.value.type === '电视剧')
+const showSkipLibraryCheck = computed(() => (props.default || subscribeLoaded.value) && versionRules.value.length <= 1)
+
+// 版本名称就地编辑状态
 const editingVersionName = ref(false)
 const versionNameInput = ref<HTMLInputElement | null>(null)
 let versionNameOriginal = ''
@@ -179,7 +111,6 @@ async function startEditVersionName() {
 }
 
 function finishEditVersionName() {
-  // 留空时恢复原名称，版本名不能为空
   if (activeVersion.value && !activeVersion.value.name.trim()) {
     activeVersion.value.name = versionNameOriginal
   }
@@ -191,91 +122,12 @@ function cancelEditVersionName() {
   editingVersionName.value = false
 }
 
-function syncActiveVersionToForm() {
-  if (!activeVersionSettings.value) return
-  Object.assign(subscribeForm.value, JSON.parse(JSON.stringify(activeVersionSettings.value)) as Partial<Subscribe>)
+function handleFieldUpdate(field: keyof Subscribe, value: unknown) {
+  ;(subscribeForm.value as unknown as Record<string, unknown>)[field] = value
 }
-
-function syncFormToActiveVersion() {
-  if (!activeVersion.value) return
-  activeVersion.value.settings = settingsFromSubscribe(subscribeForm.value)
-}
-
-// 新增版本：基于当前表单设置创建完整设置快照，不复制任何运行事实
-function appendVersion() {
-  syncFormToActiveVersion()
-  const id = makeVersionId()
-  versionRules.value.push({
-    id,
-    name: t('dialog.subscribeEdit.newVersion'),
-    enabled: true,
-    // 字幕组是区分版本资源的核心依据，继承当前版本的字幕组会让用户误以为已按需配置
-    release_group: undefined,
-    settings: settingsFromSubscribe(subscribeForm.value),
-  })
-  activeVersionId.value = id
-  syncActiveVersionToForm()
-}
-
-// 订阅编辑表单
-const subscribeForm = ref<Subscribe>({
-  id: props.subid ?? 0,
-  name: '',
-  year: '',
-  type: '',
-  tmdbid: 0,
-  state: '',
-  last_update: '',
-  username: '',
-  sites: [],
-  best_version: undefined,
-  best_version_full: undefined,
-  current_priority: 0,
-  downloader: '',
-  date: '',
-  show_edit_dialog: false,
-  episode_group: '',
-})
-
-// 提示框
-const $toast = useToast()
-
-// 下载器选项
-const downloaderOptions = ref<{ title: string; value: string }[]>([])
-
-// 所有剧集组
-interface EpisodeGroupSummary {
-  id: number
-  name: string
-  group_count: number
-  episode_count: number
-}
-const episodeGroups = ref<EpisodeGroupSummary[]>([])
-
-// 剧集组选项
-const episodeGroupOptions = computed(() => {
-  return episodeGroups.value.map(item => {
-    return {
-      title: item.name,
-      subtitle: `${item.group_count} 季 • ${item.episode_count} 集`,
-      value: item.id,
-    }
-  })
-})
-
-// 生成1到100季的下拉框选项
-const seasonItems = ref(
-  Array.from({ length: 101 }, (_, i) => i).map(item => ({
-    title: t('dialog.subscribeEdit.seasonFormat', { number: item }),
-    value: item,
-  })),
-)
 
 function getSubscribeDisplayName() {
-  const name = subscribeForm.value.name || ''
-  const season = subscribeForm.value.season
-  if (season === null || season === undefined) return name
-  return `${name} ${formatSeason(season.toString())}`
+  return formatSubscribeDisplayName(subscribeForm.value.name, subscribeForm.value.season, t('media.specials'))
 }
 
 function getDefaultSubscribeTypeName() {
@@ -284,97 +136,79 @@ function getDefaultSubscribeTypeName() {
   return props.type ?? ''
 }
 
-// 剧集组选项属性
-function episodeGroupItemProps(item: { title: string; subtitle: string }) {
-  return {
-    title: item.title,
-    subtitle: item.subtitle,
-  }
+/** 同实例切换订阅 / 版本 / 默认配置模式时重置表单与禁用锁状态，避免脏数据串扰。 */
+function resetDialogState() {
+  activeTab.value = 'basic'
+  editingVersionName.value = false
+  saving.value = false
+  deleting.value = false
+  subscribeForm.value = createInitialSubscribeForm(props.subid)
+  versionRules.value = []
+  activeVersionId.value = null
+  originalSubscribe.value = null
+  initialActiveVersionTotalEpisode = null
+  episodeGroups.value = []
+  subscribeLoaded.value = false
+  defaultConfigLoaded.value = false
+  loadErrorMessage.value = ''
 }
 
-// 查询所有剧集组
-async function getEpisodeGroups() {
-  // 兼容未记录主来源的旧 TMDB 订阅；明确为其他来源时不使用辅助 TMDB ID 查询剧集组。
-  if (subscribeForm.value.media_source && subscribeForm.value.media_source !== 'themoviedb') return
-  if (!subscribeForm.value.tmdbid) {
-    console.warn('tmdbid is not set or is empty')
-    return
-  }
+// ===== 路径 1：单订阅与多版本订阅编辑 =====
+async function getSubscribeInfo(requestToken: number) {
+  subscribeLoaded.value = false
+  loadErrorMessage.value = ''
   try {
-    episodeGroups.value = await api.get(`media/groups/${subscribeForm.value.tmdbid}`)
-  } catch (error) {
-    console.error(error)
-  }
-}
-
-async function loadDownloaderSetting() {
-  try {
-    const downloaders: DownloaderConf[] = await api.get('download/clients')
-    downloaderOptions.value = [
-      { title: t('common.default'), value: '' },
-      ...downloaders.map((item: DownloaderConf) => ({
-        title: item.name,
-        value: item.name,
-      })),
-    ]
-  } catch (error) {
-    console.error('加载下载器设置失败:', error)
-  }
-}
-
-// 加载规则组
-async function queryFilterRuleGroups() {
-  try {
-    const result: { data?: { value?: FilterRuleGroup[] } } = await api.get('system/setting/UserFilterRuleGroups')
-    filterRuleGroups.value = result.data?.value ?? []
-  } catch (error) {
-    console.log(error)
-  }
-}
-
-// 过滤规则组选择项
-const filterRuleGroupOptions = computed(() => {
-  return filterRuleGroups.value.map(item => ({
-    title: item.name,
-    value: item.name,
-  }))
-})
-
-async function validateSubscribeForm() {
-  const { valid } = (await subscribeFormRef.value?.validate()) || { valid: true }
-  if (!valid) return false
-  if (!props.default && subscribeForm.value.type === '电视剧') {
-    if (
-      optionalNumberValidator(subscribeForm.value.total_episode) !== true ||
-      optionalNumberValidator(subscribeForm.value.start_episode) !== true
-    ) {
-      activeTab.value = 'basic'
-      await nextTick()
-      await subscribeFormRef.value?.validate()
-      return false
+    const result: Subscribe = await api.get(`subscribe/${props.subid}`)
+    if (requestToken !== loadRequestToken) return
+    originalSubscribe.value = cloneJson(result)
+    const session = initSubscribeEditSession(result, {
+      addVersion: props.addVersion,
+      versionId: props.versionId,
+      newVersionName: t('dialog.subscribeEdit.newVersion'),
+    })
+    subscribeForm.value = session.form
+    versionRules.value = session.versionRules
+    activeVersionId.value = session.activeVersionId
+    initialActiveVersionTotalEpisode = session.initialActiveVersionTotalEpisode
+    if (session.notifyLegacyFirstMultiVersion) {
+      $toast.info(t('dialog.subscribeEdit.legacyVersionNotice'))
     }
+    subscribeLoaded.value = true
+    if (subscribeForm.value.type === '电视剧') {
+      void loadEpisodeGroups(subscribeForm.value.tmdbid, { mediaSource: subscribeForm.value.media_source })
+    }
+  } catch (e) {
+    if (requestToken !== loadRequestToken) return
+    console.log(e)
+    loadErrorMessage.value = getApiErrorMessage(e) || t('dialog.subscribeEdit.loadFailed')
+    $toast.error(loadErrorMessage.value)
   }
-  return true
 }
 
-// 调用API修改订阅
 async function updateSubscribeInfo() {
   if (saving.value || deleting.value) return
-  if (!(await validateSubscribeForm())) return
-  // 版本数据尚未从服务端加载时禁止保存，避免提交空数组清空已有版本
-  if (!versionRules.value.length) {
-    $toast.error(t('dialog.subscribeEdit.versionNotLoaded'))
+  if (!subscribeLoaded.value || loadErrorMessage.value) {
+    $toast.error(loadErrorMessage.value || t('dialog.subscribeEdit.versionNotLoaded'))
     return
   }
-  syncFormToActiveVersion()
+  if (!(await ruleFieldsRef.value?.validate())) return
+
   const displayName = getSubscribeDisplayName()
+  const payload =
+    versionRules.value.length === 0
+      ? buildSingleSubscribeUpdatePayload(subscribeForm.value)
+      : buildVersionedSubscribeUpdatePayload({
+          form: subscribeForm.value,
+          originalSubscribe: originalSubscribe.value,
+          versionRules: versionRules.value,
+          activeVersionId: activeVersionId.value,
+          initialActiveVersionTotalEpisode,
+          versionId: props.versionId,
+          addVersion: props.addVersion,
+        })
+
   saving.value = true
   try {
-    const payload = {
-      ...subscribeForm.value,
-      version_rules: JSON.parse(JSON.stringify(versionRules.value)) as SubscribeVersionRule[],
-      version_mode: 'all' as const,
-    }
     const result: { [key: string]: unknown } = await api.put('subscribe/', payload)
     if (result.success) {
       $toast.success(t('dialog.subscribeEdit.updateSuccess', { name: displayName }))
@@ -391,43 +225,7 @@ async function updateSubscribeInfo() {
     $toast.error(
       t('dialog.subscribeEdit.updateFailed', {
         name: displayName,
-        message: getRequestErrorMessage(e, t('subscribe.requestFailed')),
-      }),
-    )
-  } finally {
-    saving.value = false
-  }
-}
-// 设置用户设置的默认订阅规则
-async function saveDefaultSubscribeConfig() {
-  if (saving.value || deleting.value) return
-  if (!(await validateSubscribeForm())) return
-  const typeName = getDefaultSubscribeTypeName()
-  saving.value = true
-  try {
-    let subscribe_config_url = ''
-    if (props.type === '电影') subscribe_config_url = 'system/setting/DefaultMovieSubscribeConfig'
-    else subscribe_config_url = 'system/setting/DefaultTvSubscribeConfig'
-
-    const result: { success?: boolean; message?: string } = await api.post(subscribe_config_url, subscribeForm.value)
-    if (result.success) {
-      $toast.success(t('dialog.subscribeEdit.defaultSaveSuccess', { type: typeName }))
-      // 通知父组件刷新
-      emit('save', subscribeForm.value)
-    } else {
-      $toast.error(
-        t('dialog.subscribeEdit.defaultSaveFailed', {
-          type: typeName,
-          message: result.message ?? t('subscribe.requestFailed'),
-        }),
-      )
-    }
-  } catch (error) {
-    console.log(error)
-    $toast.error(
-      t('dialog.subscribeEdit.defaultSaveFailed', {
-        type: typeName,
-        message: getRequestErrorMessage(error, t('subscribe.requestFailed')),
+        message: getApiErrorMessage(e) || t('subscribe.requestFailed'),
       }),
     )
   } finally {
@@ -435,88 +233,14 @@ async function saveDefaultSubscribeConfig() {
   }
 }
 
-// 查询用户设置的默认订阅规则
-async function queryDefaultSubscribeConfig() {
-  try {
-    let subscribe_config_url = ''
-    if (props.type === '电影') subscribe_config_url = 'system/setting/public/DefaultMovieSubscribeConfig'
-    else subscribe_config_url = 'system/setting/public/DefaultTvSubscribeConfig'
-
-    const result: { data?: { value?: Subscribe & Record<string, unknown> } } = await api.get(subscribe_config_url)
-
-    if (result.data?.value) {
-      normalizeSubscribeFlags(result.data.value)
-      subscribeForm.value = result.data.value
-    }
-  } catch (error) {
-    console.log(error)
-  }
-}
-
-// 获取站点列表数据
-async function loadSites() {
-  try {
-    const data: Site[] = await api.get('site/rss')
-
-    // 过滤站点，只有启用的站点才显示
-    siteList.value = data.filter(item => item.is_active)
-  } catch (error) {
-    console.error(error)
-  }
-}
-
-// 获取站点列表选择框数据
-async function getSiteList() {
-  // 加载订阅站点列表
-  if (!siteList.value.length) await loadSites()
-
-  const maps = siteList.value.map(item => {
-    return {
-      title: item.name,
-      value: item.id,
-    }
-  })
-
-  selectSitesOptions.value = maps.flat()
-}
-
-// 获取订阅信息
-async function getSubscribeInfo() {
-  try {
-    const result: Subscribe = await api.get(`subscribe/${props.subid}`)
-    normalizeSubscribeFlags(result)
-    subscribeForm.value = result
-    const hadVersions = Boolean(result.version_rules?.length)
-    ensureVersionRules(result)
-    if (props.addVersion) {
-      syncActiveVersionToForm()
-      appendVersion()
-      // 旧订阅首次进入多版本会同时保留一份默认版本，需提示用户两个版本都要检查约束
-      if (!hadVersions) $toast.info(t('dialog.subscribeEdit.legacyVersionNotice'))
-    } else if (props.versionId && versionRules.value.some(rule => rule.id === props.versionId)) {
-      activeVersionId.value = props.versionId
-      syncActiveVersionToForm()
-    } else {
-      syncActiveVersionToForm()
-    }
-    normalizeSubscribeFlags(subscribeForm.value)
-    versionRulesLoaded.value = true
-    // 加载剧集组
-    if (subscribeForm.value.type == '电视剧') getEpisodeGroups()
-  } catch (e) {
-    console.log(e)
-  }
-}
-
-// 删除订阅
 async function removeSubscribe() {
-  if (deleting.value || saving.value) return
+  if (deleting.value || saving.value || !subscribeLoaded.value || loadErrorMessage.value) return
   const isConfirmed = await createConfirm({
     title: t('common.confirm'),
     content: t('dialog.subscribeEdit.cancelSubscribeConfirm'),
   })
-
   if (!isConfirmed) return
+
   const displayName = getSubscribeDisplayName()
   deleting.value = true
   try {
@@ -531,39 +255,97 @@ async function removeSubscribe() {
     }
   } catch (e) {
     $toast.error(
-      `${displayName} ${t('subscribe.cancelFailed', { message: getRequestErrorMessage(e, t('subscribe.requestFailed')) })}`,
+      `${displayName} ${t('subscribe.cancelFailed', { message: getApiErrorMessage(e) || t('subscribe.requestFailed') })}`,
     )
   } finally {
     deleting.value = false
   }
 }
 
-// 查询下载目录
-async function loadDownloadDirectories() {
+// ===== 路径 2：全局默认订阅规则配置（白名单字段持久化） =====
+async function queryDefaultSubscribeConfig(requestToken: number) {
+  defaultConfigLoaded.value = false
+  loadErrorMessage.value = ''
   try {
-    const result: { [key: string]: unknown } = await api.get('system/setting/public/Directories')
-    if (result.success && typeof result.data === 'object' && result.data !== null && 'value' in result.data) {
-      const value = result.data.value
-      if (Array.isArray(value)) downloadDirectories.value = value as TransferDirectoryConf[]
+    const result: { success?: boolean; message?: string; data?: { value?: Subscribe & Record<string, unknown> } } =
+      await api.get(getDefaultSubscribeConfigUrl(props.type, true))
+    if (requestToken !== loadRequestToken) return
+
+    if (result?.success === false) {
+      loadErrorMessage.value = result.message || t('dialog.subscribeEdit.defaultLoadFailed')
+      $toast.error(loadErrorMessage.value)
+      return
     }
+
+    if (result.data?.value) {
+      normalizeSubscribeFlags(result.data.value)
+      subscribeForm.value = {
+        ...subscribeForm.value,
+        ...result.data.value,
+      }
+    }
+    defaultConfigLoaded.value = true
   } catch (error) {
+    if (requestToken !== loadRequestToken) return
     console.log(error)
+    loadErrorMessage.value = getApiErrorMessage(error) || t('dialog.subscribeEdit.defaultLoadFailed')
+    $toast.error(loadErrorMessage.value)
   }
 }
 
-// 保存目录下拉选项：列表显示「别名 (路径)」，值为无存储前缀的路径
-const targetDirectories = computed(() => buildDownloadDirectoryOptions(downloadDirectories.value, toDownloadPath))
+/** 按当前 props 模式（默认配置或订阅实例）重新加载表单数据。 */
+async function loadDialogData() {
+  const requestToken = ++loadRequestToken
+  resetDialogState()
+  if (props.default) {
+    await queryDefaultSubscribeConfig(requestToken)
+  } else if (props.subid) {
+    await getSubscribeInfo(requestToken)
+  }
+}
 
-// 保存路径输入框绑定：统一归一为路径字符串；清空写回 null，保证更新请求显式携带 save_path
-const savePathModel = computed({
-  get: () => subscribeForm.value.save_path ?? null,
-  set: (value: unknown) => {
-    subscribeForm.value.save_path = toDownloadDirectoryValue(value)
-  },
-})
+async function saveDefaultSubscribeConfig() {
+  if (saving.value || deleting.value) return
+  if (!defaultConfigLoaded.value || loadErrorMessage.value) {
+    $toast.error(loadErrorMessage.value || t('dialog.subscribeEdit.versionNotLoaded'))
+    return
+  }
+  if (!(await ruleFieldsRef.value?.validate())) return
 
-// 仅电视剧订阅支持全集洗版，电影保持原有洗版逻辑
-const isTvSubscribe = computed(() => props.type === '电视剧' || subscribeForm.value.type === '电视剧')
+  const typeName = getDefaultSubscribeTypeName()
+  const payload = buildDefaultSubscribeConfigPayload(
+    subscribeForm.value as unknown as Partial<Subscribe> & Record<string, unknown>,
+  )
+
+  saving.value = true
+  try {
+    const result: { success?: boolean; message?: string } = await api.post(
+      getDefaultSubscribeConfigUrl(props.type, false),
+      payload,
+    )
+    if (result.success) {
+      $toast.success(t('dialog.subscribeEdit.defaultSaveSuccess', { type: typeName }))
+      emit('save', payload)
+    } else {
+      $toast.error(
+        t('dialog.subscribeEdit.defaultSaveFailed', {
+          type: typeName,
+          message: result.message ?? t('subscribe.requestFailed'),
+        }),
+      )
+    }
+  } catch (error) {
+    console.log(error)
+    $toast.error(
+      t('dialog.subscribeEdit.defaultSaveFailed', {
+        type: typeName,
+        message: getApiErrorMessage(error) || t('subscribe.requestFailed'),
+      }),
+    )
+  } finally {
+    saving.value = false
+  }
+}
 
 watch(
   () => subscribeForm.value.best_version,
@@ -572,13 +354,13 @@ watch(
   },
 )
 
+watch([() => props.subid, () => props.default, () => props.type, () => props.versionId, () => props.addVersion], () => {
+  void loadDialogData()
+})
+
 onMounted(() => {
-  queryFilterRuleGroups()
-  loadDownloadDirectories()
-  getSiteList()
-  loadDownloaderSetting()
-  if (props.subid) getSubscribeInfo()
-  if (props.default) queryDefaultSubscribeConfig()
+  void loadFormOptions()
+  void loadDialogData()
 })
 </script>
 
@@ -607,7 +389,7 @@ onMounted(() => {
               v-if="editingVersionName"
               ref="versionNameInput"
               v-model="activeVersion.name"
-              class="version-name-input text-primary"
+              class="version-name-input mp-search-field text-primary"
               :size="Math.max(activeVersion.name.length + 2, 8)"
               :aria-label="t('dialog.subscribeEdit.versionName')"
               @blur="finishEditVersionName"
@@ -642,268 +424,36 @@ onMounted(() => {
           </VTab>
         </VTabs>
       </div>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body mp-tabbed-dialog__body mp-tabbed-dialog__body--tall">
-        <VForm ref="subscribeFormRef" @submit.prevent="() => {}">
-          <VWindow v-model="activeTab" class="disable-tab-transition" :touch="false">
-            <VWindowItem value="basic">
-              <div class="mp-form-sections">
-                <!-- 基础匹配信息 -->
-                <section v-if="!props.default" class="mp-form-section">
-                  <VRow class="mp-form-grid">
-                    <VCol cols="12">
-                      <VTextField
-                        v-model="subscribeForm.keyword"
-                        :label="t('dialog.subscribeEdit.searchKeyword')"
-                        :hint="t('dialog.subscribeEdit.searchKeywordHint')"
-                        prepend-inner-icon="mdi-magnify"
-                      />
-                    </VCol>
-                    <VCol v-if="subscribeForm.type === '电视剧'" cols="12" sm="6">
-                      <VTextField
-                        v-model="subscribeForm.total_episode"
-                        :label="t('dialog.subscribeEdit.totalEpisode')"
-                        :rules="[optionalNumberValidator]"
-                        :hint="t('dialog.subscribeEdit.totalEpisodeHint')"
-                        prepend-inner-icon="mdi-playlist-play"
-                      />
-                    </VCol>
-                    <VCol v-if="subscribeForm.type === '电视剧'" cols="12" sm="6">
-                      <VTextField
-                        v-model="subscribeForm.start_episode"
-                        :label="t('dialog.subscribeEdit.startEpisode')"
-                        :rules="[optionalNumberValidator]"
-                        :hint="t('dialog.subscribeEdit.startEpisodeHint')"
-                        prepend-inner-icon="mdi-play-circle-outline"
-                      />
-                    </VCol>
-                  </VRow>
-                </section>
-
-                <!-- 过滤与质量规则 -->
-                <section class="mp-form-section">
-                  <VRow class="mp-form-grid">
-                    <VCol cols="12" sm="4">
-                      <VAutocomplete
-                        v-model="subscribeForm.quality"
-                        :label="t('dialog.subscribeEdit.quality')"
-                        :items="qualityOptions"
-                        :hint="t('dialog.subscribeEdit.qualityHint')"
-                        prepend-inner-icon="mdi-quality-high"
-                      />
-                    </VCol>
-                    <VCol cols="12" sm="4">
-                      <VAutocomplete
-                        v-model="subscribeForm.resolution"
-                        :label="t('dialog.subscribeEdit.resolution')"
-                        :items="resolutionOptions"
-                        :hint="t('dialog.subscribeEdit.resolutionHint')"
-                        prepend-inner-icon="mdi-monitor"
-                      />
-                    </VCol>
-                    <VCol cols="12" sm="4">
-                      <VAutocomplete
-                        v-model="subscribeForm.effect"
-                        :label="t('dialog.subscribeEdit.effect')"
-                        :items="effectOptions"
-                        :hint="t('dialog.subscribeEdit.effectHint')"
-                        prepend-inner-icon="mdi-auto-fix"
-                      />
-                    </VCol>
-                  </VRow>
-                </section>
-
-                <!-- 站点、目录与下载器设置 -->
-                <section class="mp-form-section">
-                  <VRow class="mp-form-grid">
-                    <VCol cols="12">
-                      <VAutocomplete
-                        v-model="subscribeForm.sites"
-                        :items="selectSitesOptions"
-                        chips
-                        :label="t('dialog.subscribeEdit.subscribeSites')"
-                        multiple
-                        clearable
-                        :hint="t('dialog.subscribeEdit.subscribeSitesHint')"
-                        prepend-inner-icon="mdi-web"
-                      />
-                    </VCol>
-                    <VCol cols="12" sm="6">
-                      <VAutocomplete
-                        v-model="subscribeForm.downloader"
-                        :items="downloaderOptions"
-                        :label="t('dialog.subscribeEdit.downloader')"
-                        :hint="t('dialog.subscribeEdit.downloaderHint')"
-                        prepend-inner-icon="mdi-download"
-                      />
-                    </VCol>
-                    <VCol cols="12" sm="6">
-                      <VCombobox
-                        v-model="savePathModel"
-                        :items="targetDirectories"
-                        item-title="title"
-                        item-value="value"
-                        :custom-filter="filterDownloadDirectoryOption"
-                        :label="t('dialog.subscribeEdit.savePath')"
-                        :hint="t('dialog.subscribeEdit.savePathHint')"
-                        prepend-inner-icon="mdi-folder"
-                      >
-                        <template #item="{ props: itemProps, item }">
-                          <VListItem v-bind="itemProps" :title="item.raw.label" role="option" />
-                        </template>
-                      </VCombobox>
-                    </VCol>
-                  </VRow>
-                </section>
-
-                <!-- 洗版与检索策略紧凑开关组 -->
-                <section class="mp-form-section">
-                  <div class="mp-settings-card">
-                    <div class="mp-setting-row" :title="t('dialog.subscribeEdit.bestVersionHint')">
-                      <VSwitch
-                        v-model="subscribeForm.best_version"
-                        :label="t('dialog.subscribeEdit.bestVersion')"
-                        hide-details
-                        color="primary"
-                        inset
-                        density="compact"
-                      />
-                    </div>
-                    <div
-                      v-if="isTvSubscribe && subscribeForm.best_version"
-                      class="mp-setting-row"
-                      :title="t('dialog.subscribeEdit.bestVersionFullHint')"
-                    >
-                      <VSwitch
-                        v-model="subscribeForm.best_version_full"
-                        :label="t('dialog.subscribeEdit.bestVersionFull')"
-                        hide-details
-                        color="primary"
-                        inset
-                        density="compact"
-                      />
-                    </div>
-                    <div class="mp-setting-row" :title="t('dialog.subscribeEdit.searchImdbidHint')">
-                      <VSwitch
-                        v-model="subscribeForm.search_imdbid"
-                        :label="t('dialog.subscribeEdit.searchImdbid')"
-                        hide-details
-                        color="primary"
-                        inset
-                        density="compact"
-                      />
-                    </div>
-                    <div
-                      v-if="(props.default || versionRulesLoaded) && versionRules.length <= 1"
-                      class="mp-setting-row"
-                      :title="t('dialog.subscribeEdit.skipLibraryCheckHint')"
-                    >
-                      <VSwitch
-                        v-model="subscribeForm.skip_library_check"
-                        :label="t('dialog.subscribeEdit.skipLibraryCheck')"
-                        hide-details
-                        color="primary"
-                        inset
-                        density="compact"
-                      />
-                    </div>
-                    <div
-                      v-if="props.default"
-                      class="mp-setting-row"
-                      :title="t('dialog.subscribeEdit.showEditDialogHint')"
-                    >
-                      <VSwitch
-                        v-model="subscribeForm.show_edit_dialog"
-                        :label="t('dialog.subscribeEdit.showEditDialog')"
-                        hide-details
-                        color="primary"
-                        inset
-                        density="compact"
-                      />
-                    </div>
-                  </div>
-                </section>
-              </div>
-            </VWindowItem>
-
-            <VWindowItem value="advance">
-              <div class="mp-form-sections">
-                <section class="mp-form-section">
-                  <VRow class="mp-form-grid">
-                    <VCol v-if="!props.default && activeVersion" cols="12">
-                      <VTextField
-                        v-model="activeVersion.release_group"
-                        :label="t('dialog.subscribeEdit.releaseGroup')"
-                        :hint="t('dialog.subscribeEdit.releaseGroupHint')"
-                        prepend-inner-icon="mdi-account-group-outline"
-                      />
-                    </VCol>
-                    <VCol cols="12" sm="6">
-                      <VTextField
-                        v-model="subscribeForm.include"
-                        :label="t('dialog.subscribeEdit.include')"
-                        :hint="t('dialog.subscribeEdit.includeHint')"
-                        prepend-inner-icon="mdi-plus-circle-outline"
-                      />
-                    </VCol>
-                    <VCol cols="12" sm="6">
-                      <VTextField
-                        v-model="subscribeForm.exclude"
-                        :label="t('dialog.subscribeEdit.exclude')"
-                        :hint="t('dialog.subscribeEdit.excludeHint')"
-                        prepend-inner-icon="mdi-minus-circle-outline"
-                      />
-                    </VCol>
-                    <VCol cols="12">
-                      <VAutocomplete
-                        v-model="subscribeForm.filter_groups"
-                        :items="filterRuleGroupOptions"
-                        chips
-                        multiple
-                        clearable
-                        :label="t('dialog.subscribeEdit.filterGroups')"
-                        :hint="t('dialog.subscribeEdit.filterGroupsHint')"
-                        prepend-inner-icon="mdi-filter"
-                      />
-                    </VCol>
-                    <VCol v-if="!props.default && subscribeForm.type === '电视剧'" cols="12" sm="6">
-                      <VAutocomplete
-                        v-model="subscribeForm.episode_group"
-                        :items="episodeGroupOptions"
-                        :item-props="episodeGroupItemProps"
-                        :label="t('dialog.subscribeEdit.episodeGroup')"
-                        :hint="t('dialog.subscribeEdit.episodeGroupHint')"
-                        prepend-inner-icon="mdi-view-list"
-                      />
-                    </VCol>
-                    <VCol v-if="!props.default && subscribeForm.type === '电视剧'" cols="12" sm="6">
-                      <VAutocomplete
-                        v-model="subscribeForm.season"
-                        :items="seasonItems"
-                        :label="t('dialog.subscribeEdit.season')"
-                        :hint="t('dialog.subscribeEdit.seasonHint')"
-                        prepend-inner-icon="mdi-calendar"
-                      />
-                    </VCol>
-                    <VCol v-if="!props.default" cols="12">
-                      <VTextarea
-                        v-model="subscribeForm.custom_words"
-                        :label="t('dialog.subscribeEdit.customWords')"
-                        :hint="t('dialog.subscribeEdit.customWordsHint')"
-                        rows="3"
-                        auto-grow
-                        :placeholder="t('dialog.subscribeEdit.customWordsPlaceholder')"
-                        prepend-inner-icon="mdi-text"
-                      />
-                    </VCol>
-                  </VRow>
-                </section>
-              </div>
-            </VWindowItem>
-          </VWindow>
-        </VForm>
+        <div
+          v-if="loadErrorMessage"
+          role="alert"
+          class="mp-inline-note mp-inline-note--error mb-4"
+          data-testid="subscribe-edit-load-error"
+        >
+          <VIcon icon="mdi-alert-circle-outline" size="18" />
+          <span>{{ loadErrorMessage }}</span>
+        </div>
+        <SubscribeRuleFields
+          ref="ruleFieldsRef"
+          v-model:active-tab="activeTab"
+          v-model:release-group="activeVersionReleaseGroup"
+          :form="subscribeForm"
+          :is-default="Boolean(props.default)"
+          :is-tv="isTvSubscribe"
+          :show-version-release-group="Boolean(activeVersion)"
+          :show-skip-library-check="showSkipLibraryCheck"
+          :site-options="selectSitesOptions"
+          :downloader-options="downloaderOptions"
+          :directory-options="targetDirectoryOptions"
+          :filter-rule-group-options="filterRuleGroupOptions"
+          :episode-group-options="episodeGroupOptions"
+          :season-options="seasonItems"
+          @update-field="handleFieldUpdate"
+        />
       </VCardText>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VBtn
           v-if="!props.default"
@@ -911,7 +461,7 @@ onMounted(() => {
           variant="tonal"
           size="small"
           :loading="deleting"
-          :disabled="saving || deleting"
+          :disabled="saving || deleting || !subscribeLoaded || Boolean(loadErrorMessage)"
           @click="removeSubscribe"
         >
           {{ t('dialog.subscribeEdit.cancelSubscribe') }}
@@ -926,7 +476,7 @@ onMounted(() => {
           size="small"
           class="px-4"
           :loading="saving"
-          :disabled="saving || deleting"
+          :disabled="saving || deleting || !isFormReady || Boolean(loadErrorMessage)"
           @click="props.default ? saveDefaultSubscribeConfig() : updateSubscribeInfo()"
         >
           {{ t('dialog.subscribeEdit.save') }}
@@ -951,16 +501,6 @@ onMounted(() => {
   padding: 10px 20px !important;
 }
 
-.mp-form-sections {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.mp-form-grid {
-  row-gap: 6px;
-}
-
 // 版本名称就地编辑：默认与副标题文本一致，铅笔图标提示可点击，悬停浮出底色
 .version-name-label {
   display: inline-flex;
@@ -980,15 +520,18 @@ onMounted(() => {
   opacity: 0.7;
 }
 
-// 编辑态输入框：贴合副标题字号的内联输入，仅底部一条主题色细线
+// 编辑态输入框：对齐 .mp-search-field / VField 的凹槽圆角、高度与主色焦点环
 .version-name-input {
-  padding: 1px 2px;
-  border: none;
-  border-block-end: 1px solid currentColor;
-  background: transparent;
-  color: inherit;
+  block-size: 28px;
+  border-radius: 8px;
   font: inherit;
-  outline: none;
+  line-height: 1.35;
+  padding-inline: 8px;
+  vertical-align: middle;
+}
+
+.version-name-input:focus {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.16);
 }
 
 @media (max-width: 599.98px) {

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { debounce } from 'lodash-es'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import type { ApiResponse, SubscribeShare, SubscribeShareStatistics } from '@/api/types'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import SubscribeShareCard from '@/components/cards/SubscribeShareCard.vue'
@@ -50,10 +50,12 @@ const isRefreshed = ref(false)
 const loadError = ref(false)
 const hasReachedEnd = ref(false)
 const mineScanPaused = ref(false)
+const scanningMine = ref(false)
 
 // 搜索与多维筛选状态
 const keyword = ref(props.keyword?.trim() || '')
 const searchInput = ref(props.keyword || '')
+const selectedShareUser = ref('')
 const sortType = ref<SortType>('time')
 const shareScope = ref<ShareScope>('all')
 const filterMenuOpen = ref(false)
@@ -176,7 +178,9 @@ function resetData() {
 // 页内即时搜索 300ms 防抖
 const debouncedKeywordUpdate = debounce((nextValue: string) => {
   const normalized = nextValue.trim()
-  if (keyword.value === normalized) return
+  const hadSelectedShareUser = Boolean(selectedShareUser.value)
+  selectedShareUser.value = ''
+  if (keyword.value === normalized && !hadSelectedShareUser) return
   keyword.value = normalized
   resetData()
 }, 300)
@@ -186,7 +190,9 @@ function handleSearchInputUpdate(value: string | null) {
   searchInput.value = raw
   if (!raw.trim()) {
     debouncedKeywordUpdate.cancel()
-    if (keyword.value !== '') {
+    const hadQuery = keyword.value !== '' || selectedShareUser.value !== ''
+    selectedShareUser.value = ''
+    if (hadQuery) {
       keyword.value = ''
       resetData()
     }
@@ -202,6 +208,7 @@ watch(
     debouncedKeywordUpdate.cancel()
     const nextVal = newKeyword || ''
     searchInput.value = nextVal
+    selectedShareUser.value = ''
     const normalized = nextVal.trim()
     keyword.value = normalized
     resetData()
@@ -236,23 +243,21 @@ function resetAdvancedFilters() {
 function selectShareScope(nextScope: ShareScope) {
   if (shareScope.value === nextScope) return
   shareScope.value = nextScope
-  mineScanPaused.value = false
-  // 切换归属范围时清理已不在可见可删集合中的勾选项
-  if (isBatchMode.value) {
-    const allowedIds = new Set(deletableDisplayedShares.value.map(item => item.id).filter(Boolean) as number[])
-    selectedShareIds.value = new Set([...selectedShareIds.value].filter(id => allowedIds.has(id)))
-  }
-  if (nextScope === 'mine' && !hasReachedEnd.value && !hasScroll()) {
-    void scanMorePagesForMine()
-  }
+  resetData()
 }
 
 // 拼装查询参数
 function getParams() {
-  const params: Record<string, string | number> = {
+  const params: Record<string, string | number | boolean> = {
     page: page.value,
     count: 30,
     name: keyword.value,
+  }
+  if (selectedShareUser.value) {
+    params.share_user = selectedShareUser.value
+  }
+  if (shareScope.value === 'mine') {
+    params.mine = true
   }
   if (sortType.value !== 'time') {
     params.sort_type = sortType.value
@@ -280,8 +285,9 @@ function appendUniqueShares(incoming: SubscribeShare[]) {
 async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'ok') => void }) {
   const generation = requestGeneration
 
-  // 同一搜索条件只允许一个分页请求在途。
+  // 同一搜索条件已有请求在途时，必须回调 done 避免 VInfiniteScroll 永久卡死在 loading 态。
   if (loadingGenerations.has(generation)) {
+    done(hasReachedEnd.value ? 'empty' : 'ok')
     return
   }
 
@@ -308,14 +314,17 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'ok') =>
       appendUniqueShares(currentData)
       page.value++
       scannedPagesInPass++
-      done('ok')
       await nextTick()
 
-      if (hasScroll()) return
+      if (hasScroll()) {
+        done('ok')
+        return
+      }
 
       // 「我的分享」客户端过滤模式下限制单轮自动连拉页数，避免无匹配时遍历全站所有页
       if (shareScope.value === 'mine' && scannedPagesInPass >= MAX_MINE_AUTO_PAGES) {
         mineScanPaused.value = true
+        done('ok')
         return
       }
     }
@@ -334,9 +343,10 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'ok') =>
 // 手动或自动补拉后续页面（用于批量删除后不足一屏或继续扫描「我的分享」）
 async function scanMorePagesForMine() {
   const generation = requestGeneration
-  if (hasReachedEnd.value || loadingGenerations.has(generation)) return
+  if (hasReachedEnd.value || loadingGenerations.has(generation) || scanningMine.value) return
 
   loadingGenerations.add(generation)
+  scanningMine.value = true
   mineScanPaused.value = false
   try {
     let scanned = 0
@@ -361,9 +371,15 @@ async function scanMorePagesForMine() {
       if (shareScope.value !== 'mine') return
     }
   } catch (error) {
+    if (generation !== requestGeneration) return
     console.error(error)
+    if (shareScope.value === 'mine' && !hasReachedEnd.value) {
+      mineScanPaused.value = true
+    }
+    $toast.error(getApiErrorMessage(error) || t('subscribe.requestFailed'))
   } finally {
     loadingGenerations.delete(generation)
+    scanningMine.value = false
   }
 }
 
@@ -502,18 +518,22 @@ async function openShareRankDialog() {
   }
 }
 
-// 点击达人榜中的分享人直接填入搜索框筛选其分享
+// 点击达人榜中的分享人直接按分享人精确筛选其分享
 function filterByShareUser(shareUser?: string) {
   const normalized = shareUser?.trim()
   if (!normalized) return
   rankDialogOpen.value = false
   debouncedKeywordUpdate.cancel()
-  if (shareScope.value === 'mine') {
+  const scopeChanged = shareScope.value === 'mine'
+  if (scopeChanged) {
     shareScope.value = 'all'
   }
+  const userChanged = selectedShareUser.value !== normalized
+  const keywordChanged = keyword.value !== normalized
   searchInput.value = normalized
-  if (keyword.value !== normalized) {
-    keyword.value = normalized
+  selectedShareUser.value = normalized
+  keyword.value = normalized
+  if (scopeChanged || userChanged || keywordChanged) {
     resetData()
   }
 }
@@ -533,10 +553,11 @@ onUnmounted(() => {
         :placeholder="t('subscribe.searchSharePlaceholder')"
         prepend-inner-icon="mdi-magnify"
         density="compact"
-        variant="outlined"
+        variant="solo-filled"
+        flat
         hide-details
         clearable
-        class="share-toolbar__search"
+        class="mp-search-field share-toolbar__search"
         @update:model-value="handleSearchInputUpdate"
         @click:clear="handleSearchInputUpdate('')"
       />
@@ -547,10 +568,11 @@ onUnmounted(() => {
           v-for="option in sortOptions"
           :key="option.value"
           :color="sortType === option.value ? 'primary' : undefined"
-          :variant="sortType === option.value ? 'flat' : 'tonal'"
+          variant="tonal"
           :prepend-icon="option.icon"
           size="small"
           class="share-toolbar__pill"
+          :class="{ 'share-toolbar__pill--active': sortType === option.value }"
           @click="selectSortType(option.value)"
         >
           {{ option.label }}
@@ -561,19 +583,21 @@ onUnmounted(() => {
       <div v-if="userUniqueId" class="share-toolbar__pills" role="group">
         <VChip
           :color="shareScope === 'all' ? 'primary' : undefined"
-          :variant="shareScope === 'all' ? 'flat' : 'tonal'"
+          variant="tonal"
           size="small"
           class="share-toolbar__pill"
+          :class="{ 'share-toolbar__pill--active': shareScope === 'all' }"
           @click="selectShareScope('all')"
         >
           {{ t('subscribe.shareScopeAll') }}
         </VChip>
         <VChip
-          :color="shareScope === 'mine' ? 'success' : undefined"
-          :variant="shareScope === 'mine' ? 'flat' : 'tonal'"
+          :color="shareScope === 'mine' ? 'primary' : undefined"
+          variant="tonal"
           prepend-icon="mdi-account-check-outline"
           size="small"
           class="share-toolbar__pill"
+          :class="{ 'share-toolbar__pill--active': shareScope === 'mine' }"
           @click="selectShareScope('mine')"
         >
           {{ t('subscribe.shareScopeMine') }}
@@ -587,7 +611,7 @@ onUnmounted(() => {
             <VBtn
               v-bind="menuProps"
               :color="activeFilterCount > 0 ? 'primary' : undefined"
-              :variant="activeFilterCount > 0 ? 'flat' : 'tonal'"
+              variant="tonal"
               size="small"
               rounded="lg"
               prepend-icon="mdi-tune-variant"
@@ -615,10 +639,11 @@ onUnmounted(() => {
             <div class="share-filter-genres mb-3">
               <VChip
                 :color="filterParams.genre_id === '' ? 'primary' : undefined"
-                :variant="filterParams.genre_id === '' ? 'flat' : 'tonal'"
+                variant="tonal"
                 size="x-small"
                 rounded="lg"
                 class="cursor-pointer"
+                :class="{ 'share-toolbar__pill--active': filterParams.genre_id === '' }"
                 @click="selectGenre('')"
               >
                 {{ t('common.all') }}
@@ -627,10 +652,11 @@ onUnmounted(() => {
                 v-for="genre in genreOptions"
                 :key="genre.id"
                 :color="filterParams.genre_id === genre.id ? 'primary' : undefined"
-                :variant="filterParams.genre_id === genre.id ? 'flat' : 'tonal'"
+                variant="tonal"
                 size="x-small"
                 rounded="lg"
                 class="cursor-pointer"
+                :class="{ 'share-toolbar__pill--active': filterParams.genre_id === genre.id }"
                 @click="selectGenre(genre.id)"
               >
                 {{ genre.label }}
@@ -657,21 +683,14 @@ onUnmounted(() => {
           </VCard>
         </VMenu>
 
-        <VBtn
-          variant="tonal"
-          color="warning"
-          size="small"
-          rounded="lg"
-          prepend-icon="mdi-trophy-outline"
-          @click="openShareRankDialog"
-        >
+        <VBtn variant="tonal" size="small" rounded="lg" prepend-icon="mdi-trophy-outline" @click="openShareRankDialog">
           {{ t('subscribe.shareRankButton') }}
         </VBtn>
 
         <VBtn
           v-if="showManageButton"
           :color="isBatchMode ? 'primary' : undefined"
-          :variant="isBatchMode ? 'flat' : 'tonal'"
+          variant="tonal"
           size="small"
           rounded="lg"
           @click="toggleBatchMode"
@@ -685,7 +704,7 @@ onUnmounted(() => {
     </div>
 
     <!-- 批量管理操作条 -->
-    <div v-if="isBatchMode" class="share-batch-bar mt-2">
+    <div v-if="isBatchMode" class="mp-batch-bar share-batch-bar mt-2">
       <span class="share-batch-bar__count">
         {{ t('subscribe.selectedSharesCount', { count: selectedShareIds.size }) }}
       </span>
@@ -693,7 +712,6 @@ onUnmounted(() => {
         <VBtn
           size="small"
           variant="tonal"
-          color="primary"
           rounded="lg"
           :disabled="deletableDisplayedShares.length === 0 || batchDeleting"
           :prepend-icon="isAllDeletableSelected ? 'mdi-checkbox-blank-outline' : 'mdi-checkbox-multiple-marked'"
@@ -703,7 +721,7 @@ onUnmounted(() => {
         </VBtn>
         <VBtn
           color="error"
-          variant="flat"
+          variant="tonal"
           size="small"
           rounded="lg"
           prepend-icon="mdi-delete-outline"
@@ -715,8 +733,7 @@ onUnmounted(() => {
         </VBtn>
         <VBtn
           size="small"
-          variant="tonal"
-          color="secondary"
+          variant="text"
           rounded="lg"
           prepend-icon="mdi-close"
           :disabled="batchDeleting"
@@ -728,7 +745,6 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <VPageContentTitle v-if="keyword" :title="`${t('common.search')}：${keyword}`" class="share-search-heading" />
   <LoadingBanner v-if="!isRefreshed" class="mt-12" />
   <VInfiniteScroll
     mode="intersect"
@@ -780,7 +796,15 @@ onUnmounted(() => {
       class="d-flex flex-wrap align-center justify-center ga-3 py-5"
     >
       <span class="text-body-2 text-medium-emphasis">{{ t('subscribe.mineSharesPausedHint') }}</span>
-      <VBtn size="small" variant="tonal" color="primary" rounded="lg" @click="scanMorePagesForMine">
+      <VBtn
+        size="small"
+        variant="tonal"
+        color="primary"
+        rounded="lg"
+        :loading="scanningMine"
+        :disabled="scanningMine"
+        @click="scanMorePagesForMine"
+      >
         {{ t('subscribe.loadMoreMineShares') }}
       </VBtn>
     </div>
@@ -790,7 +814,11 @@ onUnmounted(() => {
       error-code="404"
       :error-title="t('common.noData')"
       :error-description="
-        keyword || activeFilterCount > 0 || shareScope === 'mine' ? t('common.noContent') : t('subscribe.noShareData')
+        shareScope === 'mine' && !keyword && activeFilterCount === 0
+          ? t('subscribe.noMineShareData')
+          : keyword || activeFilterCount > 0 || shareScope === 'mine'
+            ? t('common.noContent')
+            : t('subscribe.noShareData')
       "
     />
   </VInfiniteScroll>
@@ -866,9 +894,7 @@ onUnmounted(() => {
 }
 
 .share-toolbar__search :deep(.v-field) {
-  border-radius: 7px;
   font-size: 13px;
-  min-block-size: 32px;
 }
 
 .share-toolbar__search :deep(.v-field__input) {
@@ -892,6 +918,10 @@ onUnmounted(() => {
   padding-inline: 9px !important;
 }
 
+.share-toolbar__pill--active {
+  font-weight: 600;
+}
+
 .share-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
@@ -906,19 +936,6 @@ onUnmounted(() => {
   gap: 5px;
 }
 
-.share-batch-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  border: 1px solid rgba(var(--v-theme-primary), 0.22);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-primary), 0.06);
-  gap: 8px;
-  padding-block: 6px;
-  padding-inline: 12px;
-}
-
 .share-batch-bar__count {
   color: rgb(var(--v-theme-primary));
   font-size: 13px;
@@ -931,15 +948,6 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-}
-
-.share-search-heading,
-.share-search-heading :deep(*) {
-  font-size: 20px !important;
-  font-weight: 600 !important;
-  line-height: 1.35 !important;
-  margin-block: 0 10px !important;
-  padding-inline: 8px;
 }
 
 .share-rank-index {
@@ -1011,12 +1019,6 @@ onUnmounted(() => {
   .share-batch-bar__actions {
     inline-size: 100%;
     gap: 6px;
-  }
-
-  .share-search-heading,
-  .share-search-heading :deep(*) {
-    font-size: 17px !important;
-    padding-inline: 2px;
   }
 }
 </style>

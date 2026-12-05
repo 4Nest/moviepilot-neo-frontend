@@ -148,7 +148,7 @@ useKeepAliveRefresh(loadMediaStatistic)
 }
 
 .dashboard-summary-header {
-  padding: 14px 16px 6px;
+  padding: 14px 16px 8px;
 }
 
 .dashboard-summary-content {
@@ -182,12 +182,12 @@ useKeepAliveRefresh(loadMediaStatistic)
 }
 
 .dashboard-stat-item + .dashboard-stat-item {
-  border-inline-start: 1px solid var(--mp-border-subtle);
+  border-inline-start: 1px solid var(--mp-hairline);
 }
 
 .dashboard-stat-icon {
   flex-shrink: 0;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 9px !important;
 }
 
@@ -233,15 +233,15 @@ useKeepAliveRefresh(loadMediaStatistic)
   .dashboard-stat-item {
     gap: 10px;
     padding: 10px;
-    border: 1px solid var(--mp-border-subtle);
-    border-radius: 8px;
-    background-color: rgba(var(--v-theme-on-surface), 0.03);
+    border: none;
+    border-radius: 10px;
+    background-color: var(--mp-surface-recessed);
   }
 
   .dashboard-stat-item:first-child,
   .dashboard-stat-item:last-child,
   .dashboard-stat-item + .dashboard-stat-item {
-    border-inline-start: 1px solid var(--mp-border-subtle);
+    border-inline-start: none;
     padding-inline: 10px;
   }
 }

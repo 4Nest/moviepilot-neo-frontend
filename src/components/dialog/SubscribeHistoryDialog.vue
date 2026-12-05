@@ -1,6 +1,7 @@
 <script lang="ts" setup>
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import { Subscribe } from '@/api/types'
+import { notifySubscribeChanged } from '@/composables/useSubscribeRefresh'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { formatDateDifference } from '@core/utils/formatters'
@@ -52,6 +53,31 @@ const progressDialog = ref(false)
 // 进度文字
 const progressText = ref('')
 
+// 防重入锁
+const resubscribing = ref(false)
+const deletingHistoryId = ref<number | null>(null)
+
+// 构建重订载荷：若为多版本历史记录，清理旧版本设置中残留的 total_episode / manual_total_episode，避免锁死新订阅集数
+function buildResubscribePayload(item: Subscribe): Subscribe {
+  if (!Array.isArray(item.version_rules) || item.version_rules.length === 0) {
+    return item
+  }
+  const cloned = JSON.parse(JSON.stringify(item)) as Subscribe
+  delete cloned.total_episode
+  delete cloned.manual_total_episode
+  cloned.version_rules = (cloned.version_rules ?? []).map(rule => {
+    if (!rule?.settings) return rule
+    const nextSettings = { ...rule.settings }
+    delete nextSettings.total_episode
+    delete nextSettings.manual_total_episode
+    return {
+      ...rule,
+      settings: nextSettings,
+    }
+  })
+  return cloned
+}
+
 // 调用API查询列表
 async function loadHistory({ done }: { done: any }) {
   // 如果正在加载中，直接返回
@@ -94,6 +120,8 @@ async function loadHistory({ done }: { done: any }) {
 
 // 重新订阅
 async function reSubscribe(item: Subscribe) {
+  if (resubscribing.value) return
+  resubscribing.value = true
   if (item.type === '电影') {
     progressText.value = t('dialog.subscribeHistory.resubscribeMovie', { name: item.name })
   } else {
@@ -101,32 +129,42 @@ async function reSubscribe(item: Subscribe) {
   }
   progressDialog.value = true
   try {
-    const result: { [key: string]: any } = await api.post('subscribe/', item)
+    const payload = buildResubscribePayload(item)
+    const result: { [key: string]: any } = await api.post('subscribe/', payload)
     if (result.success && result.data?.pending_approval) {
       $toast.info(result.message || '已提交订阅审批，等待管理员审核')
       emit('save')
     } else if (result.success) {
+      notifySubscribeChanged()
       emit('save')
     } else {
-      $toast.error(t('subscribe.requestFailed'))
+      $toast.error(result.message || t('subscribe.requestFailed'))
     }
   } catch (e) {
     console.error(e)
-    $toast.error(t('subscribe.requestFailed'))
+    $toast.error(getApiErrorMessage(e) || t('subscribe.requestFailed'))
+  } finally {
+    progressDialog.value = false
+    resubscribing.value = false
   }
-  progressDialog.value = false
 }
 
 // 删除记录
 async function deleteHistory(item: Subscribe) {
+  if (deletingHistoryId.value === item.id) return
+  deletingHistoryId.value = item.id
   try {
     const result: { [key: string]: any } = await api.delete(`subscribe/history/${item.id}`)
     if (result.success) {
       historyList.value = historyList.value.filter(i => i.id !== item.id)
+    } else {
+      $toast.error(result.message || t('subscribe.requestFailed'))
     }
   } catch (e) {
     console.error(e)
-    $toast.error(t('subscribe.requestFailed'))
+    $toast.error(getApiErrorMessage(e) || t('subscribe.requestFailed'))
+  } finally {
+    deletingHistoryId.value = null
   }
 }
 

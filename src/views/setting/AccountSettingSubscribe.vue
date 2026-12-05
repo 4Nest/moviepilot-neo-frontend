@@ -1,9 +1,9 @@
 <script lang="ts" setup>
 import { useToast } from 'vue-toastification'
 import api, { getApiErrorMessage } from '@/api'
-import type { FilterRuleGroup, Site } from '@/api/types'
 import { useI18n } from '@/composables/useChineseText'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
+import { invalidateSubscribeFormOptionsCache, useSubscribeFormOptions } from '@/composables/useSubscribeFormOptions'
 import SubscribeAutoFillSetting from './SubscribeAutoFillSetting.vue'
 
 // 国际化
@@ -19,8 +19,14 @@ const props = defineProps({
 // 提示框
 const $toast = useToast()
 
-// 所有站点
-const allSites = ref<Site[]>([])
+// 共享订阅选项源（全站点 + 优先级规则组）
+const {
+  activeSites: allSites,
+  filterRuleGroupOptions,
+  loadFilterRuleGroups,
+  loadSites,
+  sitesLoaded,
+} = useSubscribeFormOptions({ siteSource: 'all' })
 
 // 选中订阅站点
 const selectedRssSites = ref<number[]>([])
@@ -35,22 +41,16 @@ const selectedBestVersionRuleGroup = ref<string[]>([])
 const savingSubscribeSetting = ref(false)
 const savingRssSites = ref(false)
 
+// 加载状态守卫：基础系统设置未成功加载时禁用保存，防止用默认假值覆盖 system/env
+const systemSettingsLoaded = ref(false)
+const systemSettingsLoadError = ref('')
+const autoFillSettingRef = ref<InstanceType<typeof SubscribeAutoFillSetting> | null>(null)
+
 // 订阅模式选择项
 const subscribeModeItems = [
   { title: t('setting.subscribe.modes.auto'), value: 'spider' },
   { title: t('setting.subscribe.modes.rss'), value: 'rss' },
 ]
-
-// 所有规则组列表
-const filterRuleGroups = ref<FilterRuleGroup[]>([])
-
-// 过滤规则组选择项
-const filterRuleGroupOptions = computed(() => {
-  return filterRuleGroups.value.map(item => ({
-    title: item.name,
-    value: item.name,
-  }))
-})
 
 // RSS运行周期选择项
 const rssIntervalItems = [
@@ -70,7 +70,7 @@ const subscribeSearchIntervalItems = [
   { title: t('setting.subscribe.intervals.week1'), value: 168 },
 ]
 
-// 系统设置项
+// 系统设置项（默认值与后端 config.py 保持一致）
 const SystemSettings = ref<any>({
   // 基础设置
   Basic: {
@@ -78,30 +78,29 @@ const SystemSettings = ref<any>({
     SUBSCRIBE_SEARCH: false,
     SUBSCRIBE_SEARCH_INTERVAL: 24,
     SUBSCRIBE_RSS_INTERVAL: 30,
-    LOCAL_EXISTS_SEARCH: false,
+    LOCAL_EXISTS_SEARCH: true,
   },
 })
 
+// 过滤已停用或已删除站点 ID，确保计数与写回值始终落在启用站点范围内
+function sanitizeSelectedRssSites() {
+  if (!sitesLoaded.value) return
+  const activeSiteIds = new Set(allSites.value.map(site => site.id))
+  const filtered = selectedRssSites.value.filter(id => activeSiteIds.has(id))
+  if (filtered.length !== selectedRssSites.value.length) {
+    selectedRssSites.value = filtered
+  }
+}
+
 // 查询所有站点
 async function querySites() {
-  try {
-    const data: Site[] = await api.get('site/')
-
-    // 过滤站点，只有启用的站点才显示
-    allSites.value = (Array.isArray(data) ? data : []).filter(item => item.is_active)
-  } catch (error) {
-    console.log(error)
-  }
+  await loadSites({ source: 'all', force: true })
+  sanitizeSelectedRssSites()
 }
 
 // 加载规则组
 async function queryFilterRuleGroups() {
-  try {
-    const result: { [key: string]: any } = await api.get('system/setting/UserFilterRuleGroups')
-    filterRuleGroups.value = Array.isArray(result.data?.value) ? result.data.value : []
-  } catch (error) {
-    console.log(error)
-  }
+  await loadFilterRuleGroups({ force: true })
 }
 
 // 查询用户选中的订阅站点
@@ -110,8 +109,18 @@ async function querySelectedRssSites() {
     const result: { [key: string]: any } = await api.get('system/setting/RssSites')
 
     selectedRssSites.value = Array.isArray(result.data?.value) ? result.data.value : []
+    sanitizeSelectedRssSites()
   } catch (error) {
     console.log(error)
+  }
+}
+
+// 切换单个订阅站点的勾选态
+function toggleRssSite(siteId: number) {
+  if (selectedRssSites.value.includes(siteId)) {
+    selectedRssSites.value = selectedRssSites.value.filter(id => id !== siteId)
+  } else {
+    selectedRssSites.value = [...selectedRssSites.value, siteId]
   }
 }
 
@@ -120,11 +129,17 @@ async function saveSelectedRssSites() {
   if (savingRssSites.value) return
   savingRssSites.value = true
   try {
+    sanitizeSelectedRssSites()
     const rssSitesPayload = Array.isArray(selectedRssSites.value) ? selectedRssSites.value : []
     const result1: { [key: string]: any } = await api.post('system/setting/RssSites', rssSitesPayload)
 
-    if (result1.success) $toast.success(t('setting.subscribe.saveSuccess'))
-    else $toast.error(result1.message || t('setting.subscribe.saveFailed'))
+    if (result1.success) {
+      $toast.success(t('setting.subscribe.saveSuccess'))
+      invalidateSubscribeFormOptionsCache('sites')
+      void autoFillSettingRef.value?.loadOptions?.()
+    } else {
+      $toast.error(result1.message || t('setting.subscribe.saveFailed'))
+    }
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.subscribe.saveFailed'))
@@ -137,34 +152,45 @@ async function saveSelectedRssSites() {
 async function loadSystemSettings() {
   try {
     const result: { [key: string]: any } = await api.get('system/env')
-    if (result.success) {
+    if (result?.success && result.data && typeof result.data === 'object') {
       // 将API返回的值赋值给SystemSettings
       for (const sectionKey of Object.keys(SystemSettings.value) as Array<keyof typeof SystemSettings.value>) {
         Object.keys(SystemSettings.value[sectionKey]).forEach((key: string) => {
-          if (result.data.hasOwnProperty(key)) (SystemSettings.value[sectionKey] as any)[key] = result.data[key]
+          if (Object.prototype.hasOwnProperty.call(result.data, key))
+            (SystemSettings.value[sectionKey] as any)[key] = result.data[key]
         })
       }
       if (!SystemSettings.value.Basic.SUBSCRIBE_MODE || SystemSettings.value.Basic.SUBSCRIBE_MODE === 'auto') {
         SystemSettings.value.Basic.SUBSCRIBE_MODE = 'spider'
       }
+      systemSettingsLoaded.value = true
+      systemSettingsLoadError.value = ''
+    } else {
+      systemSettingsLoaded.value = false
+      systemSettingsLoadError.value = result?.message || t('setting.subscribe.settingsLoadFailed')
+      $toast.error(systemSettingsLoadError.value)
     }
   } catch (error) {
     console.log(error)
+    systemSettingsLoaded.value = false
+    systemSettingsLoadError.value = getApiErrorMessage(error) || t('setting.subscribe.settingsLoadFailed')
+    $toast.error(systemSettingsLoadError.value)
   }
 }
 
-// 调用API保存设置
-async function saveSystemSetting(value: { [key: string]: any }) {
+// 调用API保存设置并透传后端报错详情
+async function saveSystemSetting(value: { [key: string]: any }): Promise<{ success: boolean; message?: string }> {
   try {
     const result: { [key: string]: any } = await api.post('system/env', value)
 
-    if (result.success) {
-      return true
+    if (result?.success) {
+      return { success: true }
     }
+    return { success: false, message: typeof result?.message === 'string' ? result.message : undefined }
   } catch (error) {
     console.log(error)
+    return { success: false, message: getApiErrorMessage(error) || undefined }
   }
-  return false
 }
 
 // 查询订阅设置
@@ -187,7 +213,7 @@ async function querySubscribeRules() {
 
 // 保存订阅设置
 async function saveSubscribeSetting() {
-  if (savingSubscribeSetting.value) return
+  if (savingSubscribeSetting.value || !systemSettingsLoaded.value || systemSettingsLoadError.value) return
   savingSubscribeSetting.value = true
   try {
     const filterGroupPayload = Array.isArray(selectedFilterRuleGroup.value) ? selectedFilterRuleGroup.value : []
@@ -207,9 +233,16 @@ async function saveSubscribeSetting() {
 
     const result3 = await saveSystemSetting(SystemSettings.value.Basic)
 
-    if (result1.success && result2.success && result3) {
+    if (result1?.success && result2?.success && result3.success) {
       $toast.success(t('setting.subscribe.settingsSaveSuccess'))
-    } else $toast.error(t('setting.subscribe.settingsSaveFailed'))
+    } else {
+      const errorDetail =
+        (!result1?.success && result1?.message) ||
+        (!result2?.success && result2?.message) ||
+        (!result3.success && result3.message) ||
+        ''
+      $toast.error(errorDetail || t('setting.subscribe.settingsSaveFailed'))
+    }
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.subscribe.settingsSaveFailed'))
@@ -256,6 +289,16 @@ useSilentSettingRefresh(
         <VCardSubtitle>{{ t('setting.subscribe.basicSettingsDesc') }}</VCardSubtitle>
       </VCardItem>
       <VCardText>
+        <VAlert
+          v-if="systemSettingsLoadError"
+          type="error"
+          variant="tonal"
+          density="compact"
+          class="mb-4"
+          data-testid="subscribe-setting-load-error"
+        >
+          {{ systemSettingsLoadError }}
+        </VAlert>
         <VForm>
           <VRow>
             <VCol cols="12" md="6">
@@ -311,7 +354,6 @@ useSilentSettingRefresh(
                   color="primary"
                   density="compact"
                   inset
-                  persistent-hint
                 />
               </div>
             </VCol>
@@ -333,7 +375,6 @@ useSilentSettingRefresh(
                   color="primary"
                   density="compact"
                   inset
-                  persistent-hint
                 />
               </div>
             </VCol>
@@ -349,7 +390,7 @@ useSilentSettingRefresh(
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingSubscribeSetting"
-            :disabled="savingSubscribeSetting"
+            :disabled="savingSubscribeSetting || !systemSettingsLoaded || Boolean(systemSettingsLoadError)"
             class="px-4"
             @click="saveSubscribeSetting"
           >
@@ -379,19 +420,25 @@ useSilentSettingRefresh(
         </template>
       </VCardItem>
       <VCardText>
-        <VChipGroup v-if="allSites.length > 0" v-model="selectedRssSites" column multiple>
-          <VChip
+        <div
+          v-if="allSites.length > 0"
+          class="mp-site-tile-grid"
+          role="group"
+          :aria-label="t('setting.subscribe.subscribeSites')"
+        >
+          <button
             v-for="site in allSites"
             :key="site.id"
-            :color="selectedRssSites.includes(site.id) ? 'primary' : undefined"
-            :variant="selectedRssSites.includes(site.id) ? 'tonal' : 'outlined'"
-            rounded="lg"
-            filter
-            :value="site.id"
+            type="button"
+            class="mp-selectable-tile mp-site-tile"
+            :class="{ 'is-selected': selectedRssSites.includes(site.id) }"
+            :aria-pressed="selectedRssSites.includes(site.id)"
+            @click="toggleRssSite(site.id)"
           >
-            {{ site.name }}
-          </VChip>
-        </VChipGroup>
+            <VIcon v-if="selectedRssSites.includes(site.id)" icon="mdi-check" size="14" class="mp-site-tile__check" />
+            <span>{{ site.name }}</span>
+          </button>
+        </div>
         <div v-else class="mp-empty-hint">
           <VIcon icon="mdi-access-point-network-off" size="16" class="mp-empty-hint__icon" />
           <span>暂无可用站点，请先在「站点管理」中添加并启用站点</span>
@@ -402,7 +449,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingRssSites"
@@ -417,28 +464,34 @@ useSilentSettingRefresh(
     </VCard>
 
     <div id="sec-sub-autofill" class="mp-setting-anchor">
-      <SubscribeAutoFillSetting :active="props.active" />
+      <SubscribeAutoFillSetting ref="autoFillSettingRef" :active="props.active" />
     </div>
   </div>
 </template>
 
 <style scoped>
-.mp-empty-hint {
+.mp-site-tile-grid {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 14px;
-  border: 1px dashed var(--mp-border-card);
-  border-radius: 8px;
-  background: var(--mp-item-bg);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12.5px;
-  gap: 5px;
-  line-height: 1.5;
+  gap: 8px;
 }
 
-.mp-empty-hint__icon {
-  color: rgba(var(--v-theme-on-surface), 0.45);
+.mp-site-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  color: rgba(var(--v-theme-on-surface), 0.8);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.mp-site-tile.is-selected {
+  color: rgb(var(--v-theme-primary));
+}
+
+.mp-site-tile__check {
+  flex-shrink: 0;
 }
 </style>

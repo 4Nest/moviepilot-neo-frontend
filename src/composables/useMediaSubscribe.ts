@@ -1,7 +1,7 @@
 import { defineAsyncComponent, ref, type Ref } from 'vue'
 import { useToast } from 'vue-toastification'
 import { useChineseText } from '@/composables/useChineseText'
-import api from '@/api'
+import api, { getApiErrorMessage, isRequestCanceledError } from '@/api'
 import { doneNProgress, startNProgress } from '@/api/nprogress'
 import { formatSeason } from '@/@core/utils/formatters'
 import type { MediaInfo, MediaSeason, Subscribe } from '@/api/types'
@@ -10,6 +10,20 @@ import { useConfirm } from '@/composables/useConfirm'
 import { setCachedMediaSubscribeStatus } from '@/utils/mediaStatusCache'
 import { notifySubscribeChanged } from '@/composables/useSubscribeRefresh'
 import { useUserStore } from '@/stores'
+import {
+  hasAuthoritativeMediaId,
+  isExternalDiscoverMedia,
+  matchesSubscribeMedia,
+  normalizeEpisodeGroup,
+  resolveMediaSubscribeIdentity,
+  resolveMediaSubscribeKey,
+  type MediaSubscribeIdentity,
+} from '@/utils/subscribeIdentity'
+import { toBooleanFlag } from '@/utils/subscribeNormalize'
+
+export type { MediaSubscribeIdentity }
+export { hasAuthoritativeMediaId, isExternalDiscoverMedia, normalizeEpisodeGroup }
+export { resolveMediaSubscribeIdentity as getMediaSubscribeIdentity, resolveMediaSubscribeKey as getMediaSubscribeId }
 export type SubscribeMode = 'normal' | 'best_version' | 'best_version_full'
 
 interface SubscribePayload {
@@ -25,11 +39,23 @@ interface SubscribeConfig {
 
 interface AddSubscribeOptions {
   openEditDialog?: boolean
+  episodeGroup?: string
+  manageProgress?: boolean
 }
 
 interface RemoveSubscribeOptions {
   confirm?: boolean
+  episodeGroup?: string
+  manageProgress?: boolean
 }
+
+interface UpdateSubscribeModeOptions {
+  episodeGroup?: string
+  manageProgress?: boolean
+}
+
+export type SubscribedSeasonsByGroup = Record<string, number[]>
+export type SubscribedSeasonModesByGroup = Record<string, SeasonSubscribeModes>
 
 interface UseMediaSubscribeOptions {
   media: () => MediaInfo | undefined
@@ -38,6 +64,8 @@ interface UseMediaSubscribeOptions {
   seasonsSubscribed?: Ref<{ [key: number]: boolean }>
   subscribedSeasons?: Ref<number[]>
   subscribedSeasonModes?: Ref<SeasonSubscribeModes>
+  subscribedSeasonsByGroup?: Ref<SubscribedSeasonsByGroup>
+  subscribedSeasonModesByGroup?: Ref<SubscribedSeasonModesByGroup>
   primarySeason?: () => number | null
   getSubscribeStatusKey?: (season: number | null) => string
   onEditRemove?: () => void
@@ -49,76 +77,87 @@ const SubscribeSeasonDialog = defineAsyncComponent(() => import('@/components/di
 
 export type SeasonSubscribeModes = Record<number, SubscribeMode>
 
-export interface MediaSubscribeIdentity {
-  mediaId: string
-  mediaKey: string
-  source: string
+export interface MediaSubscribedSeasonsSnapshot {
+  matched: Subscribe[]
+  seasonsByGroup: SubscribedSeasonsByGroup
+  modesByGroup: SubscribedSeasonModesByGroup
+  allSeasons: number[]
+  flatModes: SeasonSubscribeModes
 }
 
-const NATIVE_MEDIA_SOURCES = new Set(['themoviedb', 'tmdb', 'douban', 'bangumi', 'anilist'])
+let inFlightSubscribeListPromise: Promise<Subscribe[]> | null = null
 
-/** 判断媒体对象是否已具备任一原生权威源 ID。 */
-export function hasAuthoritativeMediaId(media?: MediaInfo): boolean {
-  if (!media) return false
-  return Boolean(
-    media.tmdb_id ||
-    (media.douban_id && String(media.douban_id).trim()) ||
-    (media.bangumi_id !== undefined && media.bangumi_id !== null && String(media.bangumi_id).trim()) ||
-    media.anilist_id,
-  )
-}
-
-/** 判断媒体是否来自外部探索源（非原生四源且无权威 ID）。 */
-export function isExternalDiscoverMedia(media?: MediaInfo): boolean {
-  if (!media || hasAuthoritativeMediaId(media)) return false
-  const primarySource = (media.source || media.mediaid_prefix || '').trim().toLowerCase()
-  if (!primarySource || NATIVE_MEDIA_SOURCES.has(primarySource)) return false
-  return Boolean(getMediaSubscribeId(media))
-}
-
-/** 按媒体声明的主来源解析订阅身份，避免辅助 ID 覆盖原始识别源。 */
-export function getMediaSubscribeIdentity(media?: MediaInfo): MediaSubscribeIdentity | undefined {
-  if (!media) return undefined
-
-  const normalizeSource = (value?: string) => {
-    const source = (value || '').trim().toLowerCase()
-    return source === 'tmdb' ? 'themoviedb' : source
-  }
-  const sourceIds: Record<string, unknown> = {
-    anilist: media.anilist_id,
-    bangumi: media.bangumi_id,
-    douban: media.douban_id,
-    themoviedb: media.tmdb_id,
-  }
-  const buildIdentity = (identitySource: string, value: unknown): MediaSubscribeIdentity | undefined => {
-    if (value === undefined || value === null || !String(value).trim()) return undefined
-    const mediaId = String(value).trim()
-    const prefix = identitySource === 'themoviedb' ? 'tmdb' : identitySource
-    return {
-      mediaId,
-      mediaKey: `${prefix}:${mediaId}`,
-      source: identitySource,
+/** 查询全量订阅列表并在同周期并发调用间自动去重，避免卡片列表重复请求 GET subscribe/。 */
+function fetchSubscribeListDeduped(): Promise<Subscribe[]> {
+  if (inFlightSubscribeListPromise) return inFlightSubscribeListPromise
+  const promise = api.get('subscribe/') as Promise<Subscribe[]>
+  inFlightSubscribeListPromise = promise
+  const cleanup = () => {
+    if (inFlightSubscribeListPromise === promise) {
+      inFlightSubscribeListPromise = null
     }
   }
-
-  const declaredSources = [media.mediaid_prefix, media.source]
-    .map(normalizeSource)
-    .filter((source, index, sources) => source && sources.indexOf(source) === index)
-  for (const source of declaredSources) {
-    const declaredIdentity = buildIdentity(source, media.media_id ?? sourceIds[source])
-    if (declaredIdentity) return declaredIdentity
-  }
-
-  for (const fallbackSource of ['themoviedb', 'douban', 'bangumi', 'anilist']) {
-    const fallbackIdentity = buildIdentity(fallbackSource, sourceIds[fallbackSource])
-    if (fallbackIdentity) return fallbackIdentity
-  }
-  return undefined
+  promise.then(cleanup, cleanup)
+  return promise
 }
 
-// 生成跨媒体源稳定的订阅媒体标识。
-export function getMediaSubscribeId(media?: MediaInfo) {
-  return getMediaSubscribeIdentity(media)?.mediaKey ?? ''
+/** 按剧集组维度归类电视剧已订阅季及对应订阅模式，避免跨剧集组状态串扰。 */
+export function buildSubscribedSeasonsByGroup(subscribes: Subscribe[]): {
+  seasonsByGroup: SubscribedSeasonsByGroup
+  modesByGroup: SubscribedSeasonModesByGroup
+} {
+  const seasonSets = new Map<string, Set<number>>()
+  const modesByGroup: SubscribedSeasonModesByGroup = {}
+
+  for (const item of subscribes) {
+    if (item.season === undefined || item.season === null) continue
+    const groupKey = normalizeEpisodeGroup(item.episode_group)
+    let set = seasonSets.get(groupKey)
+    if (!set) {
+      set = new Set<number>()
+      seasonSets.set(groupKey, set)
+    }
+    set.add(item.season)
+    if (!modesByGroup[groupKey]) modesByGroup[groupKey] = {}
+    modesByGroup[groupKey][item.season] = getSubscribeMode(item)
+  }
+
+  const seasonsByGroup: SubscribedSeasonsByGroup = {}
+  seasonSets.forEach((set, groupKey) => {
+    seasonsByGroup[groupKey] = [...set].sort((a, b) => a - b)
+  })
+  return { seasonsByGroup, modesByGroup }
+}
+
+/** 从订阅列表中筛选指定电视剧媒体的全部已订阅季与模式（统一跨源身份匹配口径）。 */
+export function collectMediaSubscribedSeasons(
+  subscribes: Subscribe[],
+  media: MediaInfo,
+): MediaSubscribedSeasonsSnapshot {
+  const matched = subscribes.filter(
+    item =>
+      item.type === '电视剧' && item.season !== undefined && item.season !== null && matchesSubscribeMedia(item, media),
+  )
+  const { seasonsByGroup, modesByGroup } = buildSubscribedSeasonsByGroup(matched)
+  const allSeasons = [...new Set(matched.map(item => item.season as number))].sort((a, b) => a - b)
+  const flatModes = matched.reduce<SeasonSubscribeModes>((acc, item) => {
+    if (item.season !== undefined) acc[item.season] = getSubscribeMode(item)
+    return acc
+  }, {})
+
+  return {
+    matched,
+    seasonsByGroup,
+    modesByGroup,
+    allSeasons,
+    flatModes,
+  }
+}
+
+/** 统一拉取并聚合指定电视剧媒体的已订阅季快照（供卡片、详情页、原生插件与外部源解析共用）。 */
+export async function fetchMediaSubscribedSeasons(media: MediaInfo): Promise<MediaSubscribedSeasonsSnapshot> {
+  const subscribes = await fetchSubscribeListDeduped()
+  return collectMediaSubscribedSeasons(Array.isArray(subscribes) ? subscribes : [], media)
 }
 
 // 将订阅模式转换为后端订阅字段。
@@ -129,16 +168,11 @@ function getSubscribePayload(mode: SubscribeMode): SubscribePayload {
   }
 }
 
-// 兼容布尔值和数字、字符串形式的开关值。
-function isEnabledFlag(value: unknown) {
-  return value === true || value === 1 || value === '1'
-}
-
 // 从订阅字段解析统一的订阅模式。
 export function getSubscribeMode(subscribe: { best_version?: unknown; best_version_full?: unknown }): SubscribeMode {
-  if (!isEnabledFlag(subscribe.best_version)) return 'normal'
+  if (!toBooleanFlag(subscribe.best_version)) return 'normal'
 
-  return isEnabledFlag(subscribe.best_version_full) ? 'best_version_full' : 'best_version'
+  return toBooleanFlag(subscribe.best_version_full) ? 'best_version_full' : 'best_version'
 }
 
 // 从默认订阅配置解析订阅模式。
@@ -156,16 +190,6 @@ function getModeName(t: ReturnType<typeof useI18n>['t'], mode: SubscribeMode) {
   return t('dialog.subscribeMode.bestVersionFull')
 }
 
-// 从变更请求异常中提取可展示消息，并为非标准错误提供稳定兜底。
-function getRequestErrorMessage(error: unknown, fallback: string) {
-  if (typeof error === 'object' && error !== null) {
-    const responseMessage = (error as { response?: { data?: { message?: unknown } } }).response?.data?.message
-    if (typeof responseMessage === 'string' && responseMessage) return responseMessage
-  }
-  if (error instanceof Error && error.message) return error.message
-  return fallback
-}
-
 function mergeResolvedMedia(origin: MediaInfo, resolved: MediaInfo): MediaInfo {
   return {
     ...origin,
@@ -181,32 +205,27 @@ function mergeResolvedMedia(origin: MediaInfo, resolved: MediaInfo): MediaInfo {
   }
 }
 
-function matchesTargetSubscribe(subscribe: Subscribe, target: MediaInfo): boolean {
-  const targetKey = getMediaSubscribeId(target)
-  const structuredKey =
-    subscribe.media_source && subscribe.media_id
-      ? `${subscribe.media_source === 'themoviedb' ? 'tmdb' : subscribe.media_source}:${subscribe.media_id}`
-      : ''
-  if (targetKey && (targetKey === structuredKey || targetKey === subscribe.mediaid)) return true
-
-  const idPairs: Array<[unknown, unknown]> = [
-    [target.tmdb_id, subscribe.tmdbid],
-    [target.douban_id, subscribe.doubanid],
-    [target.bangumi_id, subscribe.bangumiid],
-    [target.anilist_id, subscribe.anilistid],
-  ]
-  return idPairs.some(([left, right]) => Boolean(left && right && String(left) === String(right)))
-}
-
 // 封装媒体卡片与详情页共用的订阅交互。
 export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
   const { t } = useChineseText()
   const $toast = useToast()
   const createConfirm = useConfirm()
   const episodeGroup = ref('')
+  const internalSeasonsByGroup = ref<SubscribedSeasonsByGroup>({})
+  const internalSeasonModesByGroup = ref<SubscribedSeasonModesByGroup>({})
+  let hasInternalGroupTracking = false
+  let lastOpenedGroupKey: string | null = null
   const route = useRoute()
   const userStore = useUserStore()
   let activeResolvedMedia: { origin: MediaInfo; resolved: MediaInfo } | null = null
+
+  function getActiveSeasonsByGroupRef() {
+    return options.subscribedSeasonsByGroup ?? (hasInternalGroupTracking ? internalSeasonsByGroup : undefined)
+  }
+
+  function getActiveSeasonModesByGroupRef() {
+    return options.subscribedSeasonModesByGroup ?? (hasInternalGroupTracking ? internalSeasonModesByGroup : undefined)
+  }
 
   // 获取调用方原始当前媒体。
   function originMedia() {
@@ -222,12 +241,12 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
 
   // 获取原始媒体的统一订阅标识（用于卡片初始状态检测）。
   function getOriginMediaId() {
-    return getMediaSubscribeId(originMedia())
+    return resolveMediaSubscribeKey(originMedia())
   }
 
   // 获取当前生效目标媒体的统一订阅标识。
   function getMediaId() {
-    return getMediaSubscribeId(currentMedia())
+    return resolveMediaSubscribeKey(currentMedia())
   }
 
   // 获取主订阅入口默认对应的季号。
@@ -250,7 +269,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     }
 
     try {
-      const resolved: MediaInfo = await api.get(`media/${getMediaSubscribeId(origin)}`, {
+      const resolved: MediaInfo = await api.get(`media/${resolveMediaSubscribeKey(origin)}`, {
         params: {
           type_name: origin.type,
           title: origin.title,
@@ -261,20 +280,35 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
         const merged = mergeResolvedMedia(origin, resolved)
         activeResolvedMedia = { origin, resolved: merged }
 
-        if (merged.type === '电视剧' && (options.subscribedSeasons || options.subscribedSeasonModes)) {
+        if (
+          merged.type === '电视剧' &&
+          (options.subscribedSeasons ||
+            options.subscribedSeasonModes ||
+            options.subscribedSeasonsByGroup ||
+            options.subscribedSeasonModesByGroup)
+        ) {
           try {
-            const subscribes: Subscribe[] = await api.get('subscribe/')
-            const matched = subscribes.filter(
-              item => item.type === '电视剧' && item.season !== undefined && matchesTargetSubscribe(item, merged),
-            )
+            const snapshot = await fetchMediaSubscribedSeasons(merged)
+            if (options.subscribedSeasonsByGroup) {
+              options.subscribedSeasonsByGroup.value = snapshot.seasonsByGroup
+            } else {
+              internalSeasonsByGroup.value = snapshot.seasonsByGroup
+              hasInternalGroupTracking = true
+            }
+            if (options.subscribedSeasonModesByGroup) {
+              options.subscribedSeasonModesByGroup.value = snapshot.modesByGroup
+            } else {
+              internalSeasonModesByGroup.value = snapshot.modesByGroup
+            }
+            const defaultSeasons = snapshot.seasonsByGroup[''] ?? []
             if (options.subscribedSeasons) {
-              options.subscribedSeasons.value = matched.map(item => item.season as number).sort((a, b) => a - b)
+              options.subscribedSeasons.value = defaultSeasons.length > 0 ? defaultSeasons : snapshot.allSeasons
             }
             if (options.subscribedSeasonModes) {
-              options.subscribedSeasonModes.value = matched.reduce<SeasonSubscribeModes>((acc, item) => {
-                if (item.season !== undefined) acc[item.season] = getSubscribeMode(item)
-                return acc
-              }, {})
+              options.subscribedSeasonModes.value =
+                Object.keys(snapshot.modesByGroup[''] ?? {}).length > 0
+                  ? { ...(snapshot.modesByGroup[''] ?? {}) }
+                  : snapshot.flatModes
             }
           } catch {
             // 订阅列表辅助同步失败不阻断主订阅弹窗
@@ -290,24 +324,68 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     return { media: origin, wasExternalResolved: false }
   }
 
-  // 同步调用方状态和订阅状态缓存。
-  function updateSubscribeStatus(season: number | null, subscribed: boolean, mode: SubscribeMode = 'normal') {
+  // 同步调用方状态和订阅状态缓存（按剧集组维度隔离，避免跨剧集组误覆盖）。
+  function updateSubscribeStatus(
+    season: number | null,
+    subscribed: boolean,
+    mode: SubscribeMode = 'normal',
+    groupId = '',
+  ) {
     const media = currentMedia()
+    const groupKey = normalizeEpisodeGroup(groupId)
 
     if (media?.type === '电影' || season === null) {
       if (options.isSubscribed) options.isSubscribed.value = subscribed
     } else {
-      if (options.seasonsSubscribed) options.seasonsSubscribed.value[season] = subscribed
-      else if (options.subscribedSeasons) {
-        const nextSeasons = new Set(options.subscribedSeasons.value)
-        if (subscribed) nextSeasons.add(season)
-        else nextSeasons.delete(season)
-        options.subscribedSeasons.value = [...nextSeasons].sort((a, b) => a - b)
+      const seasonsByGroupRef = getActiveSeasonsByGroupRef()
+      const modesByGroupRef = getActiveSeasonModesByGroupRef()
+
+      if (seasonsByGroupRef) {
+        const nextByGroup: SubscribedSeasonsByGroup = { ...seasonsByGroupRef.value }
+        const nextGroupSeasons = new Set(nextByGroup[groupKey] ?? [])
+        if (subscribed) nextGroupSeasons.add(season)
+        else nextGroupSeasons.delete(season)
+        if (nextGroupSeasons.size > 0) {
+          nextByGroup[groupKey] = [...nextGroupSeasons].sort((a, b) => a - b)
+        } else {
+          delete nextByGroup[groupKey]
+        }
+        seasonsByGroupRef.value = nextByGroup
+      }
+
+      if (modesByGroupRef) {
+        const nextModesByGroup: SubscribedSeasonModesByGroup = { ...modesByGroupRef.value }
+        const nextGroupModes: SeasonSubscribeModes = { ...(nextModesByGroup[groupKey] ?? {}) }
+        if (subscribed) nextGroupModes[season] = mode
+        else delete nextGroupModes[season]
+        if (Object.keys(nextGroupModes).length > 0) {
+          nextModesByGroup[groupKey] = nextGroupModes
+        } else {
+          delete nextModesByGroup[groupKey]
+        }
+        modesByGroupRef.value = nextModesByGroup
+      }
+
+      if (options.seasonsSubscribed && (!seasonsByGroupRef || groupKey === '')) {
+        options.seasonsSubscribed.value[season] = subscribed
+      } else if (options.subscribedSeasons) {
+        if (seasonsByGroupRef) {
+          const unionSeasons = new Set<number>()
+          Object.values(seasonsByGroupRef.value).forEach(list => list.forEach(s => unionSeasons.add(s)))
+          options.subscribedSeasons.value = [...unionSeasons].sort((a, b) => a - b)
+        } else {
+          const nextSeasons = new Set(options.subscribedSeasons.value)
+          if (subscribed) nextSeasons.add(season)
+          else nextSeasons.delete(season)
+          options.subscribedSeasons.value = [...nextSeasons].sort((a, b) => a - b)
+        }
       }
 
       if (options.isSubscribed) {
         if (subscribed) {
           options.isSubscribed.value = true
+        } else if (seasonsByGroupRef) {
+          options.isSubscribed.value = Object.values(seasonsByGroupRef.value).some(list => list.length > 0)
         } else if (options.seasonsSubscribed) {
           options.isSubscribed.value = Object.values(options.seasonsSubscribed.value).some(Boolean)
         } else if (options.subscribedSeasons) {
@@ -318,10 +396,20 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
       }
 
       if (options.subscribedSeasonModes) {
-        const nextModes = { ...options.subscribedSeasonModes.value }
-        if (subscribed) nextModes[season] = mode
-        else delete nextModes[season]
-        options.subscribedSeasonModes.value = nextModes
+        if (modesByGroupRef) {
+          const nextModes: SeasonSubscribeModes = {}
+          Object.values(modesByGroupRef.value).forEach(groupModes => {
+            Object.entries(groupModes).forEach(([key, value]) => {
+              nextModes[Number(key)] = value
+            })
+          })
+          options.subscribedSeasonModes.value = nextModes
+        } else {
+          const nextModes = { ...options.subscribedSeasonModes.value }
+          if (subscribed) nextModes[season] = mode
+          else delete nextModes[season]
+          options.subscribedSeasonModes.value = nextModes
+        }
       }
     }
 
@@ -331,18 +419,21 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
   }
 
   // 打开已创建订阅的编辑弹窗。
-  function openSubscribeEditDialog(subid: number, season: number | null, mode: SubscribeMode) {
+  function openSubscribeEditDialog(subid: number, season: number | null, mode: SubscribeMode, groupId = '') {
     openSharedDialog(
       SubscribeEditDialog,
       { subid },
       {
         save: (subscribe?: Subscribe) => {
           const savedSeason = currentMedia()?.type === '电影' ? null : (subscribe?.season ?? season)
-          if (savedSeason !== season) updateSubscribeStatus(season, false)
-          updateSubscribeStatus(savedSeason, true, subscribe ? getSubscribeMode(subscribe) : mode)
+          const savedGroup = normalizeEpisodeGroup(subscribe?.episode_group ?? groupId)
+          if (savedSeason !== season || savedGroup !== normalizeEpisodeGroup(groupId)) {
+            updateSubscribeStatus(season, false, mode, groupId)
+          }
+          updateSubscribeStatus(savedSeason, true, subscribe ? getSubscribeMode(subscribe) : mode, savedGroup)
         },
         remove: () => {
-          updateSubscribeStatus(season, false)
+          updateSubscribeStatus(season, false, mode, groupId)
           options.onEditRemove?.()
         },
       },
@@ -374,15 +465,25 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     const defaultSubscribeConfig = await queryDefaultSubscribeConfig()
     const resolvedSelectedSeason =
       selectedSeason !== undefined ? selectedSeason : wasExternalResolved ? (origin.season ?? media.season) : undefined
+    const normalizedInitialGroup = normalizeEpisodeGroup(initialEpisodeGroup)
+    lastOpenedGroupKey = normalizedInitialGroup
+    const seasonsByGroupRef = getActiveSeasonsByGroupRef()
+    const modesByGroupRef = getActiveSeasonModesByGroupRef()
 
     openSharedDialog(
       SubscribeSeasonDialog,
       {
         media,
         selectedSeason: resolvedSelectedSeason,
-        initialEpisodeGroup,
-        subscribedSeasons: options.subscribedSeasons?.value ?? [],
-        subscribedSeasonModes: options.subscribedSeasonModes?.value ?? {},
+        initialEpisodeGroup: normalizedInitialGroup,
+        subscribedSeasons: seasonsByGroupRef
+          ? (seasonsByGroupRef.value[normalizedInitialGroup] ?? [])
+          : (options.subscribedSeasons?.value ?? []),
+        subscribedSeasonModes: modesByGroupRef
+          ? (modesByGroupRef.value[normalizedInitialGroup] ?? {})
+          : (options.subscribedSeasonModes?.value ?? {}),
+        ...(seasonsByGroupRef ? { subscribedSeasonsByGroup: seasonsByGroupRef.value } : {}),
+        ...(modesByGroupRef ? { subscribedSeasonModesByGroup: modesByGroupRef.value } : {}),
         defaultSubscribeMode: getSubscribeConfigMode(defaultSubscribeConfig),
       },
       {
@@ -434,10 +535,13 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
   ) {
     const media = currentMedia()
     if (!media) return
-    const identity = getMediaSubscribeIdentity(media)
+    const identity = resolveMediaSubscribeIdentity(media)
     const originPath = route.fullPath
+    const targetEpisodeGroup =
+      media.type === '电影' ? '' : normalizeEpisodeGroup(addOptions.episodeGroup ?? episodeGroup.value)
+    const manageProgress = addOptions.manageProgress ?? true
 
-    startNProgress()
+    if (manageProgress) startNProgress()
     try {
       const result: { [key: string]: any } = await api.post(
         'subscribe/',
@@ -454,7 +558,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
           mediaid: identity?.mediaKey ?? '',
           season: media.type === '电影' ? null : season,
           ...payload,
-          episode_group: episodeGroup.value,
+          episode_group: targetEpisodeGroup,
         },
         { cancelOnNavigation: false },
       )
@@ -468,7 +572,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
         return
       }
       if (result.success) {
-        updateSubscribeStatus(subscribeSeason, true, subscribeMode)
+        updateSubscribeStatus(subscribeSeason, true, subscribeMode, targetEpisodeGroup)
         notifySubscribeChanged()
       }
 
@@ -488,24 +592,25 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
       ) {
         const subscribeConfig = await queryDefaultSubscribeConfig()
         if (route.fullPath === originPath && subscribeConfig?.show_edit_dialog && result.data?.id) {
-          openSubscribeEditDialog(result.data.id, subscribeSeason, subscribeMode)
+          openSubscribeEditDialog(result.data.id, subscribeSeason, subscribeMode, targetEpisodeGroup)
         }
       }
     } catch (error) {
+      if (isRequestCanceledError(error)) return
       console.error(error)
       showSubscribeAddToast(
         false,
         media.title ?? '',
         season,
-        getRequestErrorMessage(error, t('subscribe.requestFailed')),
+        getApiErrorMessage(error) || t('subscribe.requestFailed'),
         payload.best_version ?? 0,
       )
     } finally {
-      doneNProgress()
+      if (manageProgress) doneNProgress()
     }
   }
 
-  // 删除指定季的订阅（附带 title 供外部探索源按标题兜底取消）。
+  // 删除指定季与剧集组的订阅（附带 title 与 type 供后端隔离与非 TMDB 标题回退取消）。
   async function removeSubscribe(season: number | null = null, removeOptions: RemoveSubscribeOptions = {}) {
     if (removeOptions.confirm ?? true) {
       const confirmed = await createConfirm({
@@ -519,18 +624,27 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     if (!media) return
     let title = media.title ?? ''
     if (media.type !== '电影' && season !== null) title = `${title} ${formatSeason(season.toString())}`
+    const targetEpisodeGroup =
+      media.type === '电影' ? '' : normalizeEpisodeGroup(removeOptions.episodeGroup ?? episodeGroup.value)
+    const manageProgress = removeOptions.manageProgress ?? true
 
-    startNProgress()
+    if (manageProgress) startNProgress()
     try {
+      const params: Record<string, unknown> = {
+        season: media.type === '电影' ? null : season,
+        title: media.title,
+        type: media.type,
+      }
+      if (media.type !== '电影') {
+        params.episode_group = targetEpisodeGroup
+      }
       const result: { [key: string]: any } = await api.delete(`subscribe/media/${getMediaId()}`, {
-        params: {
-          season: media.type === '电影' ? null : season,
-          title: media.title,
-        },
+        params,
       })
 
       if (result.success) {
-        updateSubscribeStatus(media.type === '电影' ? null : season, false)
+        updateSubscribeStatus(media.type === '电影' ? null : season, false, 'normal', targetEpisodeGroup)
+        notifySubscribeChanged()
         $toast.success(`${title} ${t('subscribe.cancelSuccess')}`)
       } else {
         $toast.error(
@@ -538,25 +652,32 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
         )
       }
     } catch (error) {
+      if (isRequestCanceledError(error)) return
       console.error(error)
       $toast.error(
         `${title} ${t('subscribe.cancelFailed', {
-          message: getRequestErrorMessage(error, t('subscribe.requestFailed')),
+          message: getApiErrorMessage(error) || t('subscribe.requestFailed'),
         })}`,
       )
     } finally {
-      doneNProgress()
+      if (manageProgress) doneNProgress()
     }
   }
 
   // 检查当前媒体指定季是否已订阅。
-  async function checkSubscribe(season: number | null = null) {
+  async function checkSubscribe(season: number | null = null, targetEpisodeGroup?: string) {
     try {
+      const origin = originMedia()
+      const params: Record<string, unknown> = {
+        season,
+        title: origin?.title,
+        type: origin?.type,
+      }
+      if (origin?.type !== '电影' && targetEpisodeGroup !== undefined) {
+        params.episode_group = normalizeEpisodeGroup(targetEpisodeGroup)
+      }
       const result: Subscribe = await api.get(`subscribe/media/${getOriginMediaId()}`, {
-        params: {
-          season,
-          title: originMedia()?.title,
-        },
+        params,
       })
 
       return Boolean(result.id)
@@ -567,14 +688,20 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     }
   }
 
-  // 查询当前媒体指定季的订阅记录。
-  async function querySubscribe(season: number | null = null) {
+  // 查询当前媒体指定季和剧集组的订阅记录。
+  async function querySubscribe(season: number | null = null, targetEpisodeGroup?: string) {
     try {
+      const media = currentMedia()
+      const params: Record<string, unknown> = {
+        season,
+        title: media?.title,
+        type: media?.type,
+      }
+      if (media?.type !== '电影') {
+        params.episode_group = normalizeEpisodeGroup(targetEpisodeGroup ?? episodeGroup.value)
+      }
       const result: Subscribe = await api.get(`subscribe/media/${getMediaId()}`, {
-        params: {
-          season,
-          title: currentMedia()?.title,
-        },
+        params,
       })
 
       return result.id ? result : null
@@ -586,27 +713,51 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
   }
 
   // 更新已有单季订阅的模式。
-  async function updateSubscribeMode(season: number, mode: SubscribeMode) {
+  async function updateSubscribeMode(
+    season: number,
+    mode: SubscribeMode,
+    updateOptions: UpdateSubscribeModeOptions = {},
+  ) {
+    // 后端 PUT subscribe/ 仅限管理员，防御性拦截非超管避免触发 403 强制登出。
+    if (!userStore.superUser) return
     const media = currentMedia()
     if (!media) return
     const title = `${media.title ?? ''} ${formatSeason(season.toString())}`
+    const targetEpisodeGroup = normalizeEpisodeGroup(updateOptions.episodeGroup ?? episodeGroup.value)
+    const manageProgress = updateOptions.manageProgress ?? true
 
-    startNProgress()
+    if (manageProgress) startNProgress()
     try {
-      const subscribe = await querySubscribe(season)
+      const subscribe = await querySubscribe(season, targetEpisodeGroup)
       if (!subscribe?.id) {
         $toast.error(`${media.title ?? ''} ${formatSeason(season.toString())} ${t('subscribe.notFound')}`)
         return
       }
 
       const payload = getSubscribePayload(mode)
+      const versionRules = subscribe.version_rules
+      const syncedVersionRules =
+        Array.isArray(versionRules) && versionRules.length > 0
+          ? versionRules.map(rule => {
+              if (!rule.enabled) return rule
+              return {
+                ...rule,
+                settings: {
+                  ...rule.settings,
+                  ...payload,
+                },
+              }
+            })
+          : undefined
       const result: { [key: string]: any } = await api.put('subscribe/', {
         ...subscribe,
         ...payload,
+        ...(syncedVersionRules ? { version_rules: syncedVersionRules } : {}),
       })
 
       if (result.success) {
-        updateSubscribeStatus(season, true, mode)
+        updateSubscribeStatus(season, true, mode, targetEpisodeGroup)
+        notifySubscribeChanged()
         $toast.success(`${title} ${t('subscribe.modeUpdateSuccess', { mode: getModeName(t, mode) })}`)
       } else {
         $toast.error(
@@ -617,26 +768,34 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
         )
       }
     } catch (error) {
+      if (isRequestCanceledError(error)) return
       console.error(error)
       $toast.error(
         `${title} ${t('subscribe.addFailed', {
           name: getModeName(t, mode),
-          message: getRequestErrorMessage(error, t('subscribe.requestFailed')),
+          message: getApiErrorMessage(error) || t('subscribe.requestFailed'),
         })}`,
       )
     } finally {
-      doneNProgress()
+      if (manageProgress) doneNProgress()
     }
   }
 
   // 处理单季订阅入口，未订阅时将当前剧集组带入季选择弹窗。
   function handleSeasonSubscribe(season: number, initialEpisodeGroup = '') {
-    if (options.seasonsSubscribed?.value[season]) {
-      removeSubscribe(season)
+    const normalizedGroup = normalizeEpisodeGroup(initialEpisodeGroup)
+    const seasonsByGroupRef = getActiveSeasonsByGroupRef()
+    const isCurrentGroupSubscribed = seasonsByGroupRef
+      ? (seasonsByGroupRef.value[normalizedGroup] ?? []).includes(season)
+      : Boolean(options.seasonsSubscribed?.value[season])
+
+    if (isCurrentGroupSubscribed) {
+      void removeSubscribe(season, { episodeGroup: normalizedGroup })
       return
     }
 
-    void openSubscribeSeasonDialog(season, initialEpisodeGroup)
+    episodeGroup.value = ''
+    void openSubscribeSeasonDialog(season, normalizedGroup)
   }
 
   // 处理媒体主订阅入口，电视剧统一进入季选择弹窗。
@@ -644,6 +803,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     const origin = originMedia()
     if (!origin) return
 
+    episodeGroup.value = ''
     const season = origin.type === '电影' ? null : getPrimarySeason()
 
     if (origin.type === '电视剧') {
@@ -652,7 +812,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     }
 
     if (options.isSubscribed?.value) {
-      await removeSubscribe(season)
+      await removeSubscribe(season, { episodeGroup: '' })
       return
     }
 
@@ -660,11 +820,11 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     if (!currentMedia()) return
 
     if (options.isExists?.()) {
-      openSubscribeModeDialog(['normal', 'best_version'], payload => addSubscribe(null, payload))
+      openSubscribeModeDialog(['normal', 'best_version'], payload => addSubscribe(null, payload, { episodeGroup: '' }))
       return
     }
 
-    await addSubscribe(null)
+    await addSubscribe(null, {}, { episodeGroup: '' })
   }
 
   // 根据是否指定季号分发主订阅或单季订阅操作。
@@ -677,16 +837,31 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     void handlePrimarySubscribe()
   }
 
-  // 批量对齐弹窗中选择的季、订阅模式和当前订阅状态。
-  function subscribeSeasons(
+  // 批量对齐弹窗中选择的季、订阅模式和当前剧集组的订阅状态（受控串行执行并统一维护 NProgress）。
+  async function subscribeSeasons(
     seasons: MediaSeason[] = [],
     seasonExistsStates: { [key: number]: number } = {},
     groupId = '',
     seasonModes: SubscribeMode | SeasonSubscribeModes = 'normal',
     visibleSeasonNumbers: number[] = [],
   ) {
-    episodeGroup.value = groupId
-    const subscribedSeasonSet = new Set(options.subscribedSeasons?.value ?? [])
+    const targetGroup = normalizeEpisodeGroup(groupId)
+    episodeGroup.value = targetGroup
+
+    const seasonsByGroupRef = getActiveSeasonsByGroupRef()
+    const modesByGroupRef = getActiveSeasonModesByGroupRef()
+    const groupScopedSeasons = seasonsByGroupRef
+      ? (seasonsByGroupRef.value[targetGroup] ?? [])
+      : lastOpenedGroupKey !== null && targetGroup !== lastOpenedGroupKey
+        ? []
+        : (options.subscribedSeasons?.value ?? [])
+    const groupScopedModes = modesByGroupRef
+      ? (modesByGroupRef.value[targetGroup] ?? {})
+      : lastOpenedGroupKey !== null && targetGroup !== lastOpenedGroupKey
+        ? {}
+        : (options.subscribedSeasonModes?.value ?? {})
+
+    const subscribedSeasonSet = new Set(groupScopedSeasons)
     const selectedSeasonSet = new Set(
       seasons
         .map(season => season.season_number)
@@ -700,36 +875,60 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     const seasonsToUnsubscribe = [...subscribedSeasonSet].filter(
       season => visibleSeasonSet.has(season) && !selectedSeasonSet.has(season),
     )
-    const seasonsToUpdateMode = seasons.filter(season => {
-      const seasonNumber = season.season_number ?? null
-      if (seasonNumber === null || !subscribedSeasonSet.has(seasonNumber)) return false
+    const seasonsToUpdateMode = userStore.superUser
+      ? seasons.filter(season => {
+          const seasonNumber = season.season_number ?? null
+          if (seasonNumber === null || !subscribedSeasonSet.has(seasonNumber)) return false
 
-      const nextMode = typeof seasonModes === 'string' ? seasonModes : (seasonModes[seasonNumber] ?? 'normal')
-      return (options.subscribedSeasonModes?.value[seasonNumber] ?? 'normal') !== nextMode
-    })
+          const nextMode = typeof seasonModes === 'string' ? seasonModes : (seasonModes[seasonNumber] ?? 'normal')
+          return (groupScopedModes[seasonNumber] ?? 'normal') !== nextMode
+        })
+      : []
 
-    seasonsToUnsubscribe.forEach(season => {
-      removeSubscribe(season, { confirm: false })
-    })
+    const hasOperations =
+      seasonsToUnsubscribe.length > 0 || seasonsToUpdateMode.length > 0 || seasonsToSubscribe.length > 0
+    if (!hasOperations) {
+      episodeGroup.value = ''
+      return
+    }
 
-    seasonsToUpdateMode.forEach(season => {
-      const seasonNumber = season.season_number ?? null
-      if (seasonNumber === null) return
+    startNProgress()
+    try {
+      for (const season of seasonsToUnsubscribe) {
+        await removeSubscribe(season, {
+          confirm: false,
+          episodeGroup: targetGroup,
+          manageProgress: false,
+        })
+      }
 
-      const mode = typeof seasonModes === 'string' ? seasonModes : (seasonModes[seasonNumber] ?? 'normal')
-      updateSubscribeMode(seasonNumber, mode)
-    })
+      for (const season of seasonsToUpdateMode) {
+        const seasonNumber = season.season_number ?? null
+        if (seasonNumber === null) continue
 
-    seasonsToSubscribe.forEach(season => {
-      const seasonNumber = season.season_number ?? null
-      if (seasonNumber === null) return
+        const mode = typeof seasonModes === 'string' ? seasonModes : (seasonModes[seasonNumber] ?? 'normal')
+        await updateSubscribeMode(seasonNumber, mode, {
+          episodeGroup: targetGroup,
+          manageProgress: false,
+        })
+      }
 
-      const mode = typeof seasonModes === 'string' ? seasonModes : (seasonModes[seasonNumber] ?? 'normal')
-      const payload = getSubscribePayload(mode)
-      addSubscribe(seasonNumber, payload, {
-        openEditDialog: seasonsToSubscribe.length === 1 && seasonsToUnsubscribe.length === 0,
-      })
-    })
+      for (const season of seasonsToSubscribe) {
+        const seasonNumber = season.season_number ?? null
+        if (seasonNumber === null) continue
+
+        const mode = typeof seasonModes === 'string' ? seasonModes : (seasonModes[seasonNumber] ?? 'normal')
+        const payload = getSubscribePayload(mode)
+        await addSubscribe(seasonNumber, payload, {
+          episodeGroup: targetGroup,
+          manageProgress: false,
+          openEditDialog: seasonsToSubscribe.length === 1 && seasonsToUnsubscribe.length === 0,
+        })
+      }
+    } finally {
+      episodeGroup.value = ''
+      doneNProgress()
+    }
   }
 
   return {

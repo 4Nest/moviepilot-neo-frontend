@@ -200,9 +200,9 @@ const displayWarnings = computed<string[]>(() => {
 
 <style scoped>
 .search-diagnostics {
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 12px;
-  background: rgba(var(--v-theme-on-surface), 0.025);
+  border: none;
+  border-radius: 10px;
+  background: var(--mp-surface-recessed, rgba(var(--v-theme-on-surface), 0.028));
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 12px;
   line-height: 1.6;

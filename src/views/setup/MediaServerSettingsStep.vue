@@ -1,13 +1,10 @@
 <script lang="ts" setup>
-import { useTheme } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
 import { useSetupWizard } from '@/composables/useSetupWizard'
 import api from '@/api'
 import { getLogoUrl } from '@/utils/imageUtils'
 
 const { t } = useI18n()
-const { global: globalTheme } = useTheme()
-const isDark = computed(() => Boolean(globalTheme?.current?.value?.dark))
 const { wizardData, selectMediaServer, validationErrors, savedMediaServerNames } = useSetupWizard()
 
 // 同步媒体库选项
@@ -86,13 +83,8 @@ watch(
       <p class="setup-step-desc">{{ t('setupWizard.mediaServer.description') }}</p>
     </div>
 
-    <VAlert type="info" variant="tonal" density="compact" class="setup-step-alert mb-3">
-      <div class="setup-step-alert__title">{{ t('setupWizard.mediaServer.info') }}</div>
-      <div class="setup-step-alert__desc">{{ t('setupWizard.mediaServer.infoDesc') }}</div>
-    </VAlert>
-
     <!-- 媒体服务器选择 -->
-    <div class="setup-section">
+    <div class="mp-section setup-section">
       <div class="setup-section__label">{{ t('setupWizard.mediaServer.type') }}</div>
       <div class="setup-choice-grid setup-choice-grid--6">
         <button
@@ -106,11 +98,11 @@ watch(
           ]"
           :key="srv.type"
           type="button"
-          class="setup-choice-card"
+          class="mp-selectable-tile setup-choice-card"
           :class="{ 'is-selected': wizardData.mediaServer.type === srv.type }"
           @click="selectMediaServerWithLibrary(srv.type)"
         >
-          <span class="setup-choice-card__logo" :class="{ 'setup-choice-card__logo--dark': isDark }" aria-hidden="true">
+          <span class="setup-choice-card__logo" aria-hidden="true">
             <VImg
               :src="getLogoUrl(srv.type)"
               height="36"
@@ -127,7 +119,7 @@ watch(
     </div>
 
     <!-- 媒体服务器配置 -->
-    <div v-if="wizardData.mediaServer.type" class="setup-step-panel mt-3">
+    <div v-if="wizardData.mediaServer.type" class="mp-section setup-step-panel">
       <VForm @submit.prevent="() => {}">
         <VRow v-if="wizardData.mediaServer.type === 'emby'">
           <VCol cols="12" md="6">
@@ -135,10 +127,8 @@ watch(
               v-model="wizardData.mediaServer.name"
               :label="t('common.name')"
               :placeholder="t('mediaserver.nameRequired')"
-              :hint="t('mediaserver.serverAlias')"
               :error="validationErrors.mediaServer.name"
               :error-messages="validationErrors.mediaServer.name ? [t('mediaserver.nameRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-label"
               required
@@ -149,10 +139,8 @@ watch(
               v-model="wizardData.mediaServer.config.host"
               :label="t('mediaserver.host')"
               :placeholder="t('mediaserver.hostPlaceholder')"
-              :hint="t('mediaserver.hostHint')"
               :error="validationErrors.mediaServer.host"
               :error-messages="validationErrors.mediaServer.host ? [t('mediaserver.hostRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-server"
               required
@@ -164,7 +152,6 @@ watch(
               :label="t('mediaserver.playHost')"
               :placeholder="t('mediaserver.playHostPlaceholder')"
               :hint="t('mediaserver.playHostHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-play-network"
             />
@@ -173,8 +160,6 @@ watch(
             <VTextField
               v-model="wizardData.mediaServer.config.username"
               :label="t('mediaserver.username')"
-              :hint="t('mediaserver.usernameHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-account"
             />
@@ -186,7 +171,6 @@ watch(
               :hint="t('mediaserver.embyApiKeyHint')"
               :error="validationErrors.mediaServer.apikey"
               :error-messages="validationErrors.mediaServer.apikey ? [t('mediaserver.apiKeyRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-key"
               required
@@ -201,7 +185,6 @@ watch(
               multiple
               clearable
               :hint="t('mediaserver.syncLibrariesHint')"
-              persistent-hint
               active
               append-inner-icon="mdi-refresh"
               prepend-inner-icon="mdi-library"
@@ -215,10 +198,8 @@ watch(
               v-model="wizardData.mediaServer.name"
               :label="t('common.name')"
               :placeholder="t('mediaserver.nameRequired')"
-              :hint="t('mediaserver.serverAlias')"
               :error="validationErrors.mediaServer.name"
               :error-messages="validationErrors.mediaServer.name ? [t('mediaserver.nameRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-label"
               required
@@ -229,10 +210,8 @@ watch(
               v-model="wizardData.mediaServer.config.host"
               :label="t('mediaserver.host')"
               :placeholder="t('mediaserver.hostPlaceholder')"
-              :hint="t('mediaserver.hostHint')"
               :error="validationErrors.mediaServer.host"
               :error-messages="validationErrors.mediaServer.host ? [t('mediaserver.hostRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-server"
               required
@@ -244,7 +223,6 @@ watch(
               :label="t('mediaserver.playHost')"
               :placeholder="t('mediaserver.playHostPlaceholder')"
               :hint="t('mediaserver.playHostHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-play-network"
             />
@@ -253,10 +231,8 @@ watch(
             <VTextField
               v-model="wizardData.mediaServer.config.username"
               :label="t('mediaserver.username')"
-              :hint="t('mediaserver.usernameHint')"
               :error="validationErrors.mediaServer.username"
               :error-messages="validationErrors.mediaServer.username ? [t('mediaserver.usernameRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-account"
               required
@@ -269,7 +245,6 @@ watch(
               :label="t('mediaserver.password')"
               :error="validationErrors.mediaServer.password"
               :error-messages="validationErrors.mediaServer.password ? [t('mediaserver.passwordRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-lock"
               required
@@ -284,7 +259,6 @@ watch(
               multiple
               clearable
               :hint="t('mediaserver.syncLibrariesHint')"
-              persistent-hint
               active
               append-inner-icon="mdi-refresh"
               prepend-inner-icon="mdi-library"
@@ -298,10 +272,8 @@ watch(
               v-model="wizardData.mediaServer.name"
               :label="t('common.name')"
               :placeholder="t('mediaserver.nameRequired')"
-              :hint="t('mediaserver.serverAlias')"
               :error="validationErrors.mediaServer.name"
               :error-messages="validationErrors.mediaServer.name ? [t('mediaserver.nameRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-label"
               required
@@ -312,10 +284,8 @@ watch(
               v-model="wizardData.mediaServer.config.host"
               :label="t('mediaserver.host')"
               :placeholder="t('mediaserver.hostPlaceholder')"
-              :hint="t('mediaserver.hostHint')"
               :error="validationErrors.mediaServer.host"
               :error-messages="validationErrors.mediaServer.host ? [t('mediaserver.hostRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-server"
               required
@@ -327,7 +297,6 @@ watch(
               :label="t('mediaserver.playHost')"
               :placeholder="t('mediaserver.playHostPlaceholder')"
               :hint="t('mediaserver.playHostHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-play-network"
             />
@@ -339,7 +308,6 @@ watch(
               :hint="t('mediaserver.jellyfinApiKeyHint')"
               :error="validationErrors.mediaServer.apikey"
               :error-messages="validationErrors.mediaServer.apikey ? [t('mediaserver.apiKeyRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-key"
               required
@@ -354,7 +322,6 @@ watch(
               multiple
               clearable
               :hint="t('mediaserver.syncLibrariesHint')"
-              persistent-hint
               active
               append-inner-icon="mdi-refresh"
               prepend-inner-icon="mdi-library"
@@ -368,10 +335,8 @@ watch(
               v-model="wizardData.mediaServer.name"
               :label="t('common.name')"
               :placeholder="t('mediaserver.nameRequired')"
-              :hint="t('mediaserver.serverAlias')"
               :error="validationErrors.mediaServer.name"
               :error-messages="validationErrors.mediaServer.name ? [t('mediaserver.nameRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-label"
               required
@@ -382,10 +347,8 @@ watch(
               v-model="wizardData.mediaServer.config.host"
               :label="t('mediaserver.host')"
               :placeholder="t('mediaserver.hostPlaceholder')"
-              :hint="t('mediaserver.hostHint')"
               :error="validationErrors.mediaServer.host"
               :error-messages="validationErrors.mediaServer.host ? [t('mediaserver.hostRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-server"
               required
@@ -397,7 +360,6 @@ watch(
               :label="t('mediaserver.playHost')"
               :placeholder="t('mediaserver.playHostPlaceholder')"
               :hint="t('mediaserver.playHostHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-play-network"
             />
@@ -431,7 +393,6 @@ watch(
               v-model="wizardData.mediaServer.config.access_code"
               :label="t('mediaserver.accessCode')"
               :hint="t('mediaserver.accessCodeHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-shield-key"
             />
@@ -445,7 +406,6 @@ watch(
               multiple
               clearable
               :hint="t('mediaserver.syncLibrariesHint')"
-              persistent-hint
               active
               append-inner-icon="mdi-refresh"
               prepend-inner-icon="mdi-library"
@@ -459,10 +419,8 @@ watch(
               v-model="wizardData.mediaServer.name"
               :label="t('common.name')"
               :placeholder="t('mediaserver.nameRequired')"
-              :hint="t('mediaserver.serverAlias')"
               :error="validationErrors.mediaServer.name"
               :error-messages="validationErrors.mediaServer.name ? [t('mediaserver.nameRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-label"
               required
@@ -473,10 +431,8 @@ watch(
               v-model="wizardData.mediaServer.config.host"
               :label="t('mediaserver.host')"
               :placeholder="t('mediaserver.hostPlaceholder')"
-              :hint="t('mediaserver.hostHint')"
               :error="validationErrors.mediaServer.host"
               :error-messages="validationErrors.mediaServer.host ? [t('mediaserver.hostRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-server"
               required
@@ -488,7 +444,6 @@ watch(
               :label="t('mediaserver.playHost')"
               :placeholder="t('mediaserver.playHostPlaceholder')"
               :hint="t('mediaserver.playHostHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-play-network"
             />
@@ -525,7 +480,6 @@ watch(
               multiple
               clearable
               :hint="t('mediaserver.syncLibrariesHint')"
-              persistent-hint
               active
               append-inner-icon="mdi-refresh"
               prepend-inner-icon="mdi-library"
@@ -538,7 +492,6 @@ watch(
               :label="t('mediaserver.scanMode')"
               :items="ugreenScanModeOptions"
               :hint="t('mediaserver.scanModeHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-radar"
             />
@@ -549,7 +502,6 @@ watch(
                 v-model="wizardData.mediaServer.config.verify_ssl"
                 :label="t('mediaserver.verifySsl')"
                 :hint="t('mediaserver.verifySslHint')"
-                persistent-hint
                 color="primary"
                 density="compact"
                 inset
@@ -563,10 +515,8 @@ watch(
               v-model="wizardData.mediaServer.name"
               :label="t('common.name')"
               :placeholder="t('mediaserver.nameRequired')"
-              :hint="t('mediaserver.serverAlias')"
               :error="validationErrors.mediaServer.name"
               :error-messages="validationErrors.mediaServer.name ? [t('mediaserver.nameRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-label"
               required
@@ -577,10 +527,8 @@ watch(
               v-model="wizardData.mediaServer.config.host"
               :label="t('mediaserver.host')"
               :placeholder="t('mediaserver.hostPlaceholder')"
-              :hint="t('mediaserver.hostHint')"
               :error="validationErrors.mediaServer.host"
               :error-messages="validationErrors.mediaServer.host ? [t('mediaserver.hostRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-server"
               required
@@ -592,7 +540,6 @@ watch(
               :label="t('mediaserver.playHost')"
               :placeholder="t('mediaserver.playHostPlaceholder')"
               :hint="t('mediaserver.playHostHint')"
-              persistent-hint
               active
               prepend-inner-icon="mdi-play-network"
             />
@@ -604,7 +551,6 @@ watch(
               :hint="t('mediaserver.plexTokenHint')"
               :error="validationErrors.mediaServer.token"
               :error-messages="validationErrors.mediaServer.token ? [t('mediaserver.tokenRequired')] : []"
-              persistent-hint
               active
               prepend-inner-icon="mdi-key"
               required
@@ -619,7 +565,6 @@ watch(
               multiple
               clearable
               :hint="t('mediaserver.syncLibrariesHint')"
-              persistent-hint
               active
               append-inner-icon="mdi-refresh"
               prepend-inner-icon="mdi-library"
@@ -633,7 +578,6 @@ watch(
               v-model="wizardData.mediaServer.type"
               :label="t('mediaserver.type')"
               :hint="t('mediaserver.customTypeHint')"
-              persistent-hint
               prepend-inner-icon="mdi-cog"
             />
           </VCol>
@@ -641,8 +585,7 @@ watch(
             <VTextField
               v-model="wizardData.mediaServer.name"
               :label="t('common.name')"
-              :hint="t('mediaserver.nameRequired')"
-              persistent-hint
+              :placeholder="t('mediaserver.nameRequired')"
               prepend-inner-icon="mdi-label"
             />
           </VCol>
@@ -672,17 +615,6 @@ watch(
   line-height: 1.45;
 }
 
-.setup-step-alert__title {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.setup-step-alert__desc {
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
 .setup-section__label {
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
   font-size: 13.5px;
@@ -705,41 +637,18 @@ watch(
   align-items: center;
   justify-content: center;
   padding: 13px 10px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.02);
-  cursor: pointer;
   gap: 8px;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease;
-}
-
-.setup-choice-card:hover {
-  border-color: var(--mp-border-hover);
-  background: rgba(var(--v-theme-on-surface), 0.04);
-}
-
-.setup-choice-card.is-selected {
-  border-color: rgba(var(--v-theme-primary), 0.65);
-  background: rgba(var(--v-theme-primary), 0.08);
 }
 
 .setup-choice-card__logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: 1px solid var(--mp-hairline);
   border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.03);
+  background: var(--mp-surface-recessed);
   block-size: 46px;
   inline-size: 46px;
-}
-
-.setup-choice-card__logo--dark {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.085);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .setup-choice-card__title {
@@ -750,9 +659,7 @@ watch(
 }
 
 .setup-step-panel {
-  padding: 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
+  border-block-start: 1px solid var(--mp-hairline);
+  padding-block-start: 16px;
 }
 </style>

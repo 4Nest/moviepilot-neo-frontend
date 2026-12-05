@@ -287,36 +287,41 @@ onMounted(() => {
 <template>
   <VDialog max-width="52rem" :fullscreen="!display.mdAndUp.value">
     <VCard class="plugin-market-dialog-card mp-dialog-card">
-      <VCardItem class="plugin-market-card-item">
-        <div class="plugin-market-header">
-          <VCardTitle class="plugin-market-title d-flex align-center pa-0">
-            <VIcon icon="mdi-store-cog" size="20" class="me-2 text-primary" />
-            {{ t('dialog.pluginMarketSetting.title') }}
-          </VCardTitle>
-        </div>
+      <VCardItem class="mp-dialog-header plugin-market-card-item">
+        <template #prepend>
+          <VIcon icon="mdi-store-cog" size="20" class="me-2 text-primary" />
+        </template>
+        <VCardTitle class="plugin-market-title">
+          {{ t('dialog.pluginMarketSetting.title') }}
+        </VCardTitle>
       </VCardItem>
       <VDialogCloseBtn @click="emit('close')" />
-      <VDivider />
+      <hr class="mp-hairline" />
+
       <VCardText class="plugin-market-dialog-body pt-4">
         <div class="plugin-market-toolbar">
-          <div class="plugin-market-toolbar-hint">
-            <VIcon icon="mdi-information-outline" size="18" />
+          <div class="mp-inline-note mp-inline-note--info plugin-market-toolbar-hint">
+            <VIcon icon="mdi-information-outline" size="17" />
             <span>{{ t('dialog.pluginMarketSetting.repoCountHint', { count: activeRepoCount }) }}</span>
           </div>
-          <div class="plugin-market-mode-switch" role="tablist" :aria-label="t('dialog.pluginMarketSetting.title')">
+          <div
+            class="mp-segmented plugin-market-mode-switch"
+            role="tablist"
+            :aria-label="t('dialog.pluginMarketSetting.title')"
+          >
             <VTooltip :text="t('dialog.pluginMarketSetting.listMode')" location="top">
               <template #activator="{ props }">
                 <button
                   v-bind="props"
                   type="button"
-                  class="plugin-market-mode-button"
+                  class="mp-segmented__btn plugin-market-mode-button"
                   :class="{ 'is-active': editorMode === 'list' }"
                   role="tab"
                   :aria-label="t('dialog.pluginMarketSetting.listMode')"
                   :aria-selected="editorMode === 'list'"
                   @click="switchEditorMode('list')"
                 >
-                  <VIcon icon="mdi-format-list-bulleted" size="20" />
+                  <VIcon icon="mdi-format-list-bulleted" size="17" />
                 </button>
               </template>
             </VTooltip>
@@ -325,14 +330,14 @@ onMounted(() => {
                 <button
                   v-bind="props"
                   type="button"
-                  class="plugin-market-mode-button"
+                  class="mp-segmented__btn plugin-market-mode-button"
                   :class="{ 'is-active': editorMode === 'text' }"
                   role="tab"
                   :aria-label="t('dialog.pluginMarketSetting.textMode')"
                   :aria-selected="editorMode === 'text'"
                   @click="switchEditorMode('text')"
                 >
-                  <VIcon icon="mdi-text-box-edit-outline" size="20" />
+                  <VIcon icon="mdi-text-box-edit-outline" size="17" />
                 </button>
               </template>
             </VTooltip>
@@ -344,6 +349,9 @@ onMounted(() => {
             <VTextField
               v-model="newRepoUrl"
               density="compact"
+              variant="solo-filled"
+              flat
+              class="mp-search-field"
               :placeholder="t('dialog.pluginMarketSetting.urlPlaceholder')"
               prepend-inner-icon="mdi-link-plus"
               clearable
@@ -363,7 +371,7 @@ onMounted(() => {
             </VTextField>
           </div>
 
-          <div class="plugin-market-list-wrap">
+          <div class="plugin-market-list-wrap mp-well">
             <VList v-if="repoList.length > 0" class="plugin-market-repo-list px-0">
               <draggable
                 v-model="repoList"
@@ -403,7 +411,8 @@ onMounted(() => {
                         v-else
                         v-model="editingUrl"
                         density="compact"
-                        variant="outlined"
+                        variant="solo-filled"
+                        flat
                         hide-details
                         autofocus
                         @keyup.enter="saveEdit(index)"
@@ -444,7 +453,7 @@ onMounted(() => {
                         </div>
                       </template>
                     </VListItem>
-                    <VDivider v-if="index < repoList.length - 1" class="mx-4" />
+                    <hr v-if="index < repoList.length - 1" class="mp-hairline mx-4" />
                   </div>
                 </template>
               </draggable>
@@ -458,46 +467,47 @@ onMounted(() => {
         </div>
 
         <div v-else class="plugin-market-text-panel">
-          <div class="plugin-market-textarea-field">
-            <VIcon icon="mdi-text-box-edit-outline" class="plugin-market-textarea-icon" />
-            <textarea
-              v-model="repoText"
-              class="plugin-market-textarea"
-              :placeholder="t('dialog.pluginMarketSetting.textPlaceholder')"
-            />
-          </div>
+          <VTextarea
+            v-model="repoText"
+            variant="solo-filled"
+            flat
+            no-resize
+            hide-details
+            prepend-inner-icon="mdi-text-box-edit-outline"
+            :placeholder="t('dialog.pluginMarketSetting.textPlaceholder')"
+            class="plugin-market-textarea-field"
+          />
           <div class="plugin-market-text-hint">
             {{ t('dialog.pluginMarketSetting.textHint') }}
           </div>
 
-          <VAlert
+          <div
             v-if="parsedTextRepos.invalidRepos.length > 0"
-            type="error"
-            variant="tonal"
-            density="compact"
-            class="plugin-market-invalid-alert"
+            role="alert"
+            class="mp-inline-note mp-inline-note--error plugin-market-invalid-alert"
           >
-            <div>{{ t('dialog.pluginMarketSetting.invalidText', { count: parsedTextRepos.invalidRepos.length }) }}</div>
-            <div class="text-truncate">
-              {{ parsedTextRepos.invalidRepos.slice(0, 3).join(', ') }}
+            <VIcon icon="mdi-alert-circle-outline" size="17" />
+            <div class="min-w-0">
+              <div>
+                {{ t('dialog.pluginMarketSetting.invalidText', { count: parsedTextRepos.invalidRepos.length }) }}
+              </div>
+              <div class="text-truncate">
+                {{ parsedTextRepos.invalidRepos.slice(0, 3).join(', ') }}
+              </div>
             </div>
-          </VAlert>
+          </div>
 
-          <VAlert
-            v-else-if="parsedTextRepos.duplicateRepos.length > 0"
-            type="warning"
-            variant="tonal"
-            density="compact"
-          >
-            {{ t('dialog.pluginMarketSetting.duplicateTextIgnored') }}
-          </VAlert>
+          <div v-else-if="parsedTextRepos.duplicateRepos.length > 0" class="mp-inline-note mp-inline-note--warning">
+            <VIcon icon="mdi-alert-outline" size="17" />
+            <span>{{ t('dialog.pluginMarketSetting.duplicateTextIgnored') }}</span>
+          </div>
         </div>
       </VCardText>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VBtn
           color="default"
-          variant="outlined"
+          variant="tonal"
           size="small"
           prepend-icon="mdi-cloud-sync-outline"
           :loading="syncingSources"
@@ -537,23 +547,15 @@ onMounted(() => {
   max-block-size: min(80vh, 46rem);
 }
 
-.plugin-market-card-item {
+.mp-dialog-header {
   flex: 0 0 auto;
   padding-block: 14px;
-  padding-inline: 22px;
+  padding-inline: 22px 48px;
 }
 
 .mp-dialog-footer {
   gap: 8px;
   padding: 10px 20px !important;
-}
-
-.plugin-market-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding-inline-end: 2rem;
 }
 
 .plugin-market-title {
@@ -580,16 +582,10 @@ onMounted(() => {
 }
 
 .plugin-market-toolbar-hint {
-  display: flex;
   align-items: center;
-  border-radius: 0.375rem;
-  background: rgba(var(--v-theme-info), 0.08);
-  color: rgb(var(--v-theme-info));
-  font-size: 0.8125rem;
-  gap: 0.5rem;
   min-inline-size: 0;
-  padding-block: 0.4rem;
-  padding-inline: 0.75rem;
+  padding-block: 6px;
+  padding-inline: 10px;
 
   span {
     overflow: hidden;
@@ -599,46 +595,11 @@ onMounted(() => {
 }
 
 .plugin-market-mode-switch {
-  display: inline-flex;
-  padding: 0.125rem;
-  border: var(--app-grouped-list-border);
-  border-radius: var(--app-control-radius);
-  background: var(--app-grouped-list-background);
-  box-shadow: var(--app-surface-shadow);
-  gap: 0.125rem;
+  flex-shrink: 0;
 }
 
 .plugin-market-mode-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--app-control-radius);
-  background: transparent;
-  block-size: 2.25rem;
-  color: rgba(var(--v-theme-on-surface), 0.68);
-  cursor: pointer;
-  font: inherit;
-  inline-size: 2.25rem;
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
-
-  &:hover {
-    background: var(--app-grouped-list-hover-background);
-    color: rgb(var(--v-theme-on-surface));
-  }
-
-  &:focus-visible {
-    outline: 2px solid rgba(var(--v-theme-primary), 0.48);
-    outline-offset: 2px;
-  }
-
-  &.is-active {
-    background: var(--app-grouped-list-active-background);
-    color: rgb(var(--v-theme-primary));
-  }
+  padding-inline: 9px;
 }
 
 .plugin-market-list-panel,
@@ -646,7 +607,7 @@ onMounted(() => {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.65rem;
   min-block-size: 0;
 }
 
@@ -656,10 +617,6 @@ onMounted(() => {
 
 .plugin-market-list-wrap {
   flex: 1;
-  border: var(--app-grouped-list-border);
-  border-radius: var(--app-grouped-list-radius);
-  background: var(--app-grouped-list-background);
-  box-shadow: var(--app-surface-shadow);
   min-block-size: 0;
   overflow-y: auto;
 }
@@ -715,51 +672,44 @@ onMounted(() => {
 }
 
 .plugin-market-textarea-field {
-  position: relative;
-  display: flex;
-  overflow: hidden;
   flex: 1;
-  border: var(--app-grouped-list-border);
-  border-radius: var(--app-grouped-list-radius);
-  background: var(--app-grouped-list-background);
-  box-shadow: var(--app-surface-shadow);
   min-block-size: 0;
-  transition:
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
 
-  &:focus-within {
-    border-color: rgb(var(--v-theme-primary));
-    box-shadow: 0 0 0 1px rgb(var(--v-theme-primary));
+  :deep(.v-input__control),
+  :deep(.v-field),
+  :deep(.v-field__field) {
+    block-size: 100%;
   }
-}
 
-.plugin-market-textarea-icon {
-  position: absolute;
-  z-index: 1;
-  color: rgba(var(--v-theme-on-surface), 0.62);
-  inset-block-start: 1.25rem;
-  inset-inline-start: 1rem;
-  pointer-events: none;
-}
+  :deep(.v-field) {
+    border: 1px solid transparent;
+    border-radius: 10px !important;
+    background-color: var(--mp-surface-recessed) !important;
+    box-shadow: none !important;
+    transition:
+      border-color 0.16s var(--mp-motion-ease-standard),
+      background-color 0.16s var(--mp-motion-ease-standard);
+  }
 
-.plugin-market-textarea {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  block-size: 100%;
-  color: rgb(var(--v-theme-on-surface));
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
-  font-size: 0.8125rem;
-  line-height: 1.6;
-  min-block-size: 0;
-  outline: none;
-  overflow-y: auto;
-  padding-block: 0.875rem;
-  padding-inline: 2.875rem 1rem;
-  resize: none;
-  white-space: pre-wrap;
-  word-break: break-word;
+  :deep(.v-field:hover) {
+    background-color: var(--mp-tile-hover-bg) !important;
+  }
+
+  :deep(.v-field--focused) {
+    border-color: rgba(var(--v-theme-primary), 0.55) !important;
+    background-color: rgb(var(--v-theme-surface)) !important;
+  }
+
+  :deep(textarea) {
+    block-size: 100%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    overflow-y: auto;
+    padding-block: 0.75rem;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
 }
 
 .plugin-market-text-hint {
@@ -767,13 +717,11 @@ onMounted(() => {
   color: rgba(var(--v-theme-on-surface), 0.62);
   font-size: 0.8125rem;
   line-height: 1.4;
-  padding-inline: 1rem;
+  padding-inline: 4px;
 }
 
 .plugin-market-invalid-alert {
-  :deep(.v-alert__content) {
-    min-inline-size: 0;
-  }
+  min-inline-size: 0;
 }
 
 @media (width <= 600px) {
@@ -783,18 +731,7 @@ onMounted(() => {
 
   .plugin-market-card-item {
     padding-block: 0.75rem 0.625rem;
-    padding-inline: 1rem;
-  }
-
-  .plugin-market-header {
-    align-items: center;
-    gap: 0.5rem;
-    padding-inline-end: 2.25rem;
-  }
-
-  .plugin-market-header :deep(.v-card-title) {
-    font-size: 1.125rem;
-    line-height: 1.35;
+    padding-inline: 1rem 3rem;
   }
 
   .plugin-market-dialog-body {

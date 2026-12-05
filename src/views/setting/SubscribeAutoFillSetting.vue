@@ -4,9 +4,12 @@ import { useDisplay } from 'vuetify'
 import VDialogCloseBtn from '@/@core/components/DialogCloseBtn.vue'
 import api, { getApiErrorMessage } from '@/api'
 import { effectOptions, qualityOptions, resolutionOptions } from '@/api/constants'
-import type { CategoryConfig, DownloaderConf, FilterRuleGroup, Site } from '@/api/types'
+import type { CategoryConfig } from '@/api/types'
 import { useI18n } from '@/composables/useChineseText'
 import { useConfirm } from '@/composables/useConfirm'
+import { useSubscribeFormOptions, useSubscribeFormOptionsRevision } from '@/composables/useSubscribeFormOptions'
+import { filterDownloadDirectoryOption, toDownloadDirectoryValue } from '@/utils/downloadDirectory'
+import { createOptionalRegexValidator } from '@/utils/subscribeNormalize'
 
 /** 二级分类订阅规则，字段与后端 SUBSCRIBE_CATEGORY_RULE_FIELDS 对应 */
 interface CategoryRule {
@@ -28,6 +31,7 @@ interface CategoryRule {
 /** 系统设置接口响应 */
 interface SettingResponse<T> {
   success?: boolean
+  message?: string
   data?: { value?: T }
 }
 
@@ -47,11 +51,27 @@ const backfillFields = ref<string[]>([])
 const savingDraft = ref(false)
 const deletingDraft = ref(false)
 const savingBackfill = ref(false)
+const savingToggle = ref(false)
 
 const categoryConfig = ref<CategoryConfig>({})
-const sites = ref<Site[]>([])
-const filterRuleGroups = ref<FilterRuleGroup[]>([])
-const downloaders = ref<DownloaderConf[]>([])
+const {
+  downloaderOptions,
+  filterRuleGroupOptions,
+  getSiteLabel,
+  getSiteSelectOptions,
+  loadFormOptions,
+  targetDirectoryOptions: targetDirectories,
+} = useSubscribeFormOptions({ siteSource: 'rss' })
+const optionsRevision = useSubscribeFormOptionsRevision()
+
+const draftFormRef = ref()
+
+function cloneRules(list: CategoryRule[]): CategoryRule[] {
+  return JSON.parse(JSON.stringify(list)) as CategoryRule[]
+}
+
+/** 校验可选正则表达式，防止非法正则写入分类规则导致运行时静默失效 */
+const optionalRegexValidator = createOptionalRegexValidator(t('setting.subscribe.autoFill.invalidRegex'))
 
 const cancelLabel = computed(() => {
   const label = t('common.cancel')
@@ -72,12 +92,20 @@ const backfillOptions = computed(() => [
   { title: t('setting.subscribe.autoFill.fieldSite'), value: 'sites' },
 ])
 
-const siteOptions = computed(() => sites.value.map(site => ({ title: site.name, value: site.id })))
-const filterRuleGroupOptions = computed(() => filterRuleGroups.value.map(g => ({ title: g.name, value: g.name })))
-const downloaderOptions = computed(() => [
-  { title: t('common.default'), value: '' },
-  ...downloaders.value.map(d => ({ title: d.name, value: d.name })),
-])
+const siteOptions = computed(() =>
+  getSiteSelectOptions(draft.value?.sites, id => t('setting.subscribe.autoFill.inactiveSite', { id })),
+)
+
+// 保存路径组合输入绑定：统一归一并去除首尾空白
+const draftSavePathModel = computed({
+  get: () => draft.value?.save_path ?? null,
+  set: (value: unknown) => {
+    if (!draft.value) return
+    const normalized = toDownloadDirectoryValue(value)
+    const trimmed = normalized?.trim() ?? ''
+    draft.value.save_path = trimmed || undefined
+  },
+})
 
 /** 当前媒体类型可选的二级分类 */
 function categoryOptions(type: CategoryRule['type']): string[] {
@@ -109,10 +137,12 @@ function ruleTags(rule: CategoryRule): string[] {
   if (rule.effect) tags.push(labelOf(effectOptions.value, rule.effect))
   if (rule.include) tags.push(`${t('setting.subscribe.autoFill.include')} ${rule.include}`)
   if (rule.exclude) tags.push(`${t('setting.subscribe.autoFill.exclude')} ${rule.exclude}`)
-  rule.sites?.forEach(id => tags.push(String(sites.value.find(site => site.id === id)?.name ?? id)))
+  rule.sites?.forEach(id => {
+    tags.push(getSiteLabel(id, siteId => t('setting.subscribe.autoFill.inactiveSite', { id: siteId })))
+  })
   rule.filter_groups?.forEach(group => tags.push(group))
   if (rule.downloader) tags.push(rule.downloader)
-  if (rule.save_path) tags.push(rule.save_path)
+  if (rule.save_path?.trim()) tags.push(rule.save_path.trim())
   return tags
 }
 
@@ -120,11 +150,19 @@ function newRuleId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-/** 去掉空值，只保存实际设置的覆盖项 */
+/** 归一化字符串字段并去掉空值，只保存实际设置的覆盖项（防止纯空格 save_path 触发后端路径校验拦截） */
 function serializeRule(rule: CategoryRule): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(rule).filter(([, value]) => (Array.isArray(value) ? value.length : value !== '' && value != null)),
-  )
+  const entries: Array<[string, unknown]> = []
+  for (const [key, rawValue] of Object.entries(rule)) {
+    const value =
+      typeof rawValue === 'string' && (key === 'save_path' || key === 'include' || key === 'exclude')
+        ? rawValue.trim()
+        : rawValue
+    if (Array.isArray(value) ? value.length > 0 : value !== '' && value != null) {
+      entries.push([key, value])
+    }
+  }
+  return Object.fromEntries(entries)
 }
 
 // ===== 加载与保存 =====
@@ -148,31 +186,23 @@ async function loadSettings() {
 }
 
 async function loadOptions() {
-  const tasks: Promise<void>[] = [
-    api.get('media/category/config').then(res => {
-      categoryConfig.value = (res as { data?: CategoryConfig })?.data ?? {}
-    }),
-    (async () => {
-      const data: Site[] = await api.get('site/rss')
-      sites.value = (data ?? []).filter(site => site.is_active)
-    })(),
-    api.get('system/setting/UserFilterRuleGroups').then(res => {
-      filterRuleGroups.value = (res as SettingResponse<FilterRuleGroup[]>)?.data?.value ?? []
-    }),
-    (async () => {
-      const data: DownloaderConf[] = await api.get('download/clients')
-      downloaders.value = data ?? []
-    })(),
-  ]
-  await Promise.all(tasks.map(task => task.catch(error => console.error(error))))
+  await Promise.all([
+    api
+      .get('media/category/config')
+      .then(res => {
+        categoryConfig.value = (res as { data?: CategoryConfig })?.data ?? {}
+      })
+      .catch(error => console.error(error)),
+    loadFormOptions({ force: true }),
+  ])
 }
 
-/** 即时保存一项设置，失败时提示 */
+/** 即时保存一项设置，失败时透传错误提示 */
 async function persist(key: string, value: unknown): Promise<boolean> {
   try {
     const result = (await api.post(`system/setting/${key}`, value)) as SettingResponse<unknown>
     if (result?.success) return true
-    $toast.error(t('setting.subscribe.settingsSaveFailed'))
+    $toast.error(result?.message || t('setting.subscribe.settingsSaveFailed'))
     return false
   } catch (error) {
     console.error(error)
@@ -181,24 +211,47 @@ async function persist(key: string, value: unknown): Promise<boolean> {
   }
 }
 
-function saveRules() {
-  return persist('SubscribeCategoryRules', rules.value.map(serializeRule))
+function saveRules(targetRules: CategoryRule[] = rules.value) {
+  return persist('SubscribeCategoryRules', targetRules.map(serializeRule))
 }
 
 async function saveBackfill(fields: string[]) {
   if (savingBackfill.value) return false
+  const previousFields = [...backfillFields.value]
   backfillFields.value = fields
   savingBackfill.value = true
   try {
-    return await persist('SubscribeDownloadBackfill', fields)
+    const ok = await persist('SubscribeDownloadBackfill', fields)
+    if (!ok) {
+      backfillFields.value = previousFields
+    }
+    return ok
   } finally {
     savingBackfill.value = false
   }
 }
 
-function toggleRule(rule: CategoryRule, enabled: boolean | null) {
+function toggleBackfillField(field: string) {
+  if (savingBackfill.value) return
+  const next = backfillFields.value.includes(field)
+    ? backfillFields.value.filter(item => item !== field)
+    : [...backfillFields.value, field]
+  void saveBackfill(next)
+}
+
+async function toggleRule(rule: CategoryRule, enabled: boolean | null) {
+  if (savingToggle.value || savingDraft.value || deletingDraft.value) return
+  const previousEnabled = rule.enabled
   rule.enabled = Boolean(enabled)
-  saveRules()
+  savingToggle.value = true
+  try {
+    const ok = await saveRules()
+    if (!ok) {
+      rule.enabled = previousEnabled
+    }
+  } finally {
+    savingToggle.value = false
+  }
 }
 
 // ===== 编辑对话框 =====
@@ -232,11 +285,29 @@ async function confirmDraft() {
     $toast.error(t('setting.subscribe.autoFill.categoryRequired'))
     return
   }
+  const { valid } = (await draftFormRef.value?.validate()) || { valid: true }
+  if (
+    !valid ||
+    optionalRegexValidator(draft.value.include) !== true ||
+    optionalRegexValidator(draft.value.exclude) !== true
+  ) {
+    return
+  }
+  const normalizedDraft: CategoryRule = {
+    ...(JSON.parse(JSON.stringify(draft.value)) as CategoryRule),
+    include: draft.value.include?.trim() || undefined,
+    exclude: draft.value.exclude?.trim() || undefined,
+    save_path: draft.value.save_path?.trim() || undefined,
+  }
+  const nextRules = cloneRules(rules.value)
+  if (draftIndex.value >= 0) nextRules.splice(draftIndex.value, 1, normalizedDraft)
+  else nextRules.push(normalizedDraft)
   savingDraft.value = true
   try {
-    if (draftIndex.value >= 0) rules.value.splice(draftIndex.value, 1, draft.value)
-    else rules.value.push(draft.value)
-    if (await saveRules()) dialogVisible.value = false
+    if (await saveRules(nextRules)) {
+      rules.value = nextRules
+      dialogVisible.value = false
+    }
   } finally {
     savingDraft.value = false
   }
@@ -254,27 +325,34 @@ async function deleteDraft() {
     confirmText: t('common.delete'),
   })
   if (!confirmed) return
+  const nextRules = cloneRules(rules.value)
+  nextRules.splice(draftIndex.value, 1)
   deletingDraft.value = true
   try {
-    rules.value.splice(draftIndex.value, 1)
-    if (await saveRules()) dialogVisible.value = false
+    if (await saveRules(nextRules)) {
+      rules.value = nextRules
+      dialogVisible.value = false
+    }
   } finally {
     deletingDraft.value = false
   }
 }
 
-/** 调整规则顺序（同一分类以靠前的规则为准），立即生效 */
+/** 调整规则顺序（同一分类以靠前的规则为准），仅在服务端持久化成功后提交本地变更 */
 async function moveDraft(offset: number) {
   if (savingDraft.value || deletingDraft.value) return
   const from = draftIndex.value
   const target = from + offset
   if (from < 0 || target < 0 || target >= rules.value.length) return
+  const nextRules = cloneRules(rules.value)
+  const [rule] = nextRules.splice(from, 1)
+  nextRules.splice(target, 0, rule)
   savingDraft.value = true
   try {
-    const [rule] = rules.value.splice(from, 1)
-    rules.value.splice(target, 0, rule)
-    draftIndex.value = target
-    await saveRules()
+    if (await saveRules(nextRules)) {
+      rules.value = nextRules
+      draftIndex.value = target
+    }
   } finally {
     savingDraft.value = false
   }
@@ -288,9 +366,20 @@ onMounted(() => {
 watch(
   () => props.active,
   active => {
-    if (active) loadSettings()
+    if (active) {
+      loadSettings()
+      loadOptions()
+    }
   },
 )
+
+watch(optionsRevision, () => {
+  if (props.active) void loadFormOptions({ force: true })
+})
+
+defineExpose({
+  loadOptions,
+})
 </script>
 
 <template>
@@ -323,7 +412,7 @@ watch(
         <VCard
           v-for="(rule, index) in rules"
           :key="rule.id"
-          class="auto-fill__rule"
+          class="auto-fill__rule app-surface-borderless"
           :class="{ 'auto-fill__rule--disabled': !rule.enabled }"
           variant="flat"
           data-testid="category-rule"
@@ -348,6 +437,7 @@ watch(
             <VSpacer />
             <VSwitch
               :model-value="rule.enabled"
+              :disabled="savingToggle"
               class="auto-fill__switch"
               density="compact"
               hide-details
@@ -373,7 +463,7 @@ watch(
       </div>
     </VCardText>
 
-    <VDivider />
+    <hr class="mp-hairline" />
 
     <!-- 下载后回填：即时保存 -->
     <VCardText>
@@ -385,25 +475,29 @@ watch(
           </template>
         </VTooltip>
       </div>
-      <VChipGroup
-        :model-value="backfillFields"
-        column
-        multiple
-        class="auto-fill__backfill"
-        @update:model-value="saveBackfill"
-      >
-        <VChip
+      <div class="auto-fill__backfill" role="group" :aria-label="t('setting.subscribe.autoFill.backfillTitle')">
+        <button
           v-for="option in backfillOptions"
           :key="option.value"
-          :value="option.value"
-          :color="backfillFields.includes(option.value) ? 'primary' : undefined"
-          :variant="backfillFields.includes(option.value) ? 'tonal' : 'outlined'"
-          rounded="lg"
-          filter
+          type="button"
+          class="mp-selectable-tile auto-fill__backfill-tile"
+          :class="{ 'is-selected': backfillFields.includes(option.value) }"
+          :aria-pressed="backfillFields.includes(option.value)"
+          :disabled="savingBackfill"
+          @click="toggleBackfillField(option.value)"
         >
-          {{ option.title }}
-        </VChip>
-      </VChipGroup>
+          <VIcon
+            v-if="backfillFields.includes(option.value)"
+            icon="mdi-check"
+            size="14"
+            class="auto-fill__backfill-check"
+          />
+          <span>{{ option.title }}</span>
+        </button>
+      </div>
+      <p class="text-caption text-medium-emphasis mt-2 mb-0" data-testid="web-source-include-note">
+        {{ t('setting.subscribe.autoFill.webSourceIncludeNote') }}
+      </p>
     </VCardText>
   </VCard>
 
@@ -421,8 +515,8 @@ watch(
       </header>
 
       <VCardText class="auto-fill-dialog__body">
-        <VForm class="auto-fill-dialog__form" @submit.prevent="() => {}">
-          <div class="auto-fill-dialog__group">
+        <VForm ref="draftFormRef" class="auto-fill-dialog__form" @submit.prevent="() => {}">
+          <div class="auto-fill-dialog__group mp-well">
             <div class="auto-fill-dialog__group-title">适用分类</div>
             <VRow>
               <VCol cols="12" sm="4">
@@ -448,7 +542,7 @@ watch(
             </VRow>
           </div>
 
-          <div class="auto-fill-dialog__group">
+          <div class="auto-fill-dialog__group mp-well">
             <div class="auto-fill-dialog__group-title">资源规格与过滤条件</div>
             <VRow>
               <VCol cols="12" sm="4">
@@ -482,6 +576,7 @@ watch(
                 <VTextField
                   v-model="draft.include"
                   :label="t('setting.subscribe.autoFill.include')"
+                  :rules="[optionalRegexValidator]"
                   :placeholder="t('setting.subscribe.autoFill.regexPlaceholder')"
                   hide-details="auto"
                   clearable
@@ -491,6 +586,7 @@ watch(
                 <VTextField
                   v-model="draft.exclude"
                   :label="t('setting.subscribe.autoFill.exclude')"
+                  :rules="[optionalRegexValidator]"
                   :placeholder="t('setting.subscribe.autoFill.regexPlaceholder')"
                   hide-details="auto"
                   clearable
@@ -506,7 +602,17 @@ watch(
                   closable-chips
                   multiple
                   clearable
-                />
+                >
+                  <template #chip="{ props: chipProps, item }">
+                    <VChip
+                      v-bind="chipProps"
+                      :color="item.raw?.inactive ? 'secondary' : undefined"
+                      :variant="item.raw?.inactive ? 'outlined' : 'tonal'"
+                      :class="{ 'text-medium-emphasis': item.raw?.inactive }"
+                      :text="item.title"
+                    />
+                  </template>
+                </VAutocomplete>
               </VCol>
               <VCol cols="12" sm="6">
                 <VAutocomplete
@@ -523,7 +629,7 @@ watch(
             </VRow>
           </div>
 
-          <div class="auto-fill-dialog__group">
+          <div class="auto-fill-dialog__group mp-well">
             <div class="auto-fill-dialog__group-title">下载目标</div>
             <VRow>
               <VCol cols="12" sm="4">
@@ -535,13 +641,21 @@ watch(
                 />
               </VCol>
               <VCol cols="12" sm="8">
-                <VTextField
-                  v-model="draft.save_path"
+                <VCombobox
+                  v-model="draftSavePathModel"
+                  :items="targetDirectories"
+                  item-title="title"
+                  item-value="value"
+                  :custom-filter="filterDownloadDirectoryOption"
                   :label="t('setting.subscribe.autoFill.savePath')"
                   :placeholder="t('setting.subscribe.autoFill.savePathHint')"
                   hide-details="auto"
                   clearable
-                />
+                >
+                  <template #item="{ props: itemProps, item }">
+                    <VListItem v-bind="itemProps" :title="item.raw.label" role="option" />
+                  </template>
+                </VCombobox>
               </VCol>
             </VRow>
           </div>
@@ -566,7 +680,7 @@ watch(
               <template #activator="{ props: tip }">
                 <VBtn
                   v-bind="tip"
-                  variant="outlined"
+                  variant="tonal"
                   color="secondary"
                   size="small"
                   icon="mdi-arrow-up"
@@ -581,7 +695,7 @@ watch(
               <template #activator="{ props: tip }">
                 <VBtn
                   v-bind="tip"
-                  variant="outlined"
+                  variant="tonal"
                   color="secondary"
                   size="small"
                   icon="mdi-arrow-down"
@@ -652,19 +766,19 @@ watch(
   display: flex;
   flex-direction: column;
   padding: 11px 14px;
-  border: 1px solid var(--mp-border-card);
+  border: none !important;
   border-radius: 10px !important;
-  background: rgba(var(--v-theme-on-surface), 0.025) !important;
+  background: var(--mp-tile-bg) !important;
   cursor: pointer;
   gap: 5px;
   min-block-size: 76px;
   transition:
-    border-color 0.15s,
-    opacity 0.15s;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    opacity 0.16s var(--mp-motion-ease-standard);
 }
 
 .auto-fill__rule:hover {
-  border-color: var(--mp-border-hover);
+  background: var(--mp-tile-hover-bg) !important;
 }
 
 .auto-fill__rule--disabled {
@@ -717,33 +831,56 @@ watch(
   padding-inline: 0;
 }
 
-/* 添加卡片：虚线框，与规则卡片同尺寸 */
+/* 添加卡片：轻量浅底入口，与规则卡片同尺寸 */
 .auto-fill__add {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 11px 14px;
-  border: 1px dashed var(--mp-border-hover);
+  border: 1px dashed var(--mp-hairline);
   border-radius: 10px;
-  background: none;
+  background: var(--mp-surface-recessed);
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   cursor: pointer;
   font-size: 12.5px;
   gap: 4px;
   min-block-size: 76px;
   transition:
-    border-color 0.15s,
-    color 0.15s;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 }
 
 .auto-fill__add:hover {
-  border-color: rgba(var(--v-theme-primary), 0.6);
+  border-color: var(--mp-tile-selected-border);
+  background: var(--mp-tile-selected-bg);
   color: rgb(var(--v-theme-primary));
 }
 
 .auto-fill__backfill {
-  padding-block: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.auto-fill__backfill-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  color: rgba(var(--v-theme-on-surface), 0.8);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.auto-fill__backfill-tile.is-selected {
+  color: rgb(var(--v-theme-primary));
+}
+
+.auto-fill__backfill-check {
+  flex-shrink: 0;
 }
 
 /* ===== 规则编辑弹窗分组样式 ===== */
@@ -787,9 +924,6 @@ watch(
 
 .auto-fill-dialog__group {
   padding: 13px 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
 }
 
 .auto-fill-dialog__group-title {

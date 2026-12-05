@@ -204,7 +204,7 @@ function opengroupInfoDialog() {
   if (props.group.rule_string) {
     filterRuleCards.value = props.group.rule_string.split('>').map((group: string, index: number) => ({
       pri: (index + 1).toString(),
-      rules: group.split('&').filter(rule => rule),
+      rules: group.split('&').map(normalizeRuleToken).filter(Boolean),
     }))
   }
   groupInfoDialog.value = true
@@ -257,15 +257,18 @@ onMounted(() => {
         <VCardSubtitle>{{ props.group.name }}</VCardSubtitle>
       </VCardItem>
       <VDialogCloseBtn v-model="groupInfoDialog" />
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body">
-        <div class="mp-subpanel mb-4">
+        <div class="mp-subpanel mp-well mb-4">
           <VRow class="mp-form-grid">
             <VCol cols="12" lg="4">
               <VTextField
                 v-model="groupInfo.name"
                 :label="t('filterRule.groupName')"
                 :placeholder="t('filterRule.nameRequired')"
+                variant="solo-filled"
+                flat
+                density="compact"
                 hide-details
                 active
                 prepend-inner-icon="mdi-label"
@@ -276,6 +279,9 @@ onMounted(() => {
                 v-model="groupInfo.media_type"
                 :label="t('filterRule.mediaType')"
                 :items="mediaTypeItems"
+                variant="solo-filled"
+                flat
+                density="compact"
                 hide-details
                 active
                 prepend-inner-icon="mdi-movie-open"
@@ -286,6 +292,9 @@ onMounted(() => {
                 v-model="groupInfo.category"
                 :items="getCategories"
                 :label="t('filterRule.category')"
+                variant="solo-filled"
+                flat
+                density="compact"
                 hide-details
                 active
                 prepend-inner-icon="mdi-folder-open"
@@ -313,33 +322,60 @@ onMounted(() => {
             />
           </template>
         </Draggable>
-        <div v-if="filterRuleCards.length == 0" class="mp-empty-hint text-center text-medium-emphasis">
+        <div v-if="filterRuleCards.length == 0" class="mp-empty-hint mp-well text-center text-medium-emphasis">
           {{ t('filterRule.add') }}
         </div>
       </VCardText>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
-        <VBtn
-          color="default"
-          variant="outlined"
-          size="small"
-          class="app-dialog-actions__icon-btn"
-          @click="addFilterCard"
-        >
-          <VIcon icon="mdi-plus" size="18" />
-        </VBtn>
-        <VBtn
-          color="default"
-          variant="outlined"
-          size="small"
-          class="app-dialog-actions__icon-btn"
-          @click="importRules('priority')"
-        >
-          <VIcon icon="mdi-import" size="18" />
-        </VBtn>
-        <VBtn color="default" variant="outlined" size="small" class="app-dialog-actions__icon-btn" @click="shareRules">
-          <VIcon icon="mdi-share" size="18" />
-        </VBtn>
+        <VTooltip :text="t('filterRule.add')" location="top">
+          <template #activator="{ props: tooltipProps }">
+            <VBtn
+              v-bind="tooltipProps"
+              color="default"
+              variant="tonal"
+              size="small"
+              class="app-dialog-actions__icon-btn"
+              :title="t('filterRule.add')"
+              :aria-label="t('filterRule.add')"
+              @click="addFilterCard"
+            >
+              <VIcon icon="mdi-plus" size="18" />
+            </VBtn>
+          </template>
+        </VTooltip>
+        <VTooltip :text="t('filterRule.import')" location="top">
+          <template #activator="{ props: tooltipProps }">
+            <VBtn
+              v-bind="tooltipProps"
+              color="default"
+              variant="tonal"
+              size="small"
+              class="app-dialog-actions__icon-btn"
+              :title="t('filterRule.import')"
+              :aria-label="t('filterRule.import')"
+              @click="importRules('priority')"
+            >
+              <VIcon icon="mdi-import" size="18" />
+            </VBtn>
+          </template>
+        </VTooltip>
+        <VTooltip :text="t('filterRule.share')" location="top">
+          <template #activator="{ props: tooltipProps }">
+            <VBtn
+              v-bind="tooltipProps"
+              color="default"
+              variant="tonal"
+              size="small"
+              class="app-dialog-actions__icon-btn"
+              :title="t('filterRule.share')"
+              :aria-label="t('filterRule.share')"
+              @click="shareRules"
+            >
+              <VIcon icon="mdi-share" size="18" />
+            </VBtn>
+          </template>
+        </VTooltip>
         <VSpacer />
         <VBtn color="default" variant="text" size="small" @click="groupInfoDialog = false">
           {{ t('common.cancel') }}
@@ -372,15 +408,10 @@ onMounted(() => {
 }
 
 .mp-subpanel {
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
-  border-radius: 10px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.025));
-  padding: 14px 16px 12px;
+  padding: 14px 16px;
 }
 
 .mp-empty-hint {
-  border: 1px dashed var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.14));
-  border-radius: 10px;
   padding: 28px 16px;
 }
 

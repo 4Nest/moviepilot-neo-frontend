@@ -179,16 +179,16 @@ useDataRefresh(
 }
 
 .dashboard-work-header {
-  padding: 14px 16px 6px;
+  padding: 14px 16px 8px;
 }
 
 .scheduler-count-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background-color: var(--mp-item-bg);
+  background-color: var(--mp-tile-bg);
   block-size: 21px;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 11.5px;
@@ -228,13 +228,13 @@ useDataRefresh(
 }
 
 .background-task-item + .background-task-item {
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   border-radius: 0;
 }
 
 .background-task-avatar {
   flex-shrink: 0;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px !important;
   margin-inline-end: 10px;
 }
@@ -258,17 +258,16 @@ useDataRefresh(
 .background-task-state {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background-color: var(--mp-item-bg);
+  background-color: var(--mp-tile-bg);
   block-size: 21px;
   gap: 5px;
   padding-inline: 7px;
 }
 
 .background-task-state.is-running {
-  border-color: rgba(var(--v-theme-primary), 0.28);
-  background-color: rgba(var(--v-theme-primary), 0.1);
+  background-color: rgba(var(--v-theme-primary), 0.12);
 }
 
 .background-task-dot {

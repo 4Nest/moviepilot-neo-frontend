@@ -289,7 +289,7 @@ describe('subscribe page', () => {
     const batchButton = getHeaderButton(button => button.icon === 'mdi-checkbox-multiple-marked-outline')
 
     await fireEvent.click(screen.getByRole('button', { name: 'publish batch selection' }))
-    expect(container.querySelector('.mp-page-action-bar')).not.toBeNull()
+    expect(container.querySelector('.mp-batch-bar')).not.toBeNull()
 
     sortButton.action?.()
     await nextTick()
@@ -297,7 +297,7 @@ describe('subscribe page', () => {
     expect(getListOutput('list sort mode')).toHaveTextContent('true')
     expect(getListOutput('list sort by')).toHaveTextContent('custom')
     expect(unref(batchButton.color)).toBe('')
-    expect(container.querySelector('.mp-page-action-bar')).toBeNull()
+    expect(container.querySelector('.mp-batch-bar')).toBeNull()
   })
 
   it('delegates inline batch actions to the list public API', async () => {
@@ -332,7 +332,7 @@ describe('subscribe page', () => {
 
     expect(getListOutput('last list command')).toHaveTextContent('exit-batch')
     expect(getListOutput('list active state')).toHaveTextContent('false')
-    expect(container.querySelector('.mp-page-action-bar')).toBeNull()
+    expect(container.querySelector('.mp-batch-bar')).toBeNull()
   })
 
   it('falls back to the default visible tab and never mounts SubscribeShareView when a non-superuser visits ?tab=share', async () => {
@@ -382,8 +382,8 @@ describe('subscribe page', () => {
   it('registers history and default-rule actions in header appendButtons', async () => {
     const { container } = await renderSubscribe()
 
-    // 常态下不额外渲染占空行的 .mp-page-action-bar
-    expect(container.querySelector('.mp-page-action-bar')).toBeNull()
+    // 常态下不额外渲染占空行的批量操作栏
+    expect(container.querySelector('.mp-batch-bar')).toBeNull()
 
     const historyButton = getHeaderButton(button => button.testId === 'subscribe-history-btn')
     const defaultRuleButton = getHeaderButton(button => button.testId === 'subscribe-default-rule-btn')

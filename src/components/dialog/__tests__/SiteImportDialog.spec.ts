@@ -280,7 +280,7 @@ describe('SiteImportDialog', () => {
     await chooseFile(jsonFile([createSite({ name: '导入中一' }), createSite({ name: '导入中二' })]))
 
     await fireEvent.click(await screen.findByRole('button', { name: '开始导入' }))
-    expect(await screen.findByText('0%')).toBeInTheDocument()
+    expect(await screen.findByText(/正在导入.*0%/)).toBeInTheDocument()
 
     const closeBtn = screen.getByRole('button', { name: '关闭' })
     expect(closeBtn).toBeDisabled()

@@ -370,7 +370,9 @@ describe('SubscribeVersionsDialog', () => {
         },
       })
 
-      expect(await screen.findByText('已下载 1 · 共 37 集')).toBeTruthy()
+      expect(
+        await screen.findByText(mode === 'best_version' ? '已洗版 0 · 已下载 1 · 共 37 集' : '已下载 1 · 共 37 集'),
+      ).toBeTruthy()
     },
   )
 
@@ -529,5 +531,64 @@ describe('SubscribeVersionsDialog', () => {
 
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalled())
     expect(updated).not.toHaveBeenCalled()
+  })
+
+  it('syncs local subscribe copy across sequential mutations without sending stale parent fields', async () => {
+    const payloads: Record<string, unknown>[] = []
+    server.use(
+      updateSubscribeHandler({ success: true }, 200, payload => {
+        payloads.push(payload as Record<string, unknown>)
+      }),
+    )
+    await renderDialog([makeRule('v-a', '桜都'), makeRule('v-b', 'NEST'), makeRule('v-c', '喵萌')], {
+      sites: [1, 2],
+      total_episode: 12,
+    })
+
+    // 第一次操作：停用 v-b
+    await fireEvent.click((await screen.findAllByRole('button', { name: '暂停' }))[1])
+    await waitFor(() => expect(payloads).toHaveLength(1))
+
+    // 第二次操作（弹窗未关闭、props.subscribe 仍是旧快照）：删除 v-c，应保留 v-b 已停用且不携带陈旧顶层字段
+    await fireEvent.click((await screen.findAllByRole('button', { name: '删除版本' }))[2])
+    await waitFor(() => expect(payloads).toHaveLength(2))
+
+    expect(payloads[0]).not.toHaveProperty('total_episode')
+    expect(payloads[0]).not.toHaveProperty('sites')
+    expect(payloads[1]).toEqual({
+      id: 900,
+      version_mode: 'all',
+      version_rules: [
+        expect.objectContaining({ id: 'v-a', enabled: true }),
+        expect.objectContaining({ id: 'v-b', enabled: false }),
+      ],
+    })
+  })
+
+  it('shows wash badge and counts episode_priority == 100 for best_version rules instead of full 12/12 bar', async () => {
+    await renderDialog(
+      [
+        makeRule('v-wash', '洗版组', true, {
+          best_version: 1,
+          best_version_full: 0,
+          total_episode: 12,
+        }),
+      ],
+      {
+        version_progress: {
+          'v-wash': makeProgress({
+            completed: false,
+            episode_priority: { '1': 100, '2': 100, '3': 100, '4': 50 },
+            note: Array.from({ length: 12 }, (_, i) => i + 1),
+          }),
+        },
+      },
+    )
+
+    expect(await screen.findByText('洗版')).toBeTruthy()
+    expect(screen.getByText('已洗版 3 · 已下载 12 · 共 12 集')).toBeTruthy()
+    const progress = screen.getByRole('progressbar')
+    expect(progress).toHaveAttribute('aria-valuenow', '25')
+    expect(progress.querySelector('.v-progress-linear__buffer')).toHaveStyle({ width: '100%' })
   })
 })

@@ -27,6 +27,11 @@
   min-inline-size: 0;
 }
 
+.logging-dialog-scope-chip {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
 .logging-dialog-title__actions {
   display: inline-flex;
   flex-wrap: wrap;
@@ -55,6 +60,10 @@
     outline: 2px solid rgba(var(--v-theme-primary), 0.5);
     outline-offset: 2px;
   }
+}
+
+.logging-dialog-content {
+  overflow: hidden;
 }
 
 @media (width <= 960px) {

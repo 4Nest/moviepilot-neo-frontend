@@ -31,6 +31,7 @@ const directories = ref<TransferDirectoryConf[]>([])
 
 // 为目录条目提供不随优先级重排或改名漂移的稳定渲染键，避免删除中间目录时后续卡片卸载重挂。
 const directoryKeys = new WeakMap<TransferDirectoryConf, string>()
+const newlyAddedDirectories = new WeakSet<TransferDirectoryConf>()
 let directoryKeySeed = 0
 function getDirectoryKey(directory: TransferDirectoryConf): string {
   const existing = directoryKeys.get(directory)
@@ -246,7 +247,7 @@ function addDirectory() {
       parseInt(name.split(t('setting.directory.defaultDirName'))[1]) + 1
     }`
   }
-  directories.value.push({
+  const newDirectory: TransferDirectoryConf = {
     name: name,
     storage: 'local',
     download_path: '',
@@ -255,7 +256,9 @@ function addDirectory() {
     media_type: '',
     media_category: '',
     transfer_type: '',
-  })
+  }
+  newlyAddedDirectories.add(newDirectory)
+  directories.value.push(newDirectory)
   orderDirectoryCards()
 }
 
@@ -375,7 +378,7 @@ useSilentSettingRefresh(
         </VCardTitle>
         <VCardSubtitle>{{ t('setting.directory.storageDesc') }}</VCardSubtitle>
         <template #append>
-          <VBtn size="small" color="secondary" variant="outlined" rounded="lg" prepend-icon="mdi-plus">
+          <VBtn size="small" color="secondary" variant="tonal" rounded="lg" prepend-icon="mdi-plus">
             添加存储
             <VMenu activator="parent" close-on-content-click>
               <VList>
@@ -454,7 +457,7 @@ useSilentSettingRefresh(
             <VBtn
               size="small"
               color="secondary"
-              variant="outlined"
+              variant="tonal"
               rounded="lg"
               prepend-icon="mdi-plus"
               @click="addDirectory"
@@ -472,11 +475,13 @@ useSilentSettingRefresh(
           :item-key="getDirectoryKey"
           tag="div"
           @end="orderDirectoryCards"
-          :component-data="{ 'class': 'directory-card-grid' }"
+          :component-data="{ 'class': 'directory-list' }"
         >
-          <template #item="{ element }">
+          <template #item="{ element, index }">
             <DirectoryCard
               :directory="element"
+              :index="index"
+              :default-expanded="newlyAddedDirectories.has(element)"
               :categories="mediaCategories"
               :storages="storages"
               @close="removeDirectory(element)"
@@ -493,7 +498,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingDirectories"
@@ -537,7 +542,6 @@ useSilentSettingRefresh(
                   :hint="t('setting.directory.mountedLocalDiskDeleteEmptyDirsHint')"
                   color="primary"
                   density="compact"
-                  persistent-hint
                   inset
                 />
               </div>
@@ -593,7 +597,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingOrganize"
@@ -610,11 +614,10 @@ useSilentSettingRefresh(
 </template>
 
 <style scoped>
-.directory-card-grid {
-  display: grid;
-  align-items: start;
-  gap: 13px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr));
+.directory-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .rename-format-section-head {
@@ -643,24 +646,5 @@ useSilentSettingRefresh(
   .rename-format-media-segmented .mp-segmented__btn {
     flex: 1 1 50%;
   }
-}
-
-.mp-empty-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 14px;
-  border: 1px dashed var(--mp-border-card);
-  border-radius: 8px;
-  background: var(--mp-item-bg);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12.5px;
-  gap: 5px;
-  line-height: 1.5;
-}
-
-.mp-empty-hint__icon {
-  color: rgba(var(--v-theme-on-surface), 0.45);
 }
 </style>

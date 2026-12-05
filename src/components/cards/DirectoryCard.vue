@@ -15,6 +15,14 @@ const props = defineProps({
     type: Object as PropType<TransferDirectoryConf>,
     required: true, // 必填参数
   },
+  index: {
+    type: Number,
+    default: undefined,
+  },
+  defaultExpanded: {
+    type: Boolean,
+    default: false,
+  },
   categories: {
     type: Object as PropType<{ [key: string]: any }>,
     required: true,
@@ -27,8 +35,8 @@ const props = defineProps({
   height: String,
 })
 
-// 卡片是否折叠状态
-const isCollapsed = ref(true)
+// 卡片是否折叠状态（新增目录默认展开，已保存目录默认收起为高密度流水线行）
+const isCollapsed = ref(!props.defaultExpanded)
 
 // 类型下拉字典
 const typeItems = computed(() => [
@@ -63,18 +71,57 @@ const transferSourceItems = computed(() => [
   { title: t('directory.manualTransfer'), value: 'manual' },
 ])
 
-// 折叠态摘要信息
-const directorySummaryTags = computed(() => {
-  const tags: string[] = []
-  const mediaLabel = props.directory.media_category || props.directory.media_type || t('common.all')
-  tags.push(mediaLabel)
-  if (props.directory.download_path) {
-    tags.push(props.directory.download_path)
+// 常见整理方式兜底文案，防止未加载字典前展示裸英文键
+const TRANSFER_TYPE_LABELS: Record<string, string> = {
+  copy: '复制',
+  link: '硬链接',
+  move: '移动',
+  rclone_copy: 'Rclone 复制',
+  rclone_move: 'Rclone 移动',
+  softlink: '软链接',
+}
+
+// 匹配优先级序号（来自列表顺序或 directory.priority）
+const displayOrder = computed<number | null>(() => {
+  if (typeof props.index === 'number' && props.index >= 0) return props.index + 1
+  if (typeof props.directory.priority === 'number' && props.directory.priority >= 0) {
+    return props.directory.priority + 1
   }
-  if (props.directory.monitor_type && props.directory.library_path) {
-    tags.push(`→ ${props.directory.library_path}`)
-  }
-  return tags
+  return null
+})
+
+function resolveStorageName(storageType?: string | null): string {
+  if (!storageType) return ''
+  const matched = props.storages.find(item => item.type === storageType)
+  return matched?.name || storageType
+}
+
+// 媒体范围徽标文案（如「全部」「电影」「电视剧 · 动画」）
+const mediaScopeLabel = computed(() => {
+  const mtype = props.directory.media_type?.trim()
+  const category = props.directory.media_category?.trim()
+  if (mtype && category) return `${mtype} · ${category}`
+  return category || mtype || t('common.all')
+})
+
+// 源存储 / 目标存储展示名
+const sourceStorageLabel = computed(() => resolveStorageName(props.directory.storage))
+const libraryStorageLabel = computed(() => resolveStorageName(props.directory.library_storage))
+
+// 是否开启了整理目标
+const hasTransferPipeline = computed(() => Boolean(props.directory.monitor_type))
+
+// 监控 / 整理模式状态摘要
+const monitorModeLabel = computed(() => {
+  const matched = transferSourceItems.value.find(item => item.value === (props.directory.monitor_type || ''))
+  return matched?.title || t('directory.noTransfer')
+})
+
+const transferTypeLabel = computed(() => {
+  const key = props.directory.transfer_type || ''
+  if (!key) return ''
+  const fromDict = transferTypeItems.value.find(item => item.value === key)?.title
+  return fromDict || TRANSFER_TYPE_LABELS[key] || key
 })
 
 // 监控模式下拉字典
@@ -164,6 +211,10 @@ function onClose() {
   emit('close')
 }
 
+function toggleCollapsed() {
+  isCollapsed.value = !isCollapsed.value
+}
+
 // 根据选中的媒体类型，获取对应的媒体类别
 const getCategories = computed(() => {
   const default_value = [{ title: t('common.all'), value: '' }]
@@ -220,45 +271,101 @@ watch(
   <VCard
     v-bind="$attrs"
     variant="flat"
-    class="app-card-shell directory-card"
+    class="directory-card"
+    :class="{ 'is-expanded': !isCollapsed }"
     :width="props.width"
     :height="props.height"
   >
-    <!-- 卡片头部：34×34 柔和文件夹图标底座 + 目录别名编辑框 + 紧凑中性色操作按钮组 -->
-    <div class="directory-card__header">
-      <span class="directory-card__icon-badge" @click="isCollapsed = !isCollapsed">
-        <VIcon :icon="isCollapsed ? 'mdi-folder-outline' : 'mdi-folder-open-outline'" size="18" />
-      </span>
-      <VTextField
-        v-model="props.directory.name"
-        variant="outlined"
-        density="compact"
-        hide-details
-        :label="t('directory.alias')"
-        class="directory-card__name-field text-high-emphasis font-weight-medium"
-      />
+    <!-- 顶部流水线概览行：拖拽序位 + 目录身份 + 源→目标路径流向 + 运行状态与操作 -->
+    <div
+      class="directory-card__summary-row"
+      role="button"
+      tabindex="0"
+      :aria-expanded="!isCollapsed"
+      @click="toggleCollapsed"
+      @keydown.enter.prevent="toggleCollapsed"
+      @keydown.space.prevent="toggleCollapsed"
+    >
+      <!-- 左侧：拖拽手柄、匹配顺序号、文件夹底座、名称与范围标签 -->
+      <div class="directory-card__identity">
+        <span
+          class="directory-card__drag cursor-move"
+          :title="t('directory.dragReorder')"
+          :aria-label="t('directory.dragReorder')"
+          @click.stop
+        >
+          <VIcon class="cursor-move" icon="mdi-drag-vertical" size="17" />
+        </span>
+
+        <span v-if="displayOrder !== null" class="directory-card__order" :title="`匹配顺序 #${displayOrder}`">
+          {{ displayOrder }}
+        </span>
+
+        <span class="directory-card__icon-badge" :class="{ 'is-active': !isCollapsed }">
+          <VIcon :icon="isCollapsed ? 'mdi-folder-outline' : 'mdi-folder-open-outline'" size="17" />
+        </span>
+
+        <div class="directory-card__title-group">
+          <span class="directory-card__name" :title="props.directory.name || '未命名目录'">
+            {{ props.directory.name || '未命名目录' }}
+          </span>
+          <span class="directory-card__scope-chip">{{ mediaScopeLabel }}</span>
+        </div>
+      </div>
+
+      <!-- 中段：清晰源目录 → 目标目录流水线路径带 -->
+      <div class="directory-card__pipeline">
+        <div
+          class="directory-card__endpoint"
+          :class="{ 'is-empty': !props.directory.download_path }"
+          :title="props.directory.download_path || '未配置资源目录'"
+        >
+          <span v-if="sourceStorageLabel" class="directory-card__storage-tag">{{ sourceStorageLabel }}</span>
+          <span class="directory-card__path">
+            {{ props.directory.download_path || '未配置资源目录' }}
+          </span>
+        </div>
+
+        <template v-if="hasTransferPipeline">
+          <VIcon icon="mdi-arrow-right" size="14" class="directory-card__arrow" />
+          <div
+            class="directory-card__endpoint"
+            :class="{ 'is-empty': !props.directory.library_path }"
+            :title="props.directory.library_path || '未配置媒体库目录'"
+          >
+            <span v-if="libraryStorageLabel" class="directory-card__storage-tag">{{ libraryStorageLabel }}</span>
+            <span class="directory-card__path">
+              {{ props.directory.library_path || '未配置媒体库目录' }}
+            </span>
+          </div>
+        </template>
+      </div>
+
+      <!-- 右侧：整理模式语义胶囊 -->
+      <div class="directory-card__status-badges" @click.stop>
+        <span class="directory-card__mode-badge" :class="hasTransferPipeline ? 'is-enabled' : 'is-passive'">
+          {{ monitorModeLabel }}
+          <template v-if="hasTransferPipeline && transferTypeLabel"> · {{ transferTypeLabel }}</template>
+        </span>
+      </div>
+
+      <!-- 尾部：展开/收起与删除操作 -->
       <div class="directory-card__actions" @click.stop>
         <VBtn
           variant="text"
           color="default"
           icon
           class="directory-card__action-btn"
-          :title="isCollapsed ? '展开目录配置' : '折叠目录配置'"
-          :aria-label="isCollapsed ? '展开目录配置' : '折叠目录配置'"
-          @click.stop="isCollapsed = !isCollapsed"
+          :title="isCollapsed ? t('directory.expandConfig') : t('directory.collapseConfig')"
+          :aria-label="isCollapsed ? t('directory.expandConfig') : t('directory.collapseConfig')"
+          @click.stop="toggleCollapsed"
         >
-          <VIcon :icon="isCollapsed ? 'mdi-chevron-down' : 'mdi-chevron-up'" size="18" />
-        </VBtn>
-        <VBtn
-          variant="text"
-          color="default"
-          icon
-          class="directory-card__action-btn cursor-move"
-          title="拖拽调整优先级"
-          aria-label="拖拽调整优先级"
-          @click.stop
-        >
-          <VIcon class="cursor-move" icon="mdi-drag" size="18" />
+          <VIcon
+            icon="mdi-chevron-down"
+            size="18"
+            class="directory-card__chevron"
+            :class="{ 'is-rotated': !isCollapsed }"
+          />
         </VBtn>
         <VBtn
           variant="text"
@@ -274,206 +381,231 @@ watch(
       </div>
     </div>
 
-    <!-- 折叠态摘要标签（点击可快捷展开） -->
-    <div v-if="isCollapsed" class="directory-card__summary" @click="isCollapsed = false">
-      <span v-for="(tag, idx) in directorySummaryTags" :key="idx" class="directory-card__summary-pill" :title="tag">
-        {{ tag }}
-      </span>
-    </div>
-
-    <!-- 展开态双小节宽敞表单区（零截断、舒适行距） -->
-    <VCardText v-else class="directory-card__body">
+    <!-- 展开态：别名编辑条 + 左右双列对称流水线表单 -->
+    <VCardText v-if="!isCollapsed" class="directory-card__body">
       <VForm @submit.prevent="() => {}">
-        <!-- 第一小节：资源下载目录 -->
-        <div class="directory-card__section">
-          <div class="directory-card__section-head">
-            <VIcon icon="mdi-tray-arrow-down" size="15" class="directory-card__section-icon" />
-            <span>资源下载目录</span>
-          </div>
-
-          <VRow class="directory-card__form-row">
-            <VCol cols="12" sm="6">
-              <VAutocomplete
-                v-model="props.directory.media_type"
-                variant="outlined"
-                density="compact"
-                hide-details="auto"
-                :items="typeItems"
-                :label="t('directory.mediaType')"
-                @update:modelValue="props.directory.media_category = ''"
-              />
-            </VCol>
-            <VCol cols="12" sm="6">
-              <VAutocomplete
-                v-model="props.directory.media_category"
-                variant="outlined"
-                density="compact"
-                hide-details="auto"
-                :items="getCategories"
-                :label="t('directory.mediaCategory')"
-              />
-            </VCol>
-            <VCol cols="12" sm="4">
-              <VAutocomplete
-                v-model="props.directory.storage"
-                variant="outlined"
-                density="compact"
-                hide-details="auto"
-                :items="resourceStorageOptions"
-                :label="t('directory.resourceStorage')"
-              />
-            </VCol>
-            <VCol cols="12" sm="8">
-              <VPathField
-                v-model="props.directory.download_path"
-                :storage="props.directory.storage"
-                variant="outlined"
-                density="compact"
-                hide-details="auto"
-                :label="t('directory.resourceDirectory')"
-              />
-            </VCol>
-          </VRow>
-
-          <div v-if="showDownloadSubfolderSwitches" class="directory-card__switch-box mt-3">
-            <VSwitch
-              v-if="!props.directory.media_type || props.directory.media_type === ''"
-              v-model="props.directory.download_type_folder"
-              :label="t('directory.sortByType')"
-              color="primary"
-              density="compact"
-              hide-details
-              inset
-            />
-            <VSwitch
-              v-if="!props.directory.media_category || props.directory.media_category === ''"
-              v-model="props.directory.download_category_folder"
-              :label="t('directory.sortByCategory')"
-              color="primary"
-              density="compact"
-              hide-details
-              inset
-            />
-          </div>
+        <!-- 别名编辑行 -->
+        <div class="directory-card__alias-bar">
+          <VTextField
+            v-model="props.directory.name"
+            variant="solo-filled"
+            flat
+            density="compact"
+            hide-details
+            :label="t('directory.alias')"
+            class="directory-card__alias-input"
+          />
+          <span class="directory-card__alias-tip"> 拖拽左侧手柄调整匹配顺序，按从上到下优先命中 </span>
         </div>
 
-        <!-- 第二小节：媒体库入库与整理 -->
-        <div class="directory-card__section directory-card__section--bordered">
-          <div class="directory-card__section-head">
-            <VIcon icon="mdi-folder-sync-outline" size="15" class="directory-card__section-icon" />
-            <span>媒体库入库与整理</span>
-          </div>
+        <!-- 双列流向配置面板：左下载源 / 右入库整理 -->
+        <div class="directory-card__columns">
+          <!-- 第一小节：资源下载目录 -->
+          <div class="directory-card__section mp-well">
+            <div class="directory-card__section-head">
+              <VIcon icon="mdi-tray-arrow-down" size="15" class="directory-card__section-icon" />
+              <span>{{ t('directory.downloadSection') }}</span>
+            </div>
 
-          <VRow class="directory-card__form-row">
-            <VCol cols="12" :sm="props.directory.monitor_type === 'monitor' ? 6 : 12">
-              <VSelect
-                v-model="props.directory.monitor_type"
-                variant="outlined"
-                density="compact"
-                hide-details="auto"
-                :items="transferSourceItems"
-                :label="t('directory.autoTransfer')"
-              />
-            </VCol>
-            <VCol v-if="props.directory.monitor_type === 'monitor'" cols="12" sm="6">
-              <VSelect
-                v-model="props.directory.monitor_mode"
-                variant="outlined"
-                density="compact"
-                hide-details="auto"
-                :items="MonitorModeItems"
-                :label="t('directory.monitorMode')"
-              />
-            </VCol>
-
-            <template v-if="props.directory.monitor_type">
-              <VCol cols="12" sm="4">
+            <VRow class="directory-card__form-row">
+              <VCol cols="12" sm="6">
                 <VAutocomplete
-                  v-model="props.directory.library_storage"
-                  variant="outlined"
+                  v-model="props.directory.media_type"
+                  variant="solo-filled"
+                  flat
                   density="compact"
                   hide-details="auto"
-                  :items="libraryStorageOptions"
-                  :label="t('directory.libraryStorage')"
+                  :items="typeItems"
+                  :label="t('directory.mediaType')"
+                  @update:modelValue="props.directory.media_category = ''"
+                />
+              </VCol>
+              <VCol cols="12" sm="6">
+                <VAutocomplete
+                  v-model="props.directory.media_category"
+                  variant="solo-filled"
+                  flat
+                  density="compact"
+                  hide-details="auto"
+                  :items="getCategories"
+                  :label="t('directory.mediaCategory')"
+                />
+              </VCol>
+              <VCol cols="12" sm="4">
+                <VAutocomplete
+                  v-model="props.directory.storage"
+                  variant="solo-filled"
+                  flat
+                  density="compact"
+                  hide-details="auto"
+                  :items="resourceStorageOptions"
+                  :label="t('directory.resourceStorage')"
                 />
               </VCol>
               <VCol cols="12" sm="8">
                 <VPathField
-                  v-model="props.directory.library_path"
-                  :storage="props.directory.library_storage"
-                  variant="outlined"
+                  v-model="props.directory.download_path"
+                  :storage="props.directory.storage"
+                  variant="solo-filled"
+                  flat
                   density="compact"
                   hide-details="auto"
-                  :label="t('directory.libraryDirectory')"
+                  :label="t('directory.resourceDirectory')"
                 />
               </VCol>
-              <VCol cols="12" sm="6">
-                <VSelect
-                  v-model="props.directory.transfer_type"
-                  variant="outlined"
-                  density="compact"
-                  hide-details="auto"
-                  :items="transferTypeItems"
-                  :label="t('directory.transferType')"
-                  :no-data-text="computedNoDataText"
-                />
-              </VCol>
-              <VCol cols="12" sm="6">
-                <VSelect
-                  v-model="props.directory.overwrite_mode"
-                  variant="outlined"
-                  density="compact"
-                  hide-details="auto"
-                  :items="overwriteModeItems"
-                  :label="t('directory.overwriteMode')"
-                />
-              </VCol>
-            </template>
-          </VRow>
+            </VRow>
 
-          <div v-if="props.directory.monitor_type" class="directory-card__switch-box mt-3">
-            <VSwitch
-              v-if="!props.directory.media_type || props.directory.media_type === ''"
-              v-model="props.directory.library_type_folder"
-              :label="t('directory.sortByType')"
-              color="primary"
-              density="compact"
-              hide-details
-              inset
-            />
-            <VSwitch
-              v-if="!props.directory.media_category || props.directory.media_category === ''"
-              v-model="props.directory.library_category_folder"
-              :label="t('directory.sortByCategory')"
-              color="primary"
-              density="compact"
-              hide-details
-              inset
-            />
-            <VSwitch
-              v-model="props.directory.renaming"
-              :label="t('directory.smartRename')"
-              color="primary"
-              density="compact"
-              hide-details
-              inset
-            />
-            <VSwitch
-              v-model="props.directory.scraping"
-              :label="t('directory.scrapingMetadata')"
-              color="primary"
-              density="compact"
-              hide-details
-              inset
-            />
-            <VSwitch
-              v-model="props.directory.notify"
-              :label="t('directory.sendNotification')"
-              color="primary"
-              density="compact"
-              hide-details
-              inset
-            />
+            <div v-if="showDownloadSubfolderSwitches" class="directory-card__switch-box mt-3">
+              <VSwitch
+                v-if="!props.directory.media_type || props.directory.media_type === ''"
+                v-model="props.directory.download_type_folder"
+                :label="t('directory.sortByType')"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+              />
+              <VSwitch
+                v-if="!props.directory.media_category || props.directory.media_category === ''"
+                v-model="props.directory.download_category_folder"
+                :label="t('directory.sortByCategory')"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+              />
+            </div>
+          </div>
+
+          <!-- 第二小节：媒体库入库与整理 -->
+          <div class="directory-card__section mp-well">
+            <div class="directory-card__section-head">
+              <VIcon icon="mdi-folder-sync-outline" size="15" class="directory-card__section-icon" />
+              <span>{{ t('directory.librarySection') }}</span>
+            </div>
+
+            <VRow class="directory-card__form-row">
+              <VCol cols="12" :sm="props.directory.monitor_type === 'monitor' ? 6 : 12">
+                <VSelect
+                  v-model="props.directory.monitor_type"
+                  variant="solo-filled"
+                  flat
+                  density="compact"
+                  hide-details="auto"
+                  :items="transferSourceItems"
+                  :label="t('directory.autoTransfer')"
+                />
+              </VCol>
+              <VCol v-if="props.directory.monitor_type === 'monitor'" cols="12" sm="6">
+                <VSelect
+                  v-model="props.directory.monitor_mode"
+                  variant="solo-filled"
+                  flat
+                  density="compact"
+                  hide-details="auto"
+                  :items="MonitorModeItems"
+                  :label="t('directory.monitorMode')"
+                />
+              </VCol>
+
+              <template v-if="props.directory.monitor_type">
+                <VCol cols="12" sm="4">
+                  <VAutocomplete
+                    v-model="props.directory.library_storage"
+                    variant="solo-filled"
+                    flat
+                    density="compact"
+                    hide-details="auto"
+                    :items="libraryStorageOptions"
+                    :label="t('directory.libraryStorage')"
+                  />
+                </VCol>
+                <VCol cols="12" sm="8">
+                  <VPathField
+                    v-model="props.directory.library_path"
+                    :storage="props.directory.library_storage"
+                    variant="solo-filled"
+                    flat
+                    density="compact"
+                    hide-details="auto"
+                    :label="t('directory.libraryDirectory')"
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <VSelect
+                    v-model="props.directory.transfer_type"
+                    variant="solo-filled"
+                    flat
+                    density="compact"
+                    hide-details="auto"
+                    :items="transferTypeItems"
+                    :label="t('directory.transferType')"
+                    :no-data-text="computedNoDataText"
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <VSelect
+                    v-model="props.directory.overwrite_mode"
+                    variant="solo-filled"
+                    flat
+                    density="compact"
+                    hide-details="auto"
+                    :items="overwriteModeItems"
+                    :label="t('directory.overwriteMode')"
+                  />
+                </VCol>
+              </template>
+            </VRow>
+
+            <div v-if="props.directory.monitor_type" class="directory-card__switch-box mt-3">
+              <VSwitch
+                v-if="!props.directory.media_type || props.directory.media_type === ''"
+                v-model="props.directory.library_type_folder"
+                :label="t('directory.sortByType')"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+              />
+              <VSwitch
+                v-if="!props.directory.media_category || props.directory.media_category === ''"
+                v-model="props.directory.library_category_folder"
+                :label="t('directory.sortByCategory')"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+              />
+              <VSwitch
+                v-model="props.directory.renaming"
+                :label="t('directory.smartRename')"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+              />
+              <VSwitch
+                v-model="props.directory.scraping"
+                :label="t('directory.scrapingMetadata')"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+              />
+              <VSwitch
+                v-model="props.directory.notify"
+                :label="t('directory.sendNotification')"
+                color="primary"
+                density="compact"
+                hide-details
+                inset
+              />
+            </div>
+
+            <div v-else class="mp-inline-note directory-card__no-transfer-note">
+              <VIcon icon="mdi-information-outline" size="15" />
+              <span>当前仅作下载目录使用，不会自动整理入库</span>
+            </div>
           </div>
         </div>
       </VForm>
@@ -483,55 +615,248 @@ watch(
 
 <style scoped>
 .directory-card {
-  border: 1px solid var(--mp-border-card);
-  border-radius: 12px !important;
-  background-color: rgba(var(--v-theme-on-surface), 0.025) !important;
-  transition: border-color 0.16s ease;
+  border: 1px solid transparent;
+  border-radius: 10px !important;
+  background-color: var(--mp-surface-recessed) !important;
+  box-shadow: none !important;
+  transition:
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
 }
 
 .directory-card:hover {
-  border-color: var(--mp-border-hover);
+  background-color: var(--mp-tile-hover-bg) !important;
+}
+
+.directory-card.is-expanded {
+  border-color: var(--mp-tile-selected-border);
+  background-color: rgba(var(--v-theme-on-surface), 0.022) !important;
 }
 
 .directory-card :deep(.v-field) {
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--app-field-radius);
+  background-color: var(--mp-field-bg);
+  box-shadow: none;
+  transition:
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
 }
 
-.directory-card__header {
+.directory-card :deep(.v-field:hover) {
+  background-color: var(--mp-field-hover-bg);
+}
+
+.directory-card :deep(.v-field--focused) {
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background-color: rgb(var(--v-theme-surface));
+}
+
+.directory-card :deep(.v-field__outline) {
+  display: none;
+}
+
+/* ===== 顶部全宽流水线概览行 ===== */
+.directory-card__summary-row {
+  display: grid;
+  align-items: center;
+  padding: 11px 12px 11px 10px;
+  cursor: pointer;
+  gap: 8px 12px;
+  grid-template-areas: 'identity pipeline status actions';
+  grid-template-columns: minmax(220px, 256px) minmax(0, 1fr) auto auto;
+  outline: none;
+}
+
+.directory-card__summary-row:focus-visible {
+  border-radius: 9px;
+  outline: 2px solid rgba(var(--v-theme-primary), 0.55);
+  outline-offset: -2px;
+}
+
+.directory-card__identity {
+  grid-area: identity;
   display: flex;
   align-items: center;
-  padding: 12px 14px;
-  gap: 10px;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.directory-card__drag {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  block-size: 26px;
+  color: rgba(var(--v-theme-on-surface), 0.38);
+  inline-size: 20px;
+  transition: color 0.14s ease;
+}
+
+.directory-card__drag:hover {
+  color: rgba(var(--v-theme-on-surface), 0.8);
+}
+
+.directory-card__order {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(var(--v-theme-on-surface), 0.06);
+  block-size: 22px;
+  color: rgba(var(--v-theme-on-surface), 0.66);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  inline-size: 22px;
 }
 
 .directory-card__icon-badge {
   display: inline-flex;
-  flex: 0 0 34px;
+  flex: 0 0 32px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.04));
-  block-size: 34px;
+  background: var(--mp-tile-bg);
+  block-size: 32px;
   color: rgba(var(--v-theme-on-surface), 0.72);
-  cursor: pointer;
-  inline-size: 34px;
+  inline-size: 32px;
   transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 
-.directory-card__icon-badge:hover {
-  background: rgba(var(--v-theme-on-surface), 0.07);
-  color: rgb(var(--v-theme-on-surface));
+.directory-card__icon-badge.is-active {
+  background: rgba(var(--v-theme-primary), 0.12);
+  color: rgb(var(--v-theme-primary));
 }
 
-.directory-card__name-field {
-  flex: 1 1 auto;
+.directory-card__title-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   min-inline-size: 0;
 }
 
+.directory-card__name {
+  overflow: hidden;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  max-inline-size: 180px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.directory-card__scope-chip {
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: rgba(var(--v-theme-on-surface), 0.07);
+  color: rgba(var(--v-theme-on-surface), 0.74);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  padding-block: 2px;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+/* 中间源→目标路径流向带 */
+.directory-card__pipeline {
+  grid-area: pipeline;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.directory-card__endpoint {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 7px;
+  background: rgba(var(--v-theme-on-surface), 0.045);
+  gap: 6px;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding-block: 4px;
+  padding-inline: 8px;
+}
+
+.directory-card__endpoint.is-empty {
+  background: transparent;
+  padding-inline: 2px;
+}
+
+.directory-card__storage-tag {
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgba(var(--v-theme-on-surface), 0.68);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  padding-block: 1px;
+  padding-inline: 5px;
+  white-space: nowrap;
+}
+
+.directory-card__path {
+  overflow: hidden;
+  color: rgba(var(--v-theme-on-surface), 0.86);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.directory-card__endpoint.is-empty .directory-card__path {
+  color: rgba(var(--v-theme-on-surface), 0.44);
+  font-family: inherit;
+}
+
+.directory-card__arrow {
+  flex-shrink: 0;
+  color: rgba(var(--v-theme-primary), 0.72);
+}
+
+/* 右侧状态胶囊与操作按钮 */
+.directory-card__status-badges {
+  grid-area: status;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.directory-card__mode-badge {
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  padding-block: 3px;
+  padding-inline: 9px;
+  white-space: nowrap;
+}
+
+.directory-card__mode-badge.is-enabled {
+  background: rgba(var(--v-theme-primary), 0.11);
+  color: rgb(var(--v-theme-primary));
+}
+
+.directory-card__mode-badge.is-passive {
+  background: rgba(var(--v-theme-on-surface), 0.06);
+  color: rgba(var(--v-theme-on-surface), 0.58);
+}
+
 .directory-card__actions {
+  grid-area: actions;
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -541,65 +866,73 @@ watch(
 .directory-card__action-btn {
   padding: 0 !important;
   border-radius: 7px !important;
-  block-size: 30px !important;
+  block-size: 28px !important;
   color: rgba(var(--v-theme-on-surface), 0.56) !important;
-  inline-size: 30px !important;
-  min-inline-size: 30px !important;
+  inline-size: 28px !important;
+  min-inline-size: 28px !important;
 }
 
 .directory-card__action-btn:hover {
-  background: rgba(var(--v-theme-on-surface), 0.06) !important;
+  background: rgba(var(--v-theme-on-surface), 0.07) !important;
   color: rgb(var(--v-theme-on-surface)) !important;
 }
 
 .directory-card__action-btn--delete:hover {
-  background: rgba(var(--v-theme-error), 0.1) !important;
+  background: rgba(var(--v-theme-error), 0.12) !important;
   color: rgb(var(--v-theme-error)) !important;
 }
 
-.directory-card__summary {
+.directory-card__chevron {
+  transition: transform 0.18s var(--mp-motion-ease-standard);
+}
+
+.directory-card__chevron.is-rotated {
+  transform: rotate(180deg);
+}
+
+/* ===== 展开态编辑区 ===== */
+.directory-card__body {
+  padding: 14px !important;
+  border-block-start: 1px solid var(--mp-hairline);
+}
+
+.directory-card__alias-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  padding: 0 14px 12px 58px;
-  cursor: pointer;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-block-end: 12px;
 }
 
-.directory-card__summary-pill {
-  overflow: hidden;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 6px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.04));
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+.directory-card__alias-input {
+  flex: 1 1 240px;
+  max-inline-size: 360px;
+}
+
+.directory-card__alias-tip {
+  color: rgba(var(--v-theme-on-surface), 0.52);
   font-size: 12px;
-  line-height: 1.45;
-  max-inline-size: 100%;
-  padding-block: 2px;
-  padding-inline: 8px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
 }
 
-.directory-card__body {
-  padding: 4px 16px 16px !important;
-  border-block-start: 1px solid var(--mp-border-subtle);
+.directory-card__columns {
+  display: grid;
+  align-items: stretch;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .directory-card__section {
-  padding-block-start: 12px;
-}
-
-.directory-card__section--bordered {
-  border-block-start: 1px solid var(--mp-border-subtle);
-  margin-block-start: 14px;
-  padding-block-start: 14px;
+  display: flex;
+  flex-direction: column;
+  padding: 13px 14px 14px;
 }
 
 .directory-card__section-head {
   display: flex;
   align-items: center;
-  color: rgba(var(--v-theme-on-surface), 0.72);
+  color: rgba(var(--v-theme-on-surface), 0.78);
   font-size: 12.5px;
   font-weight: 600;
   gap: 6px;
@@ -611,17 +944,19 @@ watch(
 }
 
 .directory-card__form-row {
+  flex: 0 0 auto;
+  align-content: flex-start;
   row-gap: 4px;
 }
 
 .directory-card__switch-box {
   display: grid;
-  padding: 8px 12px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background: var(--mp-item-bg);
+  padding-block: 10px 2px;
+  padding-inline: 2px;
+  border-block-start: 1px solid var(--mp-hairline);
   gap: 6px 14px;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  margin-block-start: 10px;
 }
 
 .directory-card__switch-box :deep(.v-selection-control) {
@@ -629,12 +964,70 @@ watch(
 }
 
 .directory-card__switch-box :deep(.v-label) {
-  font-size: 13px;
+  font-size: 12.5px;
+}
+
+.directory-card__no-transfer-note {
+  align-items: center;
+  margin-block-start: 12px;
+}
+
+/* ===== 响应式自适应 ===== */
+@media (width <= 1080px) {
+  .directory-card__summary-row {
+    grid-template-areas:
+      'identity status actions'
+      'pipeline pipeline pipeline';
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 8px;
+  }
+
+  .directory-card__pipeline {
+    flex-wrap: wrap;
+    padding-inline-start: 28px;
+  }
+}
+
+@media (width <= 880px) {
+  .directory-card__columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (width <= 600px) {
-  .directory-card__summary {
-    padding-inline-start: 14px;
+  .directory-card__summary-row {
+    padding: 10px;
+    grid-template-areas:
+      'identity actions'
+      'pipeline pipeline'
+      'status status';
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 8px;
+  }
+
+  .directory-card__pipeline {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding-inline-start: 0;
+  }
+
+  .directory-card__endpoint {
+    inline-size: 100%;
+  }
+
+  .directory-card__arrow {
+    align-self: flex-start;
+    margin-inline-start: 10px;
+    transform: rotate(90deg);
+  }
+
+  .directory-card__status-badges {
+    justify-content: flex-start;
+  }
+
+  .directory-card__alias-input {
+    max-inline-size: 100%;
   }
 }
 </style>

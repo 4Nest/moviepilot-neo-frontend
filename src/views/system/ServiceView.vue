@@ -158,125 +158,134 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
 </script>
 
 <template>
-  <VCard class="service-desktop-card d-none d-md-block">
-    <VTable v-if="schedulerList.length" class="service-table text-no-wrap">
-      <thead>
-        <tr>
-          <th scope="col">{{ t('setting.scheduler.provider') }}</th>
-          <th scope="col">{{ t('setting.scheduler.taskName') }}</th>
-          <th scope="col">{{ t('setting.scheduler.taskStatus') }}</th>
-          <th scope="col">{{ t('setting.scheduler.nextRunTime') }}</th>
-          <th scope="col" class="text-end">{{ t('setting.cache.actions') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="scheduler in schedulerList" :key="scheduler.id">
-          <td class="service-provider-cell">
-            {{ getScheduleProvider(scheduler) }}
-          </td>
-          <td class="scheduler-task-cell">
-            <div class="service-task-name">{{ getScheduleName(scheduler) }}</div>
-            <div v-if="isScheduleRunning(scheduler)" class="scheduler-progress">
-              <VProgressLinear :model-value="getScheduleProgressValue(scheduler)" color="primary" height="3" rounded />
-              <div class="scheduler-progress-meta">
-                <span>{{ getScheduleProgressText(scheduler) || getScheduleStatusText(scheduler) }}</span>
-                <strong>{{ Math.round(getScheduleProgressValue(scheduler)) }}%</strong>
-              </div>
-            </div>
-          </td>
-          <td>
-            <VChip variant="tonal" size="small" class="service-status-chip" :color="getSchedulerColor(scheduler)">
-              {{ getDisplayedSchedulerStatusText(scheduler) }}
-            </VChip>
-          </td>
-          <td class="service-next-run">
-            {{ getScheduleNextRunText(scheduler) }}
-          </td>
-          <td class="text-end">
-            <VBtn
-              icon
-              size="small"
-              variant="text"
-              color="primary"
-              class="service-icon-trigger"
-              :aria-label="t('setting.scheduler.execute')"
-              :loading="runningIds.has(scheduler.id)"
-              :disabled="isScheduleRunning(scheduler) || runningIds.has(scheduler.id)"
-              @click="runCommand(scheduler.id)"
-            >
-              <VIcon icon="mdi-play" size="16" />
-              <VTooltip activator="parent" location="top">{{ t('setting.scheduler.execute') }}</VTooltip>
-            </VBtn>
-          </td>
-        </tr>
-      </tbody>
-    </VTable>
+  <div class="service-desktop-shell d-none d-md-block">
+    <section class="service-section mp-section">
+      <div v-if="schedulerList.length" class="service-table-wrap mp-well">
+        <VTable class="service-table text-no-wrap">
+          <thead>
+            <tr>
+              <th scope="col">{{ t('setting.scheduler.provider') }}</th>
+              <th scope="col">{{ t('setting.scheduler.taskName') }}</th>
+              <th scope="col">{{ t('setting.scheduler.taskStatus') }}</th>
+              <th scope="col">{{ t('setting.scheduler.nextRunTime') }}</th>
+              <th scope="col" class="text-end">{{ t('setting.cache.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="scheduler in schedulerList" :key="scheduler.id">
+              <td class="service-provider-cell">
+                {{ getScheduleProvider(scheduler) }}
+              </td>
+              <td class="scheduler-task-cell">
+                <div class="service-task-name">{{ getScheduleName(scheduler) }}</div>
+                <div v-if="isScheduleRunning(scheduler)" class="scheduler-progress">
+                  <VProgressLinear
+                    :model-value="getScheduleProgressValue(scheduler)"
+                    color="primary"
+                    height="3"
+                    rounded
+                  />
+                  <div class="scheduler-progress-meta">
+                    <span>{{ getScheduleProgressText(scheduler) || getScheduleStatusText(scheduler) }}</span>
+                    <strong>{{ Math.round(getScheduleProgressValue(scheduler)) }}%</strong>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <VChip variant="tonal" size="small" class="service-status-chip" :color="getSchedulerColor(scheduler)">
+                  {{ getDisplayedSchedulerStatusText(scheduler) }}
+                </VChip>
+              </td>
+              <td class="service-next-run">
+                {{ getScheduleNextRunText(scheduler) }}
+              </td>
+              <td class="text-end">
+                <VBtn
+                  icon
+                  size="small"
+                  variant="text"
+                  color="primary"
+                  class="service-icon-trigger"
+                  :aria-label="t('setting.scheduler.execute')"
+                  :loading="runningIds.has(scheduler.id)"
+                  :disabled="isScheduleRunning(scheduler) || runningIds.has(scheduler.id)"
+                  @click="runCommand(scheduler.id)"
+                >
+                  <VIcon icon="mdi-play" size="16" />
+                  <VTooltip activator="parent" location="top">{{ t('setting.scheduler.execute') }}</VTooltip>
+                </VBtn>
+              </td>
+            </tr>
+          </tbody>
+        </VTable>
+      </div>
 
-    <div v-else-if="!schedulerLoading" class="desktop-scheduler-empty">
-      <VIcon icon="mdi-timer-off-outline" size="36" />
-      <p>{{ t('setting.scheduler.noService') }}</p>
-    </div>
+      <div v-else-if="!schedulerLoading" class="mp-empty-hint service-empty-state">
+        <VIcon icon="mdi-timer-off-outline" size="18" class="mp-empty-hint__icon" />
+        <span>{{ t('setting.scheduler.noService') }}</span>
+      </div>
 
-    <div v-else class="desktop-scheduler-empty">
-      <VProgressCircular indeterminate color="primary" size="20" width="2" />
-      <p>{{ t('common.loadingText') }}</p>
-    </div>
-  </VCard>
+      <div v-else class="mp-empty-hint service-empty-state">
+        <VProgressCircular indeterminate color="primary" size="18" width="2" />
+        <span>{{ t('common.loadingText') }}</span>
+      </div>
+    </section>
 
-  <VCard v-if="failedHistory.length" class="service-desktop-card mt-3 d-none d-md-block">
-    <VCardItem class="service-card-header">
-      <VCardTitle class="service-card-title">最近失败</VCardTitle>
-    </VCardItem>
-    <VTable class="service-table text-no-wrap">
-      <thead>
-        <tr>
-          <th scope="col">任务</th>
-          <th scope="col">失败时间</th>
-          <th scope="col">错误</th>
-          <th scope="col" class="text-end">{{ t('setting.cache.actions') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="history in failedHistory" :key="history.id">
-          <td class="service-task-name">{{ history.name || history.job_id }}</td>
-          <td class="service-next-run">{{ history.finished_at }}</td>
-          <td class="scheduler-error-cell" :title="history.error">{{ history.error || '未知错误' }}</td>
-          <td class="text-end">
-            <div class="service-row-actions">
-              <VBtn
-                icon
-                size="small"
-                variant="text"
-                color="primary"
-                class="service-icon-trigger"
-                aria-label="重试"
-                :loading="runningIds.has(history.job_id)"
-                :disabled="runningIds.has(history.job_id)"
-                @click="runCommand(history.job_id)"
-              >
-                <VIcon icon="mdi-refresh" size="15" />
-                <VTooltip activator="parent" location="top">重试</VTooltip>
-              </VBtn>
-              <VBtn
-                icon
-                size="small"
-                variant="text"
-                class="service-icon-trigger"
-                aria-label="查看日志"
-                @click="openMainLog"
-              >
-                <VIcon icon="mdi-text-box-search-outline" size="15" />
-                <VTooltip activator="parent" location="top">查看日志</VTooltip>
-              </VBtn>
-            </div>
-          </td>
-        </tr>
-      </tbody>
-    </VTable>
-  </VCard>
+    <section v-if="failedHistory.length" class="service-section mp-section">
+      <h3 class="service-section-title">最近失败</h3>
+      <div class="service-table-wrap mp-well">
+        <VTable class="service-table text-no-wrap">
+          <thead>
+            <tr>
+              <th scope="col">任务</th>
+              <th scope="col">失败时间</th>
+              <th scope="col">错误</th>
+              <th scope="col" class="text-end">{{ t('setting.cache.actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="history in failedHistory" :key="history.id">
+              <td class="service-task-name">{{ history.name || history.job_id }}</td>
+              <td class="service-next-run">{{ history.finished_at }}</td>
+              <td class="scheduler-error-cell" :title="history.error">{{ history.error || '未知错误' }}</td>
+              <td class="text-end">
+                <div class="service-row-actions">
+                  <VBtn
+                    icon
+                    size="small"
+                    variant="text"
+                    color="primary"
+                    class="service-icon-trigger"
+                    aria-label="重试"
+                    :loading="runningIds.has(history.job_id)"
+                    :disabled="runningIds.has(history.job_id)"
+                    @click="runCommand(history.job_id)"
+                  >
+                    <VIcon icon="mdi-refresh" size="15" />
+                    <VTooltip activator="parent" location="top">重试</VTooltip>
+                  </VBtn>
+                  <VBtn
+                    icon
+                    size="small"
+                    variant="text"
+                    class="service-icon-trigger"
+                    aria-label="查看日志"
+                    @click="openMainLog"
+                  >
+                    <VIcon icon="mdi-text-box-search-outline" size="15" />
+                    <VTooltip activator="parent" location="top">查看日志</VTooltip>
+                  </VBtn>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </VTable>
+      </div>
+    </section>
+  </div>
 
   <div class="mobile-scheduler-view d-md-none">
-    <div v-if="mobileSchedulerCards.length" class="mobile-scheduler-list">
+    <div v-if="mobileSchedulerCards.length" class="mp-list-group mobile-scheduler-list">
       <article
         v-for="{
           scheduler,
@@ -334,32 +343,36 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
       </article>
     </div>
 
-    <div v-else-if="!schedulerLoading" class="mobile-scheduler-empty">
-      <VIcon icon="mdi-timer-off-outline" size="34" />
-      <p>{{ t('setting.scheduler.noService') }}</p>
+    <div v-else-if="!schedulerLoading" class="mp-empty-hint mobile-scheduler-empty">
+      <VIcon icon="mdi-timer-off-outline" size="18" class="mp-empty-hint__icon" />
+      <span>{{ t('setting.scheduler.noService') }}</span>
     </div>
 
-    <section v-if="failedHistory.length" class="mobile-failure-list">
-      <h3 class="mobile-failure-heading">最近失败</h3>
-      <article v-for="history in failedHistory" :key="history.id" class="mobile-failure-card">
-        <div class="mobile-failure-head">
-          <strong>{{ history.name || history.job_id }}</strong>
-          <small>{{ history.finished_at }}</small>
-        </div>
-        <p>{{ history.error || '未知错误' }}</p>
-        <div class="d-flex ga-2">
-          <VBtn
-            size="small"
-            variant="tonal"
-            :loading="runningIds.has(history.job_id)"
-            :disabled="runningIds.has(history.job_id)"
-            @click="runCommand(history.job_id)"
-          >
-            重试
-          </VBtn>
-          <VBtn size="small" variant="text" @click="openMainLog">查看日志</VBtn>
-        </div>
-      </article>
+    <section v-if="failedHistory.length" class="mobile-failure-list mp-section">
+      <h3 class="service-section-title">最近失败</h3>
+      <div class="mp-list-group mobile-failure-group">
+        <article v-for="history in failedHistory" :key="history.id" class="mobile-failure-card">
+          <div class="mobile-failure-head">
+            <strong>{{ history.name || history.job_id }}</strong>
+            <small>{{ history.finished_at }}</small>
+          </div>
+          <p>{{ history.error || '未知错误' }}</p>
+          <div class="d-flex ga-2">
+            <VBtn
+              size="small"
+              height="32"
+              variant="tonal"
+              color="primary"
+              :loading="runningIds.has(history.job_id)"
+              :disabled="runningIds.has(history.job_id)"
+              @click="runCommand(history.job_id)"
+            >
+              重试
+            </VBtn>
+            <VBtn size="small" height="32" variant="text" @click="openMainLog">查看日志</VBtn>
+          </div>
+        </article>
+      </div>
     </section>
 
     <footer v-if="schedulerLoading" class="mobile-scheduler-footer">
@@ -374,34 +387,44 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
 <style scoped>
 /* stylelint-disable selector-pseudo-class-no-unknown */
 
-.service-desktop-card {
-  overflow: hidden;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
+.service-desktop-shell {
+  padding: 16px 18px;
 }
 
-.service-card-header {
-  padding: 13px 16px 6px;
-}
-
-.service-card-title {
-  font-size: 13.5px;
+.service-section-title {
+  margin: 0 0 8px;
+  color: rgba(var(--v-theme-on-surface), 0.68);
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.35;
 }
 
+.service-table-wrap {
+  overflow: hidden;
+}
+
+.service-table {
+  background: transparent !important;
+}
+
 .service-table :deep(thead th) {
+  border-block-end: 1px solid var(--mp-hairline) !important;
   block-size: 36px !important;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 12px !important;
   font-weight: 600 !important;
-  padding-inline: 16px !important;
+  padding-inline: 14px !important;
 }
 
 .service-table :deep(tbody td) {
+  border-block-end: 1px solid var(--mp-hairline) !important;
   block-size: 44px !important;
   font-size: 13px !important;
-  padding-inline: 16px !important;
+  padding-inline: 14px !important;
+}
+
+.service-table :deep(tbody tr:last-child td) {
+  border-block-end: none !important;
 }
 
 .service-provider-cell {
@@ -431,36 +454,25 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
+  gap: 4px;
 }
 
 .service-icon-trigger {
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 7px !important;
-  background: var(--mp-item-bg);
-  block-size: 28px !important;
-  inline-size: 28px !important;
-  min-inline-size: 28px !important;
+  border: none;
+  border-radius: 8px !important;
+  background: transparent;
+  block-size: 32px !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
 }
 
 .service-icon-trigger:hover:not(:disabled) {
-  border-color: rgba(var(--v-theme-primary), 0.36);
-  background: rgba(var(--v-theme-primary), 0.1);
+  background: var(--mp-tile-hover-bg);
 }
 
-.desktop-scheduler-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+.service-empty-state {
   justify-content: center;
-  color: rgba(var(--v-theme-on-surface), 0.52);
-  gap: 10px;
-  min-block-size: 220px;
-}
-
-.desktop-scheduler-empty p {
-  margin: 0;
-  font-size: 13px;
+  min-block-size: 120px;
 }
 
 .scheduler-task-cell {
@@ -490,25 +502,21 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
 }
 
 .mobile-failure-list {
-  display: grid;
-  gap: 10px;
-  margin-block-start: 16px;
+  display: block;
 }
 
-.mobile-failure-heading {
-  margin: 0;
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: 13.5px;
-  font-weight: 600;
+.mobile-failure-group {
+  background: rgba(var(--v-theme-error), 0.05);
 }
 
 .mobile-failure-card {
   display: grid;
   gap: 6px;
   padding: 12px 14px;
-  border: 1px solid rgba(var(--v-theme-error), 0.24);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-error), 0.05);
+}
+
+.mobile-failure-card + .mobile-failure-card {
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 .mobile-failure-head {
@@ -552,34 +560,34 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
 .mobile-scheduler-view {
   background: transparent;
   min-block-size: 100%;
-  padding-block: 10px calc(18px + env(safe-area-inset-bottom, 0px));
+  padding-block: 12px calc(18px + env(safe-area-inset-bottom, 0px));
   padding-inline: 14px;
 }
 
 .mobile-scheduler-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
 }
 
 .mobile-scheduler-card {
   display: grid;
   align-items: center;
-  padding: 12px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgb(var(--v-theme-surface));
+  padding: 11px 14px;
   column-gap: 12px;
   grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+
+.mobile-scheduler-card + .mobile-scheduler-card {
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 .mobile-scheduler-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 9px;
-  background: rgba(var(--scheduler-accent-rgb), 0.1);
+  background: rgba(var(--scheduler-accent-rgb), 0.12);
   block-size: 36px;
   color: var(--scheduler-accent);
   inline-size: 36px;
@@ -635,9 +643,9 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
   block-size: 20px;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 11.5px;
@@ -649,30 +657,18 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
 }
 
 .mobile-scheduler-status--running {
-  border-color: rgba(var(--v-theme-success), 0.28);
   background: rgba(var(--v-theme-success), 0.12);
   color: rgb(var(--v-theme-success));
 }
 
 .mobile-scheduler-status--stopped {
-  border-color: rgba(var(--v-theme-error), 0.28);
   background: rgba(var(--v-theme-error), 0.1);
   color: rgb(var(--v-theme-error));
 }
 
 .mobile-scheduler-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   justify-content: center;
-  color: rgba(var(--v-theme-on-surface), 0.52);
-  gap: 10px;
-  min-block-size: 36vh;
-}
-
-.mobile-scheduler-empty p {
-  margin: 0;
-  font-size: 13px;
+  min-block-size: 120px;
 }
 
 .mobile-scheduler-footer {
@@ -698,10 +694,6 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
 @media (width <= 600px) {
   .mobile-scheduler-view {
     padding-inline: 12px;
-  }
-
-  .mobile-scheduler-list {
-    gap: 8px;
   }
 
   .mobile-scheduler-card {

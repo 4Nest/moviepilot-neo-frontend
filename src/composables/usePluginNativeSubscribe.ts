@@ -1,11 +1,13 @@
 import api from '@/api'
-import type { MediaInfo, Subscribe } from '@/api/types'
+import type { MediaInfo } from '@/api/types'
 import {
-  getMediaSubscribeId,
-  getSubscribeMode,
+  fetchMediaSubscribedSeasons,
   type SeasonSubscribeModes,
+  type SubscribedSeasonModesByGroup,
+  type SubscribedSeasonsByGroup,
   useMediaSubscribe,
 } from '@/composables/useMediaSubscribe'
+import { resolveMediaSubscribeKey } from '@/utils/subscribeIdentity'
 import { ref, shallowRef } from 'vue'
 import { useChineseText } from '@/composables/useChineseText'
 import { useToast } from 'vue-toastification'
@@ -91,23 +93,9 @@ export function normalizeNativeSubscribeMedia(input: unknown): MediaNormalizatio
     year: normalizeStringId(raw.year),
   } as MediaInfo
 
-  if (!getMediaSubscribeId(normalizedMedia)) return { success: false, reason: 'missingId' }
+  if (!resolveMediaSubscribeKey(normalizedMedia)) return { success: false, reason: 'missingId' }
 
   return { success: true, media: normalizedMedia }
-}
-
-/** 生成订阅记录的统一媒体标识，用于恢复电视剧已订阅季状态。 */
-function getSubscribeRecordMediaId(subscribe: Subscribe) {
-  if (subscribe.media_source && subscribe.media_id) {
-    const source = subscribe.media_source === 'themoviedb' ? 'tmdb' : subscribe.media_source
-    return `${source}:${subscribe.media_id}`
-  }
-  if (subscribe.mediaid) return subscribe.mediaid
-  if (subscribe.tmdbid) return `tmdb:${subscribe.tmdbid}`
-  if (subscribe.doubanid) return `douban:${subscribe.doubanid}`
-  if (subscribe.bangumiid) return `bangumi:${subscribe.bangumiid}`
-  if (subscribe.anilistid) return `anilist:${subscribe.anilistid}`
-  return ''
 }
 
 /** 为插件联邦组件创建主程序原生订阅入口。 */
@@ -119,6 +107,8 @@ export function usePluginNativeSubscribe(): NativeSubscribe {
   const isExists = ref(false)
   const subscribedSeasons = ref<number[]>([])
   const subscribedSeasonModes = ref<SeasonSubscribeModes>({})
+  const subscribedSeasonsByGroup = ref<SubscribedSeasonsByGroup>({})
+  const subscribedSeasonModesByGroup = ref<SubscribedSeasonModesByGroup>({})
 
   const subscribeActions = useMediaSubscribe({
     media: () => media.value,
@@ -126,6 +116,8 @@ export function usePluginNativeSubscribe(): NativeSubscribe {
     isExists: () => isExists.value,
     subscribedSeasons,
     subscribedSeasonModes,
+    subscribedSeasonsByGroup,
+    subscribedSeasonModesByGroup,
     primarySeason: () => media.value?.season ?? null,
   })
 
@@ -135,6 +127,8 @@ export function usePluginNativeSubscribe(): NativeSubscribe {
     isExists.value = false
     subscribedSeasons.value = []
     subscribedSeasonModes.value = {}
+    subscribedSeasonsByGroup.value = {}
+    subscribedSeasonModesByGroup.value = {}
   }
 
   /** 查询电影订阅和入库状态，使插件入口与原生媒体卡片保持相同行为。 */
@@ -162,17 +156,11 @@ export function usePluginNativeSubscribe(): NativeSubscribe {
   /** 查询电视剧全部订阅记录，让选季弹窗正确展示已订阅季和订阅模式。 */
   async function loadTvState(currentMedia: MediaInfo) {
     try {
-      const subscribes: Subscribe[] = await api.get('subscribe/')
-      const mediaId = getMediaSubscribeId(currentMedia)
-      const mediaSubscribes = subscribes.filter(
-        item => item.type === '电视剧' && item.season !== undefined && getSubscribeRecordMediaId(item) === mediaId,
-      )
-
-      subscribedSeasons.value = [...new Set(mediaSubscribes.map(item => item.season as number))].sort((a, b) => a - b)
-      subscribedSeasonModes.value = mediaSubscribes.reduce<SeasonSubscribeModes>((modes, item) => {
-        if (item.season !== undefined) modes[item.season] = getSubscribeMode(item)
-        return modes
-      }, {})
+      const snapshot = await fetchMediaSubscribedSeasons(currentMedia)
+      subscribedSeasonsByGroup.value = snapshot.seasonsByGroup
+      subscribedSeasonModesByGroup.value = snapshot.modesByGroup
+      subscribedSeasons.value = snapshot.allSeasons
+      subscribedSeasonModes.value = snapshot.flatModes
       isSubscribed.value = subscribedSeasons.value.length > 0
     } catch (error) {
       console.error(error)

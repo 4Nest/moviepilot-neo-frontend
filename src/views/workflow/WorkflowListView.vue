@@ -394,7 +394,7 @@ defineExpose({
       <VIcon icon="mdi-filter-remove-outline" size="42" class="text-medium-emphasis mb-2" />
       <div class="text-subtitle-1 font-weight-medium">{{ t('workflow.filter.noMatchTitle') }}</div>
       <div class="text-body-2 text-medium-emphasis mt-1 mb-4">{{ t('workflow.filter.noMatchDescription') }}</div>
-      <VBtn variant="outlined" rounded="lg" size="small" prepend-icon="mdi-restore" @click="resetFilters">
+      <VBtn variant="tonal" rounded="lg" size="small" prepend-icon="mdi-restore" @click="resetFilters">
         {{ t('workflow.filter.resetFilter') }}
       </VBtn>
     </div>
@@ -410,16 +410,10 @@ defineExpose({
         <VBtn size="small" color="primary" variant="flat" rounded="lg" prepend-icon="mdi-plus" @click="openAddDialog()">
           {{ t('workflow.quickActions.createWorkflow') }}
         </VBtn>
-        <VBtn size="small" variant="outlined" rounded="lg" prepend-icon="mdi-auto-fix" @click="openTemplateDialog()">
+        <VBtn size="small" variant="tonal" rounded="lg" prepend-icon="mdi-auto-fix" @click="openTemplateDialog()">
           {{ t('workflow.quickActions.quickCreateFromTemplate') }}
         </VBtn>
-        <VBtn
-          size="small"
-          variant="outlined"
-          rounded="lg"
-          prepend-icon="mdi-code-json"
-          @click="importJsonDialog = true"
-        >
+        <VBtn size="small" variant="text" rounded="lg" prepend-icon="mdi-code-json" @click="importJsonDialog = true">
           {{ t('workflow.quickActions.importJsonCreate') }}
         </VBtn>
       </div>

@@ -234,6 +234,16 @@ onUnmounted(() => {
         inline-size: 15px !important;
       }
 
+      &.v-btn--variant-tonal:not(.text-primary, .text-error, .text-warning, .text-success) {
+        background-color: var(--mp-tile-bg);
+        color: rgba(var(--v-theme-on-surface), 0.84);
+
+        &:hover {
+          background-color: var(--mp-tile-hover-bg);
+          color: rgba(var(--v-theme-on-surface), 0.96);
+        }
+      }
+
       &.v-btn--variant-outlined {
         border-color: var(--mp-border-subtle) !important;
         background-color: rgba(var(--v-theme-surface), 0.6);

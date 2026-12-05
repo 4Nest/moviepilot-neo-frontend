@@ -454,19 +454,19 @@ const shouldShowFloatingActions = computed(() => route.path === '/site' && isRef
           <span class="mp-page-action-divider" />
           <VBtn
             size="small"
-            variant="outlined"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-chart-line"
             @click="openSiteStatisticsDialog"
           >
             {{ t('site.statistics') }}
           </VBtn>
-          <VBtn size="small" variant="outlined" rounded="lg" prepend-icon="mdi-import" @click="openSiteImportDialog">
+          <VBtn size="small" variant="tonal" rounded="lg" prepend-icon="mdi-import" @click="openSiteImportDialog">
             {{ t('site.actions.import') }}
           </VBtn>
           <VBtn
             size="small"
-            variant="outlined"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-export"
             :loading="exporting"
@@ -489,14 +489,26 @@ const shouldShowFloatingActions = computed(() => route.path === '/site' && isRef
       </div>
     </div>
 
-    <VAlert v-if="sortMode" color="warning" variant="tonal" class="mb-3 py-0 app-surface-static">
-      <div class="d-flex flex-wrap align-center justify-space-between gap-2 py-2">
-        <span class="text-body-2">{{ t('common.sortModeHint') }}</span>
-        <VBtn size="small" rounded="lg" variant="tonal" color="error" @click="sortMode = false">
-          {{ t('common.exit') }}
-        </VBtn>
-      </div>
-    </VAlert>
+    <div
+      v-if="sortMode"
+      class="mp-well site-sort-bar d-flex flex-wrap align-center justify-space-between gap-2 mb-3"
+      role="status"
+    >
+      <span class="d-inline-flex align-center gap-2 text-body-2 text-medium-emphasis">
+        <VIcon icon="mdi-drag-variant" size="16" color="primary" />
+        <span>{{ t('common.sortModeHint') }}</span>
+      </span>
+      <VBtn
+        size="small"
+        rounded="lg"
+        variant="tonal"
+        color="primary"
+        prepend-icon="mdi-check"
+        @click="sortMode = false"
+      >
+        {{ t('common.exit') }}
+      </VBtn>
+    </div>
 
     <LoadingBanner v-if="!isRefreshed && !loadError" class="mt-12" />
     <Draggable
@@ -584,6 +596,10 @@ const shouldShowFloatingActions = computed(() => route.path === '/site' && isRef
   block-size: 28px !important;
   inline-size: 28px !important;
   min-inline-size: 28px !important;
+}
+
+.site-sort-bar {
+  padding: 8px 12px;
 }
 
 @media (width <= 600px) {

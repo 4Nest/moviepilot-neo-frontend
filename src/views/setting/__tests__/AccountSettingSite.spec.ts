@@ -146,6 +146,6 @@ describe('AccountSettingSite', () => {
         params: { domain: 'broken.example.org' },
       })
     })
-    expect(await screen.findByText(/当前所有站点运行健康/)).toBeInTheDocument()
+    expect(await screen.findByText(/所有站点运行健康/)).toBeInTheDocument()
   })
 })

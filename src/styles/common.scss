@@ -88,6 +88,12 @@ html {
   --mp-tab-active-shadow: none;
   --mp-item-bg: rgba(255, 255, 255, 0.03);
   --mp-item-active-bg: rgba(255, 255, 255, 0.055);
+  --mp-surface-recessed: rgba(255, 255, 255, 0.028);
+  --mp-hairline: rgba(255, 255, 255, 0.055);
+  --mp-tile-bg: rgba(255, 255, 255, 0.032);
+  --mp-tile-hover-bg: rgba(255, 255, 255, 0.062);
+  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.11);
+  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.36);
   --mp-nav-pill-active-bg: rgba(255, 255, 255, 0.085);
   --mp-nav-pill-active-border: rgba(255, 255, 255, 0.06);
   --mp-switch-off-bg: #383d4d;
@@ -155,6 +161,12 @@ html[data-theme='dark'],
   --mp-tab-active-shadow: none;
   --mp-item-bg: rgba(255, 255, 255, 0.03);
   --mp-item-active-bg: rgba(255, 255, 255, 0.055);
+  --mp-surface-recessed: rgba(255, 255, 255, 0.028);
+  --mp-hairline: rgba(255, 255, 255, 0.055);
+  --mp-tile-bg: rgba(255, 255, 255, 0.032);
+  --mp-tile-hover-bg: rgba(255, 255, 255, 0.062);
+  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.11);
+  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.36);
   --mp-nav-pill-active-bg: rgba(255, 255, 255, 0.085);
   --mp-nav-pill-active-border: rgba(255, 255, 255, 0.06);
   --mp-switch-off-bg: #383d4d;
@@ -178,6 +190,12 @@ html[data-theme='light'],
   --mp-tab-active-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   --mp-item-bg: rgba(15, 23, 42, 0.025);
   --mp-item-active-bg: rgba(15, 23, 42, 0.05);
+  --mp-surface-recessed: rgba(15, 23, 42, 0.028);
+  --mp-hairline: rgba(15, 23, 42, 0.065);
+  --mp-tile-bg: rgba(15, 23, 42, 0.03);
+  --mp-tile-hover-bg: rgba(15, 23, 42, 0.058);
+  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.09);
+  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.32);
   --mp-nav-pill-active-bg: rgba(15, 23, 42, 0.07);
   --mp-nav-pill-active-border: rgba(15, 23, 42, 0.06);
   --mp-switch-off-bg: #cbd2e0;
@@ -267,10 +285,9 @@ html[data-theme-radius='extra'] {
   }
 }
 
-// 统一系统内主要 surface 的边框、圆角和阴影，局部组件通过变量覆盖。
+// 统一系统内主要 surface 的边框、圆角和阴影，局部组件通过变量覆盖（不波及轻量容器 .v-sheet）。
 .app-surface,
 .v-card,
-.v-sheet,
 .v-expansion-panel {
   border: var(--app-surface-border);
   border-radius: var(--app-surface-radius) !important;
@@ -297,6 +314,282 @@ html[data-theme-radius='extra'] {
 
 .app-surface-static:hover {
   box-shadow: var(--app-surface-shadow) !important;
+}
+
+// Quiet Workbench 无框层级设计原语（见 DESIGN.md）：避免弹窗与卡片内部套娃边框。
+.mp-well {
+  border: none;
+  border-radius: 10px;
+  background-color: var(--mp-surface-recessed);
+}
+
+.mp-section + .mp-section {
+  margin-block-start: 20px;
+}
+
+.mp-hairline {
+  border: 0;
+  border-block-start: 1px solid var(--mp-hairline);
+}
+
+.mp-selectable-tile {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background-color: var(--mp-tile-bg);
+  cursor: pointer;
+  transition:
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard),
+    opacity 0.16s var(--mp-motion-ease-standard);
+
+  &:hover:not(.is-selected) {
+    background-color: var(--mp-tile-hover-bg);
+  }
+
+  &.is-selected {
+    border-color: var(--mp-tile-selected-border);
+    background-color: var(--mp-tile-selected-bg);
+    color: rgb(var(--v-theme-on-surface));
+  }
+
+  &.is-muted:not(.is-selected) {
+    opacity: 0.54;
+  }
+}
+
+.mp-pill-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+// 轻量无框开关胶囊：用于替代裸原生 checkbox，常态无框浅底，开启态主色轻底+细描边
+.mp-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-color: var(--mp-tile-bg);
+  block-size: 26px;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
+  user-select: none;
+  white-space: nowrap;
+
+  &:hover:not(.is-active):not(:disabled) {
+    background-color: var(--mp-tile-hover-bg);
+    color: rgb(var(--v-theme-on-surface));
+  }
+
+  &.is-active {
+    border-color: var(--mp-tile-selected-border);
+    background-color: var(--mp-tile-selected-bg);
+    color: rgb(var(--v-theme-primary));
+  }
+
+  &:focus-visible {
+    box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
+    outline: none;
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.48;
+  }
+}
+
+// 无框分组列表（L2 浅底分区 + 行间发丝线，替代带框嵌套面板）
+.mp-list-group {
+  overflow: hidden;
+  border: none;
+  border-radius: 10px;
+  background-color: var(--mp-surface-recessed);
+}
+
+.mp-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-block-size: 46px;
+  padding: 10px 14px;
+}
+
+.mp-list-row + .mp-list-row {
+  border-block-start: 1px solid var(--mp-hairline);
+}
+
+.mp-list-row__meta {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.mp-list-row__title {
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.38;
+}
+
+.mp-list-row__desc {
+  color: rgba(var(--v-theme-on-surface), 0.58);
+  font-size: 12px;
+  line-height: 1.42;
+  margin-block-start: 2px;
+}
+
+.mp-list-row__control {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+// 轻量无框内嵌提示行：替代卡片/弹窗内部嵌套的硬框 VAlert
+.mp-inline-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 8px;
+  background-color: var(--mp-surface-recessed);
+  color: rgba(var(--v-theme-on-surface), 0.78);
+  font-size: 12.5px;
+  line-height: 1.48;
+
+  .v-icon {
+    flex-shrink: 0;
+    margin-block-start: 1px;
+  }
+
+  &--info {
+    background-color: rgba(var(--v-theme-info), 0.1);
+    color: rgba(var(--v-theme-on-surface), 0.88);
+
+    .v-icon {
+      color: rgb(var(--v-theme-info));
+    }
+  }
+
+  &--warning {
+    background-color: rgba(var(--v-theme-warning), 0.11);
+    color: rgba(var(--v-theme-on-surface), 0.88);
+
+    .v-icon {
+      color: rgb(var(--v-theme-warning));
+    }
+  }
+
+  &--error {
+    background-color: rgba(var(--v-theme-error), 0.1);
+    color: rgba(var(--v-theme-on-surface), 0.9);
+
+    .v-icon {
+      color: rgb(var(--v-theme-error));
+    }
+  }
+
+  &--success {
+    background-color: rgba(var(--v-theme-success), 0.1);
+    color: rgba(var(--v-theme-on-surface), 0.88);
+
+    .v-icon {
+      color: rgb(var(--v-theme-success));
+    }
+  }
+}
+
+// 无框内嵌搜索栏（兼容 VTextField solo-filled flat 与轻量原生搜索输入）
+.mp-search-field {
+  .v-field {
+    border: 1px solid transparent;
+    border-radius: 9px !important;
+    background-color: var(--mp-surface-recessed) !important;
+    box-shadow: none !important;
+    min-block-size: 32px;
+    transition:
+      border-color 0.16s var(--mp-motion-ease-standard),
+      background-color 0.16s var(--mp-motion-ease-standard);
+  }
+
+  .v-field:hover {
+    background-color: var(--mp-tile-hover-bg) !important;
+  }
+
+  .v-field--focused {
+    border-color: rgba(var(--v-theme-primary), 0.55) !important;
+    background-color: rgb(var(--v-theme-surface)) !important;
+  }
+
+  .v-field__outline {
+    display: none;
+  }
+}
+
+input.mp-search-field {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background-color: var(--mp-surface-recessed);
+  block-size: 32px;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13px;
+  outline: none;
+  padding-inline: 10px;
+  transition:
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
+
+  &:hover {
+    background-color: var(--mp-tile-hover-bg);
+  }
+
+  &:focus {
+    border-color: rgba(var(--v-theme-primary), 0.55);
+    background-color: rgb(var(--v-theme-surface));
+  }
+}
+
+// 统一页面/列表批量操作栏（无框浅底分区 + tonal/text 动作）
+.mp-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 10px;
+  background-color: var(--mp-surface-recessed);
+}
+
+// 统一无框空状态提示条（替代多处重复的虚线边框空态盒）
+.mp-empty-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 10px;
+  background-color: var(--mp-surface-recessed);
+  color: rgba(var(--v-theme-on-surface), 0.58);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.mp-empty-hint__icon {
+  flex-shrink: 0;
+  color: rgba(var(--v-theme-on-surface), 0.44);
 }
 
 @media (width <= 768px) {
@@ -496,7 +789,6 @@ html[data-theme-radius='extra'] {
 @media (hover: hover) {
   .app-surface:hover,
   .v-card:hover,
-  .v-sheet:hover,
   .v-list:hover,
   .v-expansion-panel:hover {
     box-shadow: var(--app-surface-hover-shadow) !important;
@@ -1603,33 +1895,62 @@ html[data-theme-radius='extra'] {
   box-shadow: none !important;
 }
 
+// L1 卡片与弹窗内部嵌套的次级容器自动降级为 L2 无框浅底，根治“框套框”套娃噪音；
+// 媒体海报类与显式白名单卡片除外；.v-sheet 仅清边框不强染底色以避免 VStepper 等外壳变暗。
+:is(
+    .v-card,
+    .v-dialog > .v-overlay__content > .v-card,
+    .v-dialog > .v-overlay__content > form > .v-card,
+    .v-bottom-sheet > .v-bottom-sheet__content > .v-card
+  )
+  :where(
+    .v-card:not(.app-surface-keep-border, .media-card, .poster-card, .library-card, .playing-backdrop-card),
+    .v-expansion-panel:not(.app-surface-keep-border)
+  ) {
+  --app-surface-border: 0 solid transparent;
+
+  border-color: transparent !important;
+  border-radius: 10px !important;
+  background-color: var(--mp-surface-recessed);
+}
+
+:is(
+    .v-card,
+    .v-dialog > .v-overlay__content > .v-card,
+    .v-dialog > .v-overlay__content > form > .v-card,
+    .v-bottom-sheet > .v-bottom-sheet__content > .v-card
+  )
+  :where(.v-sheet:not(.app-surface-keep-border)) {
+  --app-surface-border: 0 solid transparent;
+
+  border-color: transparent !important;
+}
+
+@media (hover: hover) {
+  .v-card
+    .v-card:not(.app-surface-keep-border, .media-card, .poster-card, .library-card, .playing-backdrop-card):hover {
+    border-color: transparent !important;
+    background-color: var(--mp-tile-hover-bg);
+  }
+}
+
+.v-card .v-expansion-panels .v-expansion-panel + .v-expansion-panel {
+  border-block-start: 1px solid var(--mp-hairline) !important;
+  margin-block-start: 0;
+}
+
+// 弹窗与主卡片内的旧式设置分组/开关卡片盒自动脱框，统一走无框浅底分区
+:is(.v-card, .v-dialog, .v-bottom-sheet) :where(.mp-settings-group, .mp-settings-card, .mp-switch-card) {
+  border-color: transparent !important;
+  border-radius: 10px;
+  background-color: var(--mp-surface-recessed);
+}
+
 // 应用类信息卡片：固定右侧媒体槽位，避免图片被左侧文字挤压变形。
 .app-card-shell {
   position: relative;
   border: var(--app-card-light-border);
   block-size: 100%;
-}
-
-// 设置项二级卡片：统一干净哑光卡片表面，无左侧竖色条、无彩色渐变。
-.app-card-colorful {
-  overflow: hidden;
-  border: 1px solid var(--mp-border-card) !important;
-  border-radius: 12px !important;
-  background: rgb(var(--v-theme-surface-variant)) !important;
-  color: rgb(var(--v-theme-on-surface));
-  transition:
-    border-color 0.18s ease,
-    background-color 0.18s ease,
-    transform 0.18s ease;
-}
-
-.app-card-colorful:hover {
-  border-color: var(--mp-border-hover) !important;
-}
-
-.app-card-colorful:focus-visible {
-  outline: 2px solid rgba(var(--v-theme-primary), 0.65);
-  outline-offset: 2px;
 }
 
 .app-card-color-probe {
@@ -1999,21 +2320,17 @@ html[data-theme-radius='extra'] {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
 }
 
-// 文本样式
+// 文本样式：克制纯主色，去装饰性渐变字
 .text-moviepilot {
-  background-clip: text;
-  background-image: linear-gradient(to bottom right, rgba(var(--v-theme-primary), 0.72), rgb(var(--v-theme-primary)));
-  color: transparent;
+  color: rgb(var(--v-theme-primary));
 }
 
-// 登录页与主框架共用的品牌文字效果。
+// 登录页与主框架共用的品牌文字效果（高对比纯色）
 .moviepilot-wordmark {
-  background: linear-gradient(135deg, rgb(var(--v-theme-on-surface)) 30%, rgba(var(--v-theme-primary), 1) 100%);
-  background-clip: text;
+  color: rgb(var(--v-theme-on-surface));
   font-weight: 800;
   letter-spacing: 0.03em;
   line-height: 1.2;
-  -webkit-text-fill-color: transparent;
   text-transform: uppercase;
 }
 
@@ -2040,7 +2357,7 @@ html[data-theme-radius='extra'] {
 }
 
 .text-shadow {
-  text-shadow: 1px 1px #777;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 // 滑块标题样式
@@ -2381,10 +2698,10 @@ html[data-theme-radius='extra'] {
 .v-tabs.v-tabs--horizontal:not(.v-tabs-pill) {
   display: inline-flex;
   align-items: center;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08) !important;
+  border: none !important;
   border-radius: 11px !important;
   background-color: rgba(var(--v-theme-on-surface), 0.055) !important;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
   block-size: 40px !important;
   inline-size: fit-content;
   max-inline-size: 100%;
@@ -2591,71 +2908,21 @@ html[data-theme-radius='extra'] {
   color: rgb(var(--v-theme-warning)) !important;
 }
 
-// 轻量分段单选控件（用于子面板三态/双态模式切换）
-.mp-segmented-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
-  border-radius: 9px;
-  background-color: rgba(var(--v-theme-on-surface), 0.055);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
-  padding: 3px;
-}
-
-.mp-segmented-control__item {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  block-size: 28px;
-  color: rgba(var(--v-theme-on-surface), 0.62);
-  cursor: pointer;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  padding-inline: 12px;
-  transition:
-    background-color 0.16s cubic-bezier(0.2, 0, 0, 1),
-    color 0.16s cubic-bezier(0.2, 0, 0, 1),
-    box-shadow 0.16s cubic-bezier(0.2, 0, 0, 1);
-
-  &:hover:not(.is-active) {
-    background-color: rgba(var(--v-theme-on-surface), 0.045);
-    color: rgba(var(--v-theme-on-surface), 0.88);
-  }
-
-  &.is-active {
-    background-color: rgb(var(--v-theme-surface));
-    box-shadow:
-      0 1px 3px rgba(15, 23, 42, 0.12),
-      0 0 0 1px rgba(var(--v-theme-on-surface), 0.07);
-    color: rgb(var(--v-theme-on-surface));
-    font-weight: 600;
-  }
-
-  &:focus-visible {
-    box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.35);
-    outline: none;
-  }
-}
-
 // 暗色主题下显式拉开凹槽与抬升滑块的明暗层次，避免激活态与弹窗底色融为一体
 .v-theme--dark {
   .mp-segmented-tabs,
-  .v-tabs.v-tabs--horizontal:not(.v-tabs-pill),
-  .mp-segmented-control {
-    border-color: rgba(255, 255, 255, 0.07) !important;
-    background-color: rgba(0, 0, 0, 0.26) !important;
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  .v-tabs.v-tabs--horizontal:not(.v-tabs-pill) {
+    background-color: rgba(0, 0, 0, 0.24) !important;
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24);
   }
 
   .mp-segmented-tabs .v-tab.v-tab--selected,
-  .v-tabs.v-tabs--horizontal:not(.v-tabs-pill) .v-tab.v-tab--selected,
-  .mp-segmented-control__item.is-active {
-    background-color: color-mix(in srgb, rgb(var(--v-theme-surface)) 86%, rgb(var(--v-theme-on-surface)) 14%) !important;
+  .v-tabs.v-tabs--horizontal:not(.v-tabs-pill) .v-tab.v-tab--selected {
+    background-color: color-mix(
+      in srgb,
+      rgb(var(--v-theme-surface)) 86%,
+      rgb(var(--v-theme-on-surface)) 14%
+    ) !important;
     box-shadow:
       0 1px 3px rgba(0, 0, 0, 0.36),
       0 0 0 1px rgba(255, 255, 255, 0.09),
@@ -3124,13 +3391,13 @@ html[data-theme='dark'] .app-pull-indicator {
   }
 }
 
-// Antigravity IDE 标准凹槽分段胶囊（外框 32px / 激活片 26px，黄金内边距 3px + 11px）
+// Antigravity IDE 标准凹槽分段胶囊（无外实线框，外高 32px / 激活片 26px，黄金内边距 3px + 11px）
 .mp-segmented {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   padding: 3px;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
   background-color: var(--mp-tab-groove-bg);
   gap: 2px;
@@ -3213,16 +3480,19 @@ html[data-theme='dark'] .app-pull-indicator {
   }
 
   .v-input__details {
-    position: absolute;
-    overflow: hidden;
-    border: 0;
-    block-size: 1px;
-    clip-path: inset(50%);
-    inline-size: 1px;
-    margin: 0;
     min-block-size: 0;
-    padding: 0;
-    white-space: nowrap;
+    padding: 2px 0 0;
+
+    &:empty {
+      display: none;
+    }
+
+    .v-messages {
+      color: rgba(var(--v-theme-on-surface), 0.56);
+      font-size: 11.5px;
+      line-height: 1.38;
+      min-block-size: 0;
+    }
   }
 }
 
@@ -3235,23 +3505,23 @@ html[data-theme='dark'] .app-pull-indicator {
   padding: 12px 14px 10px;
 }
 
-// 表单栅格内与 36px 输入框对称齐平的单行紧凑开关卡片盒（与 .mp-setting-row 视觉完全统一）
+// 表单栅格内与 36px 输入框对称齐平的紧凑开关卡片盒（与 .mp-setting-row 视觉完全统一）
 .mp-switch-card {
   display: flex;
-  align-items: center;
-  padding: 4px 12px;
+  align-items: flex-start;
+  padding: 6px 12px;
   border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
   background-color: var(--mp-item-bg);
   min-block-size: 36px;
-  transition: border-color 0.15s ease;
+  transition: background-color 0.15s ease;
 
   &:hover {
-    border-color: var(--mp-border-card);
+    background-color: var(--mp-tile-hover-bg);
   }
 
   .v-input {
-    inline-size: auto;
+    inline-size: 100%;
     margin: 0;
   }
 
@@ -3270,16 +3540,19 @@ html[data-theme='dark'] .app-pull-indicator {
   }
 
   .v-input__details {
-    position: absolute;
-    overflow: hidden;
-    border: 0;
-    block-size: 1px;
-    clip-path: inset(50%);
-    inline-size: 1px;
-    margin: 0;
     min-block-size: 0;
-    padding: 0;
-    white-space: nowrap;
+    padding: 2px 0 0;
+
+    &:empty {
+      display: none;
+    }
+
+    .v-messages {
+      color: rgba(var(--v-theme-on-surface), 0.56);
+      font-size: 11.5px;
+      line-height: 1.38;
+      min-block-size: 0;
+    }
   }
 }
 

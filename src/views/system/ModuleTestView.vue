@@ -151,7 +151,7 @@ onBeforeUnmount(() => {
   <div class="system-health-check">
     <!-- 动态进度与操作面板 -->
     <div class="progress-container">
-      <div class="progress-card">
+      <div class="progress-card mp-well">
         <div class="progress-header">
           <span class="progress-icon-box" :class="{ 'is-complete': checkComplete }" aria-hidden="true">
             <VIcon
@@ -171,6 +171,8 @@ onBeforeUnmount(() => {
           </h3>
           <span class="progress-text">{{ Math.round(overallProgress) }}%</span>
           <VBtn
+            size="small"
+            height="32"
             color="primary"
             variant="flat"
             prepend-icon="mdi-refresh"
@@ -205,7 +207,7 @@ onBeforeUnmount(() => {
 
     <!-- 检查结果结构化列表 -->
     <div class="results-container">
-      <div class="module-list">
+      <div v-if="modules.length" class="module-list mp-list-group">
         <Transition v-for="module in modules" :key="module.id" name="module-item" appear>
           <div v-show="module.visible" class="module-item" :class="[module.state]">
             <div class="module-header">
@@ -269,10 +271,7 @@ onBeforeUnmount(() => {
 
 .progress-card {
   padding: 13px 16px;
-  margin: 10px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
+  margin: 12px 14px;
   color: rgb(var(--v-theme-on-surface));
 }
 
@@ -288,12 +287,12 @@ onBeforeUnmount(() => {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
   background: rgba(var(--v-theme-primary), 0.1);
-  block-size: 34px;
+  block-size: 32px;
   color: rgb(var(--v-theme-primary));
-  inline-size: 34px;
+  inline-size: 32px;
 }
 
 .progress-icon-box.is-complete {
@@ -323,7 +322,7 @@ onBeforeUnmount(() => {
 .progress-text {
   display: inline-flex;
   align-items: center;
-  border: 1px solid rgba(var(--v-theme-primary), 0.24);
+  border: none;
   border-radius: 6px;
   background: rgba(var(--v-theme-primary), 0.1);
   block-size: 22px;
@@ -337,7 +336,7 @@ onBeforeUnmount(() => {
 .progress-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   padding-block-start: 10px;
 }
 
@@ -346,7 +345,7 @@ onBeforeUnmount(() => {
 }
 
 .stat-item + .stat-item {
-  border-inline-start: 1px solid var(--mp-border-subtle);
+  border-inline-start: 1px solid var(--mp-hairline);
 }
 
 .stat-number {
@@ -385,26 +384,19 @@ onBeforeUnmount(() => {
 .module-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .module-item {
-  padding: 10px 13px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
-  transition:
-    border-color 0.18s ease,
-    background-color 0.18s ease;
+  padding: 10px 14px;
+  transition: background-color 0.16s var(--mp-motion-ease-standard);
 }
 
-.module-item.success {
-  border-color: rgba(var(--v-theme-success), 0.28);
+.module-item + .module-item {
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 .module-item.error {
-  border-color: rgba(var(--v-theme-error), 0.32);
-  background: rgba(var(--v-theme-error), 0.04);
+  background: rgba(var(--v-theme-error), 0.06);
 }
 
 .module-header {
@@ -417,9 +409,9 @@ onBeforeUnmount(() => {
   display: grid;
   flex-shrink: 0;
   place-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 7px;
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
   block-size: 28px;
   color: rgba(var(--v-theme-on-surface), 0.45);
   inline-size: 28px;
@@ -471,12 +463,14 @@ onBeforeUnmount(() => {
 
 /* 模块项单独动画 - 从下方滑出 */
 .module-item-enter-active {
-  transition: all 0.32s ease;
+  transition:
+    opacity 0.2s var(--mp-motion-ease-standard),
+    transform 0.2s var(--mp-motion-ease-standard);
 }
 
 .module-item-enter-from {
   opacity: 0;
-  transform: translateY(12px);
+  transform: translateY(8px);
 }
 
 .module-item-enter-to {
@@ -486,7 +480,7 @@ onBeforeUnmount(() => {
 
 @media (width <= 600px) {
   .progress-card {
-    margin: 8px 12px;
+    margin: 10px 12px;
     padding: 11px 12px;
   }
 
@@ -515,7 +509,7 @@ onBeforeUnmount(() => {
   }
 
   .module-item {
-    padding: 9px 11px;
+    padding: 9px 12px;
   }
 
   .module-header {

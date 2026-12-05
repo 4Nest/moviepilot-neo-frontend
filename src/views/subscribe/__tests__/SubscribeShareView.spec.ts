@@ -331,21 +331,37 @@ describe('SubscribeShareView', () => {
     expect(await screen.findByText('本人发布的分享')).toBeInTheDocument()
     expect(screen.getByText('他人发布的分享')).toBeInTheDocument()
 
-    // 切换归属范围到「我的分享」
+    // 切换归属范围到「我的分享」，携带 mine=true 向服务端检索
     await user.click(screen.getByText('我的分享'))
-    expect(screen.getByText('本人发布的分享')).toBeInTheDocument()
+    await waitFor(() => expect(requests.at(-1)?.searchParams.get('mine')).toBe('true'))
+    expect(await screen.findByText('本人发布的分享')).toBeInTheDocument()
     expect(screen.queryByText('他人发布的分享')).not.toBeInTheDocument()
 
     // 切回「全部」并点击「最热」排序胶囊
     await user.click(screen.getByText('全部'))
+    await waitFor(() => expect(requests.at(-1)?.searchParams.get('mine')).toBeNull())
     await user.click(screen.getByText('最热'))
     await waitFor(() => expect(requests.at(-1)?.searchParams.get('sort_type')).toBe('count'))
 
-    // 打开分享达人榜并点击某位达人一键筛选
+    // 打开分享达人榜并点击某位达人一键精确筛选（携带 share_user）
     await user.click(screen.getByRole('button', { name: '分享达人榜' }))
     expect(await screen.findByText('字幕达人')).toBeInTheDocument()
     await user.click(screen.getByText('字幕达人'))
-    await waitFor(() => expect(requests.at(-1)?.searchParams.get('name')).toBe('字幕达人'))
+    await waitFor(() => {
+      const last = requests.at(-1)!
+      expect(last.searchParams.get('name')).toBe('字幕达人')
+      expect(last.searchParams.get('share_user')).toBe('字幕达人')
+    })
+
+    // 手动修改搜索词后切回自由搜索，清除 share_user 精确限制
+    const searchInput = screen.getByPlaceholderText('搜索标题、说明或分享人...')
+    await fireEvent.update(searchInput, '双语')
+    await new Promise(resolve => setTimeout(resolve, 350))
+    await waitFor(() => {
+      const last = requests.at(-1)!
+      expect(last.searchParams.get('name')).toBe('双语')
+      expect(last.searchParams.get('share_user')).toBeNull()
+    })
   })
 
   it('loads consecutive pages until an underfilled viewport becomes scrollable', async () => {
@@ -393,7 +409,8 @@ describe('SubscribeShareView', () => {
 
     await view.rerender({ keyword: '新关键字' })
     expect(await screen.findByText('新关键字实时分享')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '搜索：新关键字' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('搜索标题、说明或分享人...')).toHaveValue('新关键字')
+    expect(screen.queryByRole('heading', { name: '搜索：新关键字' })).not.toBeInTheDocument()
 
     gate.resolve()
     await waitFor(() => expect(staleResponse).toHaveBeenCalledOnce())
@@ -638,11 +655,15 @@ describe('SubscribeShareView', () => {
     await user.click(screen.getByRole('button', { name: '取消全选' }))
     expect(screen.getByText('已选 0 项')).toBeInTheDocument()
 
-    // 再次全选后切换到“我的分享”，自动剔除不在可见集合中的 5302
+    // 再次全选后切换到“我的分享”，重新拉取我的分享并清空跨范围旧勾选
     await user.click(screen.getByRole('button', { name: '全选可删项' }))
     await user.click(screen.getByText('我的分享'))
-    expect(screen.getByText('已选 1 项')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('已选 0 项')).toBeInTheDocument())
+    expect(await screen.findByText('可删甲')).toBeInTheDocument()
     await user.click(screen.getByText('全部'))
+    expect(await screen.findByText('可删乙')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '选择分享 5301' }))
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument()
 
     // 二次确认取消时不发送删除请求
     mocks.confirm.mockResolvedValueOnce(false)
@@ -671,7 +692,16 @@ describe('SubscribeShareView', () => {
     let failOnPage7 = true
     server.use(
       http.get(subscribeApiUrls.shares, ({ request }) => {
-        const p = Number(new URL(request.url).searchParams.get('page') ?? '1')
+        const url = new URL(request.url)
+        const p = Number(url.searchParams.get('page') ?? '1')
+        const isMine = url.searchParams.get('mine') === 'true'
+        if (!isMine) {
+          return HttpResponse.json(
+            p === 1
+              ? [createSubscribeShare({ id: 5400, share_title: '首页全部路人分享', share_uid: 'other-uid' })]
+              : [],
+          )
+        }
         if (p <= 6) {
           return HttpResponse.json([
             createSubscribeShare({ id: 5400 + p, share_title: `路人分享 ${p}`, share_uid: 'other-uid' }),
@@ -692,24 +722,56 @@ describe('SubscribeShareView', () => {
     const user = userEvent.setup()
 
     await renderShare({ userUniqueId: 'my-uid' })
-    // 首屏无滚动条但全量范围会连拉到空页吗？注意切到“我的分享”测试分段扫描，我们重置关键词在“我的分享”下重新从第 1 页扫描
     await user.click(screen.getByText('我的分享'))
-    const input = screen.getByPlaceholderText('搜索标题、说明或分享人...')
-    await fireEvent.update(input, '第')
-    await new Promise(resolve => setTimeout(resolve, 350))
 
-    // 自动连扫 5 页后暂停并出现继续查找提示条
+    // 兼容旧服务端未过滤时：自动连扫 5 页后暂停并出现继续查找提示条
     expect(await screen.findByText('已扫描当前加载范围，可继续向后查找我的分享')).toBeInTheDocument()
     const loadMoreBtn = screen.getByRole('button', { name: '继续查找更多页' })
 
-    // 第一次点击遇到第 7 页临时异常被安全捕获，再次点击成功加载出第 7 页本人分享并探底
+    // 第一次点击遇到第 7 页临时异常被安全捕获并保留重试按钮，再次点击成功加载第 7 页本人分享
     await user.click(loadMoreBtn)
-    await flushPromises()
-    await fireEvent.click(screen.queryByRole('button', { name: '继续查找更多页' }) ?? loadMoreBtn)
-    // 若异常后 mineScanPaused 已置 false，通过切换范围再切回触发继续扫描第 7 页
-    await user.click(screen.getByText('全部'))
-    await user.click(screen.getByText('我的分享'))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
+    const retryMoreBtn = await screen.findByRole('button', { name: '继续查找更多页' })
+    await user.click(retryMoreBtn)
     expect(await screen.findByText('第七页我的分享')).toBeInTheDocument()
+  })
+
+  it('fetches mine shares from server even when viewport already had scroll and shows helpful empty hint', async () => {
+    setHasScroll(true)
+    let returnMineItems = true
+    const requests: URL[] = []
+    server.use(
+      http.get(subscribeApiUrls.shares, ({ request }) => {
+        const url = new URL(request.url)
+        requests.push(url)
+        if (url.searchParams.get('mine') === 'true') {
+          return HttpResponse.json(
+            returnMineItems
+              ? [createSubscribeShare({ id: 5501, share_title: '服务端直出的我的分享', share_uid: 'my-uid' })]
+              : [],
+          )
+        }
+        return HttpResponse.json([
+          createSubscribeShare({ id: 5500, share_title: '全站第一页他人分享', share_uid: 'other-uid' }),
+        ])
+      }),
+    )
+    const user = userEvent.setup()
+
+    await renderShare({ userUniqueId: 'my-uid' })
+    expect(await screen.findByText('全站第一页他人分享')).toBeInTheDocument()
+
+    // 在满屏状态下切到“我的分享”，直接由服务端按 mine=true 返回本人分享
+    await user.click(screen.getByText('我的分享'))
+    expect(await screen.findByText('服务端直出的我的分享')).toBeInTheDocument()
+    expect(requests.at(-1)?.searchParams.get('mine')).toBe('true')
+
+    // 若当前设备标识下无任何分享，给出明确跨设备/容器说明而非笼统“无内容”
+    returnMineItems = false
+    await user.click(screen.getByText('全部'))
+    expect(await screen.findByText('全站第一页他人分享')).toBeInTheDocument()
+    await user.click(screen.getByText('我的分享'))
+    expect(await screen.findByText(/当前设备标识下暂无订阅分享/)).toBeInTheDocument()
   })
 
   it('handles empty share list, rank dialog empty/error states, blank user guard, mine-to-all reset, and close button', async () => {
@@ -758,5 +820,67 @@ describe('SubscribeShareView', () => {
 
     await user.click(screen.getByText('压制组大佬'))
     await waitFor(() => expect(requests.at(-1)?.searchParams.get('name')).toBe('压制组大佬'))
+  })
+
+  it('calls done only once after multi-page fill and resolves reentrant load calls without deadlocking infinite scroll', async () => {
+    const page2Gate = createDeferred()
+    const first = createSubscribeShare({ id: 5601, share_title: '连拉第一页' })
+    const second = createSubscribeShare({ id: 5602, share_title: '连拉第二页' })
+    const requestedPages: string[] = []
+    const scrollHeight = vi
+      .spyOn(document.body, 'scrollHeight', 'get')
+      .mockImplementation(() => (requestedPages.length >= 2 ? 900 : 500))
+    server.use(
+      http.get(subscribeApiUrls.shares, async ({ request }) => {
+        const p = new URL(request.url).searchParams.get('page') ?? ''
+        requestedPages.push(p)
+        if (p === '1') return HttpResponse.json([first])
+        if (p === '2') {
+          await page2Gate.promise
+          return HttpResponse.json([second])
+        }
+        return HttpResponse.json([])
+      }),
+    )
+
+    await renderShare()
+    expect(await screen.findByText('连拉第一页')).toBeInTheDocument()
+    // 在第 2 页尚未返回期间，无限列表保持 loading；若此时重入触发 load，必须及时回调 done 退出卡死态
+    await fireEvent.click(screen.getByRole('button', { name: '触发订阅分享加载' }))
+    expect(screen.getByRole('status', { name: '订阅分享无限列表状态' })).toHaveTextContent('idle')
+
+    page2Gate.resolve()
+    expect(await screen.findByText('连拉第二页')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: '订阅分享无限列表状态' })).toHaveTextContent('idle')
+    expect(requestedPages).toEqual(['1', '2'])
+    scrollHeight.mockRestore()
+  })
+
+  it('shows error toast and preserves retry action when scanMorePagesForMine fails', async () => {
+    setHasScroll(false)
+    server.use(
+      http.get(subscribeApiUrls.shares, ({ request }) => {
+        const p = Number(new URL(request.url).searchParams.get('page') ?? '1')
+        if (p <= 5) {
+          return HttpResponse.json([
+            createSubscribeShare({ id: 5700 + p, share_title: `他人分享 ${p}`, share_uid: 'other-uid' }),
+          ])
+        }
+        return HttpResponse.json({ message: '中心服务暂不可用' }, { status: 500 })
+      }),
+    )
+    const user = userEvent.setup()
+    await renderShare({ userUniqueId: 'my-uid' })
+    await user.click(screen.getByText('我的分享'))
+    const input = screen.getByPlaceholderText('搜索标题、说明或分享人...')
+    await fireEvent.update(input, '他人')
+    await new Promise(resolve => setTimeout(resolve, 350))
+
+    const loadMoreBtn = await screen.findByRole('button', { name: '继续查找更多页' })
+    await user.click(loadMoreBtn)
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('中心服务暂不可用'))
+    // 失败后按钮仍可见以便重试，且已退出 loading
+    expect(screen.getByRole('button', { name: '继续查找更多页' })).not.toBeDisabled()
   })
 })

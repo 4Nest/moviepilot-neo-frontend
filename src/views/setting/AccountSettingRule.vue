@@ -499,7 +499,7 @@ useSilentSettingRefresh(
             <VBtn
               size="small"
               color="secondary"
-              variant="outlined"
+              variant="tonal"
               rounded="lg"
               prepend-icon="mdi-plus"
               @click="addCustomRule"
@@ -554,7 +554,7 @@ useSilentSettingRefresh(
           </template>
         </Draggable>
         <div v-else class="rule-empty-state mp-empty-hint">
-          <VIcon icon="mdi-tune-variant" size="16" class="rule-empty-state__icon" />
+          <VIcon icon="mdi-tune-variant" size="16" class="mp-empty-hint__icon" />
           <span>暂未添加自定义过滤规则，可点击右上角新增或</span>
           <button type="button" class="rule-empty-state__link" @click="importRules('custom')">从剪贴板导入</button>
         </div>
@@ -595,7 +595,7 @@ useSilentSettingRefresh(
             <VBtn
               size="small"
               color="secondary"
-              variant="outlined"
+              variant="tonal"
               rounded="lg"
               prepend-icon="mdi-plus"
               @click="addFilterRuleGroup"
@@ -652,7 +652,7 @@ useSilentSettingRefresh(
           </template>
         </Draggable>
         <div v-else class="rule-empty-state mp-empty-hint">
-          <VIcon icon="mdi-filter-cog-outline" size="16" class="rule-empty-state__icon" />
+          <VIcon icon="mdi-filter-cog-outline" size="16" class="mp-empty-hint__icon" />
           <span>暂未配置优先级规则组，可点击右上角新增或</span>
           <button type="button" class="rule-empty-state__link" @click="importRules('group')">从剪贴板导入</button>
         </div>
@@ -662,7 +662,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingRuleGroups"
@@ -709,7 +709,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingTorrentPriority"
@@ -733,7 +733,6 @@ useSilentSettingRefresh(
 }
 
 .rule-more-btn {
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 7px !important;
   block-size: 28px !important;
   color: rgba(var(--v-theme-on-surface), 0.72) !important;
@@ -741,8 +740,7 @@ useSilentSettingRefresh(
 }
 
 .rule-more-btn:hover {
-  border-color: var(--mp-border-hover);
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-hover-bg);
   color: rgb(var(--v-theme-on-surface)) !important;
 }
 
@@ -751,22 +749,7 @@ useSilentSettingRefresh(
 }
 
 .rule-empty-state {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 14px;
-  border: 1px dashed var(--mp-border-card);
-  border-radius: 8px;
-  background: var(--mp-item-bg);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12.5px;
-  gap: 5px;
-  line-height: 1.5;
-}
-
-.rule-empty-state__icon {
-  color: rgba(var(--v-theme-on-surface), 0.45);
 }
 
 .rule-empty-state__link {

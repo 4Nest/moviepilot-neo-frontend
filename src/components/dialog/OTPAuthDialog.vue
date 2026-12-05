@@ -192,16 +192,17 @@ watch(
         </VCardTitle>
       </VCardItem>
       <VDialogCloseBtn :disabled="verifying || disabling" @click="show = false" />
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body otp-dialog-body">
         <p class="otp-intro">
           {{ t('profile.authenticatorAppDescription') }}
         </p>
         <!-- 如果已启用OTP，显示清除界面 -->
         <template v-if="props.isOtp && !qrCode">
-          <VAlert type="success" variant="tonal" density="compact">
-            {{ t('profile.authenticatorEnabled') }}
-          </VAlert>
+          <div class="mp-inline-note mp-inline-note--success">
+            <VIcon icon="mdi-check-circle-outline" size="18" />
+            <span>{{ t('profile.authenticatorEnabled') }}</span>
+          </div>
           <p class="otp-tip">
             {{ t('profile.clearAuthenticatorTip') }}
           </p>
@@ -209,7 +210,7 @@ watch(
 
         <!-- 设置新的OTP -->
         <template v-else>
-          <div class="otp-qrcode-shell">
+          <div class="otp-qrcode-shell mp-well">
             <img
               v-if="qrCodeImage"
               class="mx-auto d-block otp-qrcode-image"
@@ -220,24 +221,22 @@ watch(
             />
             <VProgressCircular v-else-if="otpLoading" indeterminate color="primary" />
             <div v-else class="w-100 text-center">
-              <VAlert type="error" variant="tonal" density="compact" class="mb-3">
-                {{ otpGenerateError || t('profile.otpGenerateFailed', { message: t('common.error') }) }}
-              </VAlert>
+              <div role="alert" class="mp-inline-note mp-inline-note--error mb-3 text-start">
+                <VIcon icon="mdi-alert-circle-outline" size="18" />
+                <span>{{ otpGenerateError || t('profile.otpGenerateFailed', { message: t('common.error') }) }}</span>
+              </div>
               <VBtn size="small" variant="tonal" prepend-icon="mdi-refresh" @click="getOtpUri">
                 {{ t('common.retry') }}
               </VBtn>
             </div>
           </div>
-          <VAlert
-            v-if="secret"
-            :title="secret"
-            variant="tonal"
-            density="compact"
-            type="warning"
-            :text="t('profile.secretKeyTip')"
-          >
-            <template #prepend />
-          </VAlert>
+          <div v-if="secret" class="mp-inline-note mp-inline-note--warning otp-secret-note">
+            <VIcon icon="mdi-key-outline" size="18" />
+            <div class="min-w-0">
+              <div class="otp-secret-note__code">{{ secret }}</div>
+              <div>{{ t('profile.secretKeyTip') }}</div>
+            </div>
+          </div>
           <VForm @submit.prevent="judgeOtpPassword">
             <VTextField
               v-model="otpPassword"
@@ -245,7 +244,8 @@ watch(
               inputmode="numeric"
               autocomplete="one-time-code"
               :label="t('profile.enterVerificationCode')"
-              variant="outlined"
+              variant="solo-filled"
+              flat
               density="compact"
               hide-details
               prepend-inner-icon="mdi-shield-key"
@@ -253,7 +253,7 @@ watch(
           </VForm>
         </template>
       </VCardText>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VSpacer />
         <VBtn color="default" variant="text" size="small" :disabled="verifying || disabling" @click="show = false">
@@ -328,9 +328,6 @@ watch(
   align-items: center;
   justify-content: center;
   padding: 10px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 10px;
-  background: var(--mp-item-bg);
   block-size: 206px;
   inline-size: 206px;
   margin-inline: auto;
@@ -340,5 +337,12 @@ watch(
   border-radius: 6px;
   block-size: 184px;
   inline-size: 184px;
+}
+
+.otp-secret-note__code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  font-weight: 600;
+  margin-block-end: 2px;
+  overflow-wrap: anywhere;
 }
 </style>

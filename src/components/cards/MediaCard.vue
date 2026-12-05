@@ -33,19 +33,21 @@ export function clearMediaCardDetailCache() {
 <script lang="ts" setup>
 import noImage from '@images/no-image.jpeg'
 import { getDisplayImageUrl, getLogoUrl } from '@/utils/imageUtils'
-import api from '@/api'
+import api, { isRequestCanceledError } from '@/api'
 import { formatRating } from '@/@core/utils/formatters'
-import type { Site, Subscribe } from '@/api/types'
+import type { Site } from '@/api/types'
 import router from '@/router'
 import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import { mediaTypeDict } from '@/api/constants'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import {
-  getMediaSubscribeId,
-  getSubscribeMode,
+  fetchMediaSubscribedSeasons,
   useMediaSubscribe,
   type SeasonSubscribeModes,
+  type SubscribedSeasonModesByGroup,
+  type SubscribedSeasonsByGroup,
 } from '@/composables/useMediaSubscribe'
+import { resolveMediaSubscribeIdentity, resolveMediaSubscribeKey } from '@/utils/subscribeIdentity'
 import {
   getCachedMediaExistsStatus,
   getCachedMediaSubscribeStatus,
@@ -117,11 +119,22 @@ const isSubscribed = ref(false)
 // 本地存在状态
 const isExists = ref(false)
 
+// 视口懒加载与状态查询落定标记（用于 keep-alive 切页取消请求后在 onActivated 中恢复查询）
+let hasEnteredViewport = false
+let subscribeStatusSettled = false
+let subscribeStatusCanceled = false
+let existsStatusSettled = false
+let existsStatusCanceled = false
+
 // 当前媒体已订阅的季号
 const subscribedSeasons = ref<number[]>([])
 
 // 当前媒体已订阅季的订阅模式
 const subscribedSeasonModes = ref<SeasonSubscribeModes>({})
+
+// 按剧集组隔离的已订阅季与订阅模式
+const subscribedSeasonsByGroup = ref<SubscribedSeasonsByGroup>({})
+const subscribedSeasonModesByGroup = ref<SubscribedSeasonModesByGroup>({})
 
 const subscribedSeasonsLoaded = ref(false)
 
@@ -375,6 +388,7 @@ function openSearchSiteDialog() {
     {
       sites: allSites.value,
       selected: selectedSites.value,
+      mediaType: props.media?.type,
     },
     {
       search: searchSites,
@@ -407,7 +421,7 @@ async function querySelectedSites() {
 
 // 获得mediaid
 function getMediaId() {
-  return getMediaSubscribeId(props.media)
+  return resolveMediaSubscribeKey(props.media)
 }
 
 function getSubscribeStatusKey(season: number | null = props.media?.season ?? null) {
@@ -415,35 +429,19 @@ function getSubscribeStatusKey(season: number | null = props.media?.season ?? nu
 }
 
 function getExistsStatusKey() {
+  const identity = resolveMediaSubscribeIdentity(props.media)
   return [
     props.media?.tmdb_id ?? '',
     props.media?.title ?? '',
     props.media?.year ?? '',
     props.media?.season ?? '',
     props.media?.type ?? '',
+    props.media?.source ?? '',
     props.media?.mediaid_prefix ?? '',
     props.media?.media_id ?? '',
+    identity?.source ?? '',
+    identity?.mediaId ?? '',
   ].join('::')
-}
-
-function isSameSubscribeMedia(subscribe: Subscribe) {
-  const mediaId = getMediaId()
-  if (subscribe.media_source && subscribe.media_id) {
-    const prefix = subscribe.media_source === 'themoviedb' ? 'tmdb' : subscribe.media_source
-    if (mediaId && mediaId === `${prefix}:${subscribe.media_id}`) return true
-  }
-  if (mediaId && subscribe.mediaid && subscribe.mediaid === mediaId) return true
-  if (props.media?.tmdb_id && subscribe.tmdbid && props.media.tmdb_id === subscribe.tmdbid) return true
-  if (props.media?.douban_id && subscribe.doubanid && props.media.douban_id === subscribe.doubanid) return true
-  if (
-    props.media?.bangumi_id &&
-    subscribe.bangumiid &&
-    String(props.media.bangumi_id) === String(subscribe.bangumiid)
-  ) {
-    return true
-  }
-  if (props.media?.anilist_id && subscribe.anilistid && props.media.anilist_id === subscribe.anilistid) return true
-  return false
 }
 
 // 类型微圆点语义类名
@@ -462,12 +460,20 @@ function formatCardScore(rating?: number) {
 
 // 查询当前媒体是否已订阅
 async function handleCheckSubscribe() {
+  const requestKey = getSubscribeStatusKey(props.media?.season ?? null)
+  subscribeStatusCanceled = false
   try {
-    const subscribed = await getCachedMediaSubscribeStatus(getSubscribeStatusKey(props.media?.season ?? null), () =>
+    const subscribed = await getCachedMediaSubscribeStatus(requestKey, () =>
       checkSubscribe(props.media?.season ?? null),
     )
+    if (getSubscribeStatusKey(props.media?.season ?? null) !== requestKey) return
     isSubscribed.value = subscribed
+    subscribeStatusSettled = true
   } catch (error) {
+    if (isRequestCanceledError(error)) {
+      subscribeStatusCanceled = true
+      return
+    }
     console.error(error)
   }
 }
@@ -484,16 +490,11 @@ async function querySubscribedSeasons() {
 
   subscribedSeasonsLoading.value = true
   try {
-    const subscribes: Subscribe[] = await api.get('subscribe/')
-    const mediaSubscribes = subscribes.filter(
-      item => item.type === '电视剧' && item.season !== undefined && isSameSubscribeMedia(item),
-    )
-
-    subscribedSeasons.value = mediaSubscribes.map(item => item.season as number).sort((a, b) => a - b)
-    subscribedSeasonModes.value = mediaSubscribes.reduce<SeasonSubscribeModes>((modes, item) => {
-      if (item.season !== undefined) modes[item.season] = getSubscribeMode(item)
-      return modes
-    }, {})
+    const snapshot = await fetchMediaSubscribedSeasons(props.media)
+    subscribedSeasonsByGroup.value = snapshot.seasonsByGroup
+    subscribedSeasonModesByGroup.value = snapshot.modesByGroup
+    subscribedSeasons.value = snapshot.allSeasons
+    subscribedSeasonModes.value = snapshot.flatModes
     subscribedSeasonsLoaded.value = true
   } catch (error) {
     console.error(error)
@@ -504,8 +505,11 @@ async function querySubscribedSeasons() {
 
 // 查询当前媒体是否已入库
 async function handleCheckExists() {
+  const requestKey = getExistsStatusKey()
+  const identity = resolveMediaSubscribeIdentity(props.media)
+  existsStatusCanceled = false
   try {
-    const exists = await getCachedMediaExistsStatus(getExistsStatusKey(), async () => {
+    const exists = await getCachedMediaExistsStatus(requestKey, async () => {
       const result: { [key: string]: any } = await api.get('mediaserver/exists', {
         params: {
           tmdbid: props.media?.tmdb_id,
@@ -513,15 +517,23 @@ async function handleCheckExists() {
           year: props.media?.year,
           season: props.media?.season,
           mtype: props.media?.type,
+          media_source: identity?.source,
+          media_id: identity?.mediaId,
         },
       })
 
       return Boolean(result.success)
     })
 
+    if (getExistsStatusKey() !== requestKey) return
     isExists.value = exists
-    setCachedMediaExistsStatus(getExistsStatusKey(), exists)
+    setCachedMediaExistsStatus(requestKey, exists)
+    existsStatusSettled = true
   } catch (error) {
+    if (isRequestCanceledError(error)) {
+      existsStatusCanceled = true
+      return
+    }
     console.error(error)
   }
 }
@@ -648,8 +660,9 @@ function handleCheckLazy() {
   if (props.media?.collection_id) {
     return
   }
-  handleCheckSubscribe()
-  handleCheckExists()
+  hasEnteredViewport = true
+  void handleCheckSubscribe()
+  void handleCheckExists()
   scheduleViewportDetailPrefetch()
 }
 
@@ -717,6 +730,8 @@ const subscribeActions = useMediaSubscribe({
   isExists: () => isExists.value,
   subscribedSeasons,
   subscribedSeasonModes,
+  subscribedSeasonsByGroup,
+  subscribedSeasonModesByGroup,
   primarySeason: () => props.media?.season ?? null,
   getSubscribeStatusKey,
 })
@@ -726,6 +741,8 @@ watch(isSubscribed, subscribed => {
   if (!subscribed) {
     subscribedSeasons.value = []
     subscribedSeasonModes.value = {}
+    subscribedSeasonsByGroup.value = {}
+    subscribedSeasonModesByGroup.value = {}
   }
 })
 
@@ -740,10 +757,16 @@ watch(
 
     resetMediaCardDetailState()
     clearViewportPrefetch()
-    const nextMediaId = getMediaSubscribeId(media)
+    subscribeStatusSettled = false
+    subscribeStatusCanceled = false
+    existsStatusSettled = false
+    existsStatusCanceled = false
+    const nextMediaId = resolveMediaSubscribeKey(media)
     lazyDetail.value = nextMediaId ? (mediaCardDetailCache.get(nextMediaId) ?? null) : null
     subscribedSeasons.value = []
     subscribedSeasonModes.value = {}
+    subscribedSeasonsByGroup.value = {}
+    subscribedSeasonModesByGroup.value = {}
     subscribedSeasonsLoaded.value = false
   },
   { flush: 'sync' },
@@ -756,7 +779,21 @@ onMounted(() => {
   }
 })
 
-onActivated(resetMediaCardDetailState)
+onActivated(() => {
+  resetMediaCardDetailState()
+  if (props.media?.collection_id) return
+  if (hasEnteredViewport) {
+    if (subscribeStatusCanceled || !subscribeStatusSettled) {
+      void handleCheckSubscribe()
+    }
+    if (existsStatusCanceled || !existsStatusSettled) {
+      void handleCheckExists()
+    }
+    scheduleViewportDetailPrefetch()
+  } else if (!observer.value) {
+    setupIntersectionObserver()
+  }
+})
 onDeactivated(() => {
   resetMediaCardDetailState()
   clearViewportPrefetch()
@@ -843,11 +880,7 @@ onBeforeUnmount(() => {
             </div>
 
             <div v-if="props.media?.collection_id" class="media-card__collection-spacer" @click.stop="" />
-            <div
-              v-else
-              class="media-card__actions"
-              :class="{ 'media-card__actions--single': !userStore.superUser }"
-            >
+            <div v-else class="media-card__actions" :class="{ 'media-card__actions--single': !userStore.superUser }">
               <button
                 v-if="userStore.superUser"
                 type="button"
@@ -919,9 +952,9 @@ onBeforeUnmount(() => {
   position: relative;
   overflow: hidden;
   border: 1px solid var(--mp-border-card);
-  border-radius: 11px !important;
+  border-radius: var(--app-surface-radius) !important;
   background: rgb(var(--v-theme-surface));
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14) !important;
+  box-shadow: var(--app-card-rest-shadow) !important;
   transition:
     border-color 0.2s ease,
     box-shadow 0.22s ease,
@@ -933,8 +966,8 @@ onBeforeUnmount(() => {
 }
 
 .media-card.app-hover-lift-card--hovering {
-  border-color: rgba(255, 255, 255, 0.22);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34) !important;
+  border-color: var(--mp-border-hover);
+  box-shadow: var(--app-card-hover-shadow) !important;
 
   .media-card__poster :deep(.v-img__img) {
     transform: scale(1.035);
@@ -981,17 +1014,15 @@ onBeforeUnmount(() => {
 }
 
 .media-card__type-dot--movie {
-  background: #60a5fa;
-  box-shadow: 0 0 6px rgba(96, 165, 250, 0.7);
+  background: rgb(var(--v-theme-info));
 }
 
 .media-card__type-dot--tv {
-  background: #818cf8;
-  box-shadow: 0 0 6px rgba(129, 140, 248, 0.7);
+  background: rgb(var(--v-theme-primary));
 }
 
 .media-card__type-dot--other {
-  background: #c084fc;
+  background: rgb(var(--v-theme-secondary));
 }
 
 .media-card__score-star {
@@ -1180,19 +1211,14 @@ onBeforeUnmount(() => {
 }
 
 .media-card__action-btn--subscribed {
-  border-color: rgba(244, 63, 94, 0.42);
-  background: rgba(244, 63, 94, 0.2);
-  color: #fda4af !important;
+  border-color: rgba(var(--v-theme-error), 0.45);
+  background: rgba(var(--v-theme-error), 0.22);
+  color: rgb(var(--v-theme-error)) !important;
 }
 
 .media-card__action-btn--subscribed:hover {
-  border-color: rgba(244, 63, 94, 0.62);
-  background: rgba(244, 63, 94, 0.3);
-  color: #fecdd3 !important;
-}
-
-.media-card__action-btn--subscribed {
-  border-color: rgba(248, 113, 113, 0.42);
-  background: rgba(127, 29, 29, 0.38) !important;
+  border-color: rgba(var(--v-theme-error), 0.65);
+  background: rgba(var(--v-theme-error), 0.32);
+  color: rgb(var(--v-theme-error)) !important;
 }
 </style>

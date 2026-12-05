@@ -47,9 +47,13 @@ watch(
 
 <template>
   <div class="plugin-app-page">
-    <VAlert v-if="loadError" type="error" class="my-2" title="组件加载错误">
-      无法加载插件全页组件。多入口时请暴露 AppPage 或 AppPage{Pascal}（见文档），并确认插件已启用。
-    </VAlert>
+    <div v-if="loadError" class="mp-inline-note mp-inline-note--error plugin-app-error my-2" role="alert">
+      <VIcon icon="mdi-alert-circle-outline" size="18" />
+      <div class="plugin-app-error__body">
+        <div class="plugin-app-error__title">组件加载错误</div>
+        <div class="plugin-app-error__desc">无法加载插件全页组件，请确认插件已启用或刷新后重试。</div>
+      </div>
+    </div>
     <VSkeletonLoader v-else-if="!RemoteView" class="my-2" type="article, article, article" />
     <component
       v-else
@@ -68,6 +72,31 @@ watch(
 .plugin-app-page {
   inline-size: 100%;
   min-inline-size: 0;
+}
+
+.plugin-app-error {
+  padding: 12px 14px;
+  border-radius: 10px;
+}
+
+.plugin-app-error__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.plugin-app-error__title {
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.plugin-app-error__desc {
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 // 统一侧栏联邦全页插件的左右基准线，消除插件自设 max-width 居中缩进与额外横向内边距

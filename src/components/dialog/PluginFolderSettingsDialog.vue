@@ -18,8 +18,8 @@ const { t } = useI18n()
 // 响应式显示
 const display = useDisplay()
 
-// 默认颜色
-const defaultColor = '#2196F3'
+// 默认颜色（主题语义色）
+const defaultColor = 'primary'
 // 默认图标
 const defaultIcon = 'mdi-folder'
 
@@ -37,19 +37,17 @@ const iconOptions = [
   'mdi-folder-special',
 ]
 
-// 预设颜色选项
-const colorOptions = ['#2196F3', '#4CAF50', '#FF9800', '#9C27B0', '#F44336', '#607D8B', '#795548', '#E91E63']
+// 预设颜色选项（低饱和主题语义色）
+const colorOptions = ['primary', 'info', 'success', 'warning', 'error', 'secondary']
 
-// 预设渐变选项
+// 预设背景色调选项（低饱和主题语义柔光，无硬编码高饱和色卡）
 const gradientOptions = [
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(33, 150, 243, 0.7) 0%, rgba(33, 150, 243, 0.8) 100%)',
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(76, 175, 80, 0.7) 0%, rgba(76, 175, 80, 0.8) 100%)',
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(255, 152, 0, 0.7) 0%, rgba(255, 152, 0, 0.8) 100%)',
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(156, 39, 176, 0.7) 0%, rgba(156, 39, 176, 0.8) 100%)',
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(244, 67, 54, 0.7) 0%, rgba(244, 67, 54, 0.8) 100%)',
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(96, 125, 139, 0.7) 0%, rgba(96, 125, 139, 0.8) 100%)',
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(233, 30, 99, 0.7) 0%, rgba(233, 30, 99, 0.8) 100%)',
-  'linear-gradient(rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.4) 100%), linear-gradient(135deg, rgba(63, 81, 181, 0.7) 0%, rgba(156, 39, 176, 0.8) 100%)',
+  'linear-gradient(135deg, rgba(var(--v-theme-primary), 0.16) 0%, rgba(var(--v-theme-primary), 0.06) 100%)',
+  'linear-gradient(135deg, rgba(var(--v-theme-info), 0.16) 0%, rgba(var(--v-theme-info), 0.06) 100%)',
+  'linear-gradient(135deg, rgba(var(--v-theme-success), 0.16) 0%, rgba(var(--v-theme-success), 0.06) 100%)',
+  'linear-gradient(135deg, rgba(var(--v-theme-warning), 0.16) 0%, rgba(var(--v-theme-warning), 0.06) 100%)',
+  'linear-gradient(135deg, rgba(var(--v-theme-error), 0.16) 0%, rgba(var(--v-theme-error), 0.06) 100%)',
+  'linear-gradient(135deg, rgba(var(--v-theme-secondary), 0.16) 0%, rgba(var(--v-theme-secondary), 0.06) 100%)',
 ]
 
 // 输入参数
@@ -121,10 +119,10 @@ onMounted(() => {
           {{ t('folder.folderAppearanceSettings') }}
         </VCardTitle>
       </VCardItem>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body">
         <div class="mp-form-sections">
-          <div class="mp-settings-card">
+          <div class="mp-well mp-folder-toggle-well">
             <div class="mp-setting-row">
               <VSwitch
                 v-model="folderSettings.showIcon"
@@ -139,7 +137,7 @@ onMounted(() => {
 
           <VRow v-if="folderSettings.showIcon" class="mp-form-grid">
             <VCol cols="12" sm="6">
-              <div class="mp-picker-panel">
+              <div class="mp-picker-panel mp-well">
                 <div class="mp-picker-label">{{ t('folder.icon') }}</div>
                 <div class="icon-grid">
                   <VBtn
@@ -159,41 +157,42 @@ onMounted(() => {
             </VCol>
 
             <VCol cols="12" sm="6">
-              <div class="mp-picker-panel">
+              <div class="mp-picker-panel mp-well">
                 <div class="mp-picker-label">{{ t('folder.iconColor') }}</div>
                 <div class="color-grid">
                   <VBtn
                     v-for="color in colorOptions"
                     :key="color"
-                    :variant="folderSettings.color === color ? 'tonal' : 'text'"
+                    :variant="folderSettings.color === color ? 'flat' : 'tonal'"
                     :color="color"
                     size="small"
                     icon
                     class="ma-1 color-btn"
-                    :style="{ backgroundColor: color }"
+                    :class="{ 'is-selected': folderSettings.color === color }"
                     @click="folderSettings.color = color"
                   >
-                    <VIcon v-if="folderSettings.color === color" icon="mdi-check" size="18" color="white" />
+                    <VIcon v-if="folderSettings.color === color" icon="mdi-check" size="18" />
                   </VBtn>
                 </div>
               </div>
             </VCol>
           </VRow>
 
-          <div class="mp-picker-panel">
+          <div class="mp-picker-panel mp-well">
             <div class="mp-picker-label">{{ t('folder.backgroundGradient') }}</div>
             <div class="gradient-grid">
               <VBtn
                 v-for="(gradient, index) in gradientOptions"
                 :key="index"
-                :variant="folderSettings.gradient === gradient ? 'tonal' : 'text'"
+                variant="text"
                 class="ma-1 gradient-btn"
+                :class="{ 'is-selected': folderSettings.gradient === gradient }"
                 :style="{ background: gradient }"
                 size="small"
                 icon
                 @click="folderSettings.gradient = gradient"
               >
-                <VIcon v-if="folderSettings.gradient === gradient" icon="mdi-check" size="18" color="white" />
+                <VIcon v-if="folderSettings.gradient === gradient" icon="mdi-check" size="18" color="primary" />
               </VBtn>
             </div>
           </div>
@@ -202,19 +201,23 @@ onMounted(() => {
             v-model="folderSettings.background"
             :label="t('folder.customBackgroundImageURL')"
             placeholder="https://example.com/image.jpg"
-            variant="outlined"
+            variant="solo-filled"
+            flat
+            density="compact"
             :hint="t('folder.customBackgroundImageHint')"
             prepend-inner-icon="mdi-image"
           />
         </div>
       </VCardText>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VSpacer />
         <VBtn color="default" variant="text" size="small" @click="visible = false">
           {{ t('common.cancel') }}
         </VBtn>
-        <VBtn color="primary" variant="flat" size="small" class="px-4" @click="saveSettings"> 保存 </VBtn>
+        <VBtn color="primary" variant="flat" size="small" class="px-4" @click="saveSettings">
+          {{ t('common.save') }}
+        </VBtn>
       </VCardActions>
     </VCard>
   </VDialog>
@@ -245,11 +248,12 @@ onMounted(() => {
   row-gap: 6px;
 }
 
+.mp-folder-toggle-well {
+  padding: 10px 14px;
+}
+
 .mp-picker-panel {
   overflow: hidden;
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
-  border-radius: 10px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.025));
   padding: 12px 14px;
 }
 
@@ -258,6 +262,14 @@ onMounted(() => {
   font-size: 0.8125rem;
   font-weight: 600;
   margin-block-end: 8px;
+}
+
+.gradient-btn {
+  border: 1px solid transparent;
+}
+
+.gradient-btn.is-selected {
+  border-color: var(--mp-tile-selected-border);
 }
 
 @media (max-width: 599.98px) {

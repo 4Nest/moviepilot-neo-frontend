@@ -64,7 +64,7 @@ function getActionButton(container: Element, index: number) {
 }
 
 function getTestButton(container: Element) {
-  const button = container.querySelector('.pulse-dot')?.closest('button')
+  const button = container.querySelector<HTMLButtonElement>('[data-testid="site-test-btn"]')
   if (!button) throw new Error('Missing connectivity test button')
   return button
 }
@@ -99,6 +99,7 @@ describe('SiteCard display', () => {
     expect(screen.getByText('2.00 KB')).toBeInTheDocument()
     expect(screen.getByText('1.00 KB')).toBeInTheDocument()
     expect(container.querySelector('.site-status-indicator')).toBeNull()
+    expect(container.querySelector('.pulse-dot')).toBeNull()
     expect(container.querySelector('.site-card')).not.toHaveClass('border-success')
     expect(container.querySelector('[data-testid="site-status-dot"]')).toHaveClass('site-status-dot--success')
     expect(container.querySelectorAll('.ml-auto.flex.shrink-0.items-center.gap-2 > div')).toHaveLength(4)

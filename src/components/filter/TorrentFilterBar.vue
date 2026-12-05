@@ -324,7 +324,7 @@ onUnmounted(() => {
 <template>
   <!-- PC端头部和筛选栏 -->
   <div class="search-header d-none d-sm-block">
-    <VCard class="view-header filter-toolbar-card mb-3" elevation="0">
+    <VCard class="view-header filter-toolbar-card app-surface-borderless app-surface-flat mp-well mb-3" elevation="0">
       <div class="filter-toolbar-row d-flex align-center">
         <!-- 固定位置：资源数量和排序 -->
         <div class="d-flex align-center flex-shrink-0">
@@ -401,11 +401,12 @@ onUnmounted(() => {
             v-for="(title, key) in filterTitles"
             v-show="filterOptions[key].length > 0"
             :key="key"
-            variant="outlined"
+            :variant="filterForm[key].length > 0 ? 'tonal' : 'text'"
             size="small"
             :color="filterForm[key].length > 0 ? 'primary' : undefined"
             :prepend-icon="getFilterIcon(key)"
-            class="filter-btn"
+            class="filter-btn mp-selectable-tile"
+            :class="{ 'is-selected': filterForm[key].length > 0 }"
             rounded="lg"
           >
             {{ title }}
@@ -462,10 +463,11 @@ onUnmounted(() => {
 
           <!-- 全部筛选按钮 -->
           <VBtn
-            variant="outlined"
+            :variant="getFilterCount > 0 ? 'tonal' : 'text'"
             size="small"
             :color="getFilterCount > 0 ? 'primary' : undefined"
-            class="filter-btn me-1"
+            class="filter-btn mp-selectable-tile me-1"
+            :class="{ 'is-selected': getFilterCount > 0 }"
             prepend-icon="mdi-filter-variant"
             rounded="lg"
             @click="toggleAllFilterMenu"
@@ -525,7 +527,10 @@ onUnmounted(() => {
   </div>
 
   <!-- 移动端头部和筛选区域 -->
-  <VCard class="d-block d-sm-none search-header-mobile filter-toolbar-card mb-3" elevation="0">
+  <VCard
+    class="d-block d-sm-none search-header-mobile filter-toolbar-card app-surface-borderless app-surface-flat mp-well mb-3"
+    elevation="0"
+  >
     <div class="view-header">
       <div class="filter-toolbar-mobile-body d-flex align-center flex-wrap">
         <div class="d-flex align-center w-100">
@@ -595,10 +600,10 @@ onUnmounted(() => {
             v-show="filterOptions[key].length > 0"
             :key="key"
             size="small"
-            :variant="filterForm[key].length > 0 ? 'tonal' : 'outlined'"
+            :variant="filterForm[key].length > 0 ? 'tonal' : 'text'"
             :color="filterForm[key].length > 0 ? 'primary' : undefined"
-            class="filter-btn-mobile"
-            :class="{ 'filter-btn-mobile--active': filterForm[key].length > 0 }"
+            class="filter-btn-mobile mp-selectable-tile"
+            :class="{ 'filter-btn-mobile--active is-selected': filterForm[key].length > 0 }"
             @click="toggleFilterMenu(key)"
           >
             <VIcon :icon="getFilterIcon(key)" size="14" class="filter-icon"></VIcon>
@@ -613,10 +618,10 @@ onUnmounted(() => {
           <!-- 全部筛选按钮 -->
           <VBtn
             size="small"
-            :variant="getFilterCount > 0 ? 'tonal' : 'outlined'"
+            :variant="getFilterCount > 0 ? 'tonal' : 'text'"
             :color="getFilterCount > 0 ? 'primary' : undefined"
-            class="filter-btn-mobile"
-            :class="{ 'filter-btn-mobile--active': getFilterCount > 0 }"
+            class="filter-btn-mobile mp-selectable-tile"
+            :class="{ 'filter-btn-mobile--active is-selected': getFilterCount > 0 }"
             @click="toggleAllFilterMenu"
           >
             <VIcon icon="mdi-filter-variant" size="14" class="filter-icon"></VIcon>
@@ -682,9 +687,9 @@ onUnmounted(() => {
 
 .filter-toolbar-card {
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgb(var(--v-theme-surface));
+  border: 0 !important;
+  border-radius: 10px !important;
+  background-color: var(--mp-surface-recessed) !important;
 }
 
 .filter-toolbar-row {
@@ -747,7 +752,7 @@ onUnmounted(() => {
 }
 
 .filter-divider {
-  background-color: var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.12));
+  background-color: var(--mp-hairline);
   block-size: 18px;
   inline-size: 1px;
   margin-block: 0;
@@ -756,13 +761,16 @@ onUnmounted(() => {
 
 .filter-btn {
   border-radius: 7px !important;
+  background-color: transparent;
   block-size: 28px !important;
+  color: rgba(var(--v-theme-on-surface), 0.78);
   font-size: 12.5px !important;
   min-inline-size: 0;
   padding-inline: 10px !important;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease;
+}
+
+.filter-btn.is-selected {
+  color: rgb(var(--v-theme-primary));
 }
 
 .filter-count-badge {
@@ -790,28 +798,27 @@ onUnmounted(() => {
 }
 
 .filter-chip {
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
+  border: 1px solid transparent;
   border-radius: 6px !important;
   block-size: 26px !important;
   margin: 0 !important;
-  background-color: rgba(var(--v-theme-on-surface), 0.04) !important;
+  background-color: var(--mp-tile-bg) !important;
   color: rgba(var(--v-theme-on-surface), 0.88) !important;
   font-size: 12px !important;
   font-weight: 500;
   padding-inline: 9px !important;
   transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease;
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
 }
 
 .filter-chip:hover {
-  border-color: var(--mp-border-hover);
-  background-color: rgba(var(--v-theme-on-surface), 0.08) !important;
+  background-color: var(--mp-tile-hover-bg) !important;
 }
 
 .filter-chip.v-chip--selected {
-  border-color: rgba(var(--v-theme-primary), 0.35);
-  background-color: rgba(var(--v-theme-primary), 0.14) !important;
+  border-color: var(--mp-tile-selected-border);
+  background-color: var(--mp-tile-selected-bg) !important;
   color: rgb(var(--v-theme-primary)) !important;
   font-weight: 600;
 }
@@ -836,8 +843,8 @@ onUnmounted(() => {
 
 .selected-filters {
   overflow: hidden;
-  border-block-start: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.08));
-  background-color: rgba(var(--v-theme-on-surface), 0.02);
+  border-block-start: 1px solid var(--mp-hairline);
+  background-color: transparent;
   padding-block: 6px;
   padding-inline: 13px;
 }
@@ -854,9 +861,7 @@ onUnmounted(() => {
 }
 
 .filter-btn-mobile {
-  border-color: var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.12)) !important;
   border-radius: 7px !important;
-  background-color: rgba(var(--v-theme-on-surface), 0.03);
   block-size: 30px !important;
   color: rgba(var(--v-theme-on-surface), 0.82);
   font-weight: 500;
@@ -867,7 +872,7 @@ onUnmounted(() => {
 }
 
 .filter-btn-mobile--active {
-  border-color: rgba(var(--v-theme-primary), 0.35) !important;
+  color: rgb(var(--v-theme-primary));
 }
 
 .filter-btn-mobile :deep(.v-btn__content) {

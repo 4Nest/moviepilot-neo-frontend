@@ -1,11 +1,12 @@
 <script lang="ts" setup>
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import type { Subscribe, SubscribeVersionRule } from '@/api/types'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
 import { useToast } from 'vue-toastification'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatSeason } from '@/@core/utils/formatters'
+import { formatDecisionSummary, toBooleanFlag } from '@/utils/subscribeNormalize'
 
 // i18n
 const { t } = useI18n()
@@ -27,20 +28,40 @@ const props = defineProps({
 // 定义触发的自定义事件
 const emit = defineEmits(['close', 'select', 'add', 'save'])
 
-// 本地版本副本：启停/删除在本页直接保存，不经过编辑弹窗
+// 本地同步的订阅副本与版本副本：避免多次操作时反复拿陈旧静态 props.subscribe 全量覆写服务端
+const currentSubscribe = ref<Subscribe | undefined>(undefined)
 const versions = ref<SubscribeVersionRule[]>([])
 
 watch(
   () => props.subscribe,
   value => {
+    currentSubscribe.value = value ? (JSON.parse(JSON.stringify(value)) as Subscribe) : undefined
     versions.value = JSON.parse(JSON.stringify(value?.version_rules ?? [])) as SubscribeVersionRule[]
   },
   { immediate: true },
 )
 
+// 判断版本是否开启洗版
+function isBestVersionRule(rule: SubscribeVersionRule): boolean {
+  const value = rule.settings?.best_version ?? currentSubscribe.value?.best_version
+  return toBooleanFlag(value)
+}
+
+// 判断版本是否开启全集洗版
+function isBestVersionFullRule(rule: SubscribeVersionRule): boolean {
+  if (!isBestVersionRule(rule)) return false
+  const value = rule.settings?.best_version_full ?? currentSubscribe.value?.best_version_full
+  return toBooleanFlag(value)
+}
+
+// 是否为电视剧洗版版本（按 episode_priority == 100 统计洗版完成集数）
+function isTvBestVersionRule(rule: SubscribeVersionRule): boolean {
+  return currentSubscribe.value?.type === '电视剧' && isBestVersionRule(rule)
+}
+
 // 版本运行事实
 function versionProgress(rule: SubscribeVersionRule) {
-  return props.subscribe?.version_progress?.[rule.id]
+  return currentSubscribe.value?.version_progress?.[rule.id]
 }
 
 function isCompleted(rule: SubscribeVersionRule) {
@@ -49,34 +70,36 @@ function isCompleted(rule: SubscribeVersionRule) {
 
 // 单版本同剧集组跟随父范围，其余版本保留各自已解析的范围。
 function versionTotal(rule: SubscribeVersionRule) {
-  const manualTotal = rule.settings?.manual_total_episode ?? props.subscribe?.manual_total_episode
+  const sub = currentSubscribe.value
+  const manualTotal = rule.settings?.manual_total_episode ?? sub?.manual_total_episode
   if (manualTotal && rule.settings?.total_episode) return rule.settings.total_episode
   const episodeGroup =
-    (rule.settings?.episode_group === undefined ? props.subscribe?.episode_group : rule.settings.episode_group) || null
-  if (versions.value.length === 1 && episodeGroup === (props.subscribe?.episode_group || null))
-    return props.subscribe?.total_episode || rule.settings?.total_episode || 0
+    (rule.settings?.episode_group === undefined ? sub?.episode_group : rule.settings.episode_group) || null
+  if (versions.value.length === 1 && episodeGroup === (sub?.episode_group || null))
+    return sub?.total_episode || rule.settings?.total_episode || 0
   const progress = versionProgress(rule)
   if (progress && 'episode_group' in progress && (progress.episode_group || null) === episodeGroup)
-    return progress.total_episode || rule.settings?.total_episode || props.subscribe?.total_episode || 0
-  return rule.settings?.total_episode || props.subscribe?.total_episode || 0
+    return progress.total_episode || rule.settings?.total_episode || sub?.total_episode || 0
+  return rule.settings?.total_episode || sub?.total_episode || 0
 }
 
 // 缺集摘要没有保存原目标范围，不能与编辑后的总集数相减来推算完成数量。
 function downloadedEpisodes(rule: SubscribeVersionRule) {
+  const sub = currentSubscribe.value
   const total = versionTotal(rule)
   if (!total) return 0
-  if (props.subscribe?.type !== '电视剧') {
+  if (sub?.type !== '电视剧') {
     const lack = versionProgress(rule)?.lack_episode ?? 0
     return Math.min(Math.max(total - lack, 0), total)
   }
-  const start = Math.max((rule.settings?.start_episode ?? props.subscribe?.start_episode) || 1, 1)
+  const start = Math.max((rule.settings?.start_episode ?? sub?.start_episode) || 1, 1)
   const progress = versionProgress(rule)
   const downloaded = Array.isArray(progress?.note) ? progress.note : []
   const usesLibrary =
-    props.subscribe?.type === '电视剧' &&
+    sub?.type === '电视剧' &&
     versions.value.length === 1 &&
-    !(rule.settings?.best_version ?? props.subscribe?.best_version) &&
-    !props.subscribe?.skip_library_check
+    !isBestVersionRule(rule) &&
+    !toBooleanFlag(sub?.skip_library_check)
   const known = usesLibrary && Array.isArray(progress?.known_episodes) ? progress.known_episodes : []
   const completed = new Set(
     [...downloaded, ...known]
@@ -87,25 +110,58 @@ function downloadedEpisodes(rule: SubscribeVersionRule) {
   return Math.min(start - 1, total) + completed
 }
 
-// 第 2 行进度文案:复用订阅卡片 hover 的「已下载 X · 共 Y 集」语义
+// 洗版版本真实洗版完成集数：仅统计 [start, total] 区间内 episode_priority == 100 的集数 + 起始集之前集数。
+function bestVersionCompletedEpisodes(rule: SubscribeVersionRule) {
+  const sub = currentSubscribe.value
+  const total = versionTotal(rule)
+  if (!total) return 0
+  if (sub?.type !== '电视剧') {
+    return isCompleted(rule) ? total : 0
+  }
+  const start = Math.max((rule.settings?.start_episode ?? sub?.start_episode) || 1, 1)
+  const progress = versionProgress(rule)
+  const priorityMap = progress?.episode_priority ?? {}
+  const washed = new Set(
+    Object.entries(priorityMap)
+      .filter(([, priority]) => Number(priority) === 100)
+      .map(([ep]) => Number(ep))
+      .filter(episode => Number.isInteger(episode) && episode >= start && episode <= total),
+  ).size
+  return Math.min(start - 1, total) + washed
+}
+
+// 第 2 行进度文案:普通版本显示「已下载 X · 共 Y 集」，洗版版本显示「已洗版 N · 已下载 X · 共 Y 集」
 function progressText(rule: SubscribeVersionRule) {
   const total = versionTotal(rule)
   if (!total) return ''
-  return t('subscribe.subscribeProgressTooltip', { downloaded: downloadedEpisodes(rule), total })
+  const downloaded = downloadedEpisodes(rule)
+  if (isTvBestVersionRule(rule)) {
+    return t('subscribe.bestVersionEpisodeProgressTooltip', {
+      completed: bestVersionCompletedEpisodes(rule),
+      downloaded,
+      total,
+    })
+  }
+  return t('subscribe.subscribeProgressTooltip', { downloaded, total })
 }
 
 function decisionText(rule: SubscribeVersionRule) {
-  const summary = versionProgress(rule)?.decision_summary
-  if (!summary) return ''
-  const counts = `搜索 ${summary.searched} · 匹配 ${summary.matched} · 下载 ${summary.downloaded}`
-  return [summary.target, counts, summary.reason].filter(Boolean).join(' · ')
+  return formatDecisionSummary(versionProgress(rule)?.decision_summary)
 }
 
-// 目标范围变化后，旧完成状态不能把新增缺口直接显示成满格。
+// 目标范围变化后，旧完成状态不能把新增缺口直接显示成满格；洗版版本按真实洗版完成集数计算主进度。
 function progressPercent(rule: SubscribeVersionRule) {
-  if (props.subscribe?.type !== '电视剧' && isCompleted(rule)) return 100
+  if (currentSubscribe.value?.type !== '电视剧' && isCompleted(rule)) return 100
   const total = versionTotal(rule)
   if (!total) return 0
+  const value = isTvBestVersionRule(rule) ? bestVersionCompletedEpisodes(rule) : downloadedEpisodes(rule)
+  return Math.round((value / total) * 100)
+}
+
+// 洗版版本的已下载 buffer 占比
+function downloadedPercent(rule: SubscribeVersionRule) {
+  const total = versionTotal(rule)
+  if (!isTvBestVersionRule(rule) || !total) return 0
   return Math.round((downloadedEpisodes(rule) / total) * 100)
 }
 
@@ -141,33 +197,42 @@ const actionBtnSize = computed(() => (display.smAndUp.value ? ('small' as const)
 
 // 订阅显示名
 const displayName = computed(() => {
-  const name = props.subscribe?.name ?? ''
-  const season = props.subscribe?.season
+  const name = currentSubscribe.value?.name ?? ''
+  const season = currentSubscribe.value?.season
   if (season === null || season === undefined) return name
   return `${name} ${formatSeason(season.toString())}`
 })
 
-// 持久化版本数组（启停/删除共用）
+// 持久化版本数组（启停/删除共用）；仅提交 id/version_rules/version_mode 并同步本地副本，杜绝静态快照覆写服务端其他字段
 const saving = ref(false)
 
 async function persistVersions(next: SubscribeVersionRule[]) {
-  if (!props.subscribe || saving.value) return
+  if (!currentSubscribe.value || saving.value) return
   saving.value = true
   try {
+    const versionMode: 'all' | 'any' = next.length ? 'all' : 'any'
+    const clonedNext = JSON.parse(JSON.stringify(next)) as SubscribeVersionRule[]
     const payload = {
-      ...props.subscribe,
-      version_rules: next,
-      version_mode: next.length ? 'all' : 'any',
+      id: currentSubscribe.value.id,
+      version_rules: clonedNext,
+      version_mode: versionMode,
     }
-    const result: { [key: string]: unknown } = await api.put('subscribe/', payload)
+    const result: { success?: boolean; message?: unknown; data?: unknown } = await api.put('subscribe/', payload)
     if (result.success) {
-      versions.value = next
-      emit('save')
+      versions.value = clonedNext
+      const patched = result.data && typeof result.data === 'object' ? (result.data as Partial<Subscribe>) : {}
+      currentSubscribe.value = {
+        ...currentSubscribe.value,
+        ...patched,
+        version_rules: JSON.parse(JSON.stringify(clonedNext)) as SubscribeVersionRule[],
+        version_mode: versionMode,
+      }
+      emit('save', currentSubscribe.value)
     } else {
-      $toast.error(typeof result.message === 'string' ? result.message : t('subscribe.requestFailed'))
+      $toast.error(typeof result.message === 'string' && result.message ? result.message : t('subscribe.requestFailed'))
     }
   } catch (error) {
-    $toast.error(t('subscribe.requestFailed'))
+    $toast.error(getApiErrorMessage(error) || t('subscribe.requestFailed'))
     console.log(error)
   } finally {
     saving.value = false
@@ -222,7 +287,7 @@ function addVersion() {
       </VCardItem>
       <VDivider />
       <VCardText>
-        <LoadingBanner v-if="!props.subscribe" />
+        <LoadingBanner v-if="!currentSubscribe" />
         <div v-else-if="versions.length === 0" class="subscribe-versions-empty">
           <VIcon class="subscribe-versions-empty__icon" icon="mdi-layers-off-outline" size="30" />
           <div class="subscribe-versions-empty__headline">{{ t('dialog.subscribeVersions.noVersions') }}</div>
@@ -251,6 +316,20 @@ function addVersion() {
             <VListItemTitle class="subscribe-version-title">
               <span class="subscribe-version-name" :title="rule.name">{{ rule.name }}</span>
               <VChip
+                v-if="isBestVersionRule(rule)"
+                size="x-small"
+                variant="tonal"
+                color="primary"
+                prepend-icon="mdi-shimmer"
+                class="ms-2 flex-shrink-0"
+              >
+                {{
+                  isBestVersionFullRule(rule)
+                    ? t('dialog.subscribeVersions.bestVersionFull')
+                    : t('dialog.subscribeVersions.bestVersion')
+                }}
+              </VChip>
+              <VChip
                 v-if="versionSubtitle(rule)"
                 size="x-small"
                 variant="tonal"
@@ -269,6 +348,18 @@ function addVersion() {
             <VListItemSubtitle v-if="versionProgress(rule) && versionTotal(rule)" class="subscribe-version-progress">
               <span class="text-caption text-medium-emphasis">{{ progressText(rule) }}</span>
               <VProgressLinear
+                v-if="isTvBestVersionRule(rule) && downloadedPercent(rule) > 0"
+                :model-value="progressPercent(rule)"
+                :buffer-value="downloadedPercent(rule)"
+                :color="progressColor(rule)"
+                :buffer-color="progressColor(rule)"
+                bg-opacity="0.18"
+                buffer-opacity="0.45"
+                height="3"
+                rounded
+              />
+              <VProgressLinear
+                v-else
                 :model-value="progressPercent(rule)"
                 :color="progressColor(rule)"
                 bg-opacity="0.18"

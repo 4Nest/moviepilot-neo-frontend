@@ -221,7 +221,7 @@ describe('SubscribeFilesDialog', () => {
     expect(screen.getByText('缺失 5')).toBeInTheDocument()
   })
 
-  it('uses the returned TMDB episode keys when they exceed the configured target range', async () => {
+  it('restricts statistics to the configured start_episode..total_episode range and labels out-of-range episodes', async () => {
     const episodes = Object.fromEntries(
       [1, 2, 3, 4].map(episode => [
         episode,
@@ -241,8 +241,46 @@ describe('SubscribeFilesDialog', () => {
     await renderDialog(3121)
 
     expect(await screen.findByRole('heading', { name: '文件测试剧' })).toBeInTheDocument()
-    expect(screen.getAllByText('0/4')).toHaveLength(2)
-    expect(screen.getByText('缺失 4')).toBeInTheDocument()
+    expect(screen.getByText('订阅区间 E3-E4')).toBeInTheDocument()
+    expect(screen.getAllByText('0/2')).toHaveLength(2)
+    expect(screen.getByText('缺失 2')).toBeInTheDocument()
+    expect(screen.getAllByText('非订阅区间')).toHaveLength(2)
+  })
+
+  it('bases missing counts on downloads and displays a notice when skip_library_check is enabled', async () => {
+    const info = createFilesInfo({
+      episodes: {
+        1: {
+          download: [{ file_path: '/downloads/ep1.mkv', torrent_title: 'EP01' }],
+          library: [{ file_path: '/media/ep1.mkv', storage: 'local' }],
+          title: '第一集',
+        },
+        2: {
+          download: [],
+          library: [{ file_path: '/media/ep2.mkv', storage: 'local' }],
+          title: '第二集',
+        },
+      },
+      subscribe: createSubscribe({
+        skip_library_check: 1,
+        start_episode: 1,
+        total_episode: 2,
+      }),
+    })
+    useFilesResponse(3122, info as unknown as JsonBodyType)
+
+    await renderDialog(3122)
+
+    expect(await screen.findByRole('heading', { name: '文件测试剧' })).toBeInTheDocument()
+    expect(screen.getByTestId('skip-library-check-hint')).toHaveTextContent(
+      '已开启「不检测媒体库存在集」，缺失统计仅参考下载记录，不受媒体库已有文件影响',
+    )
+    // E02 虽已入库但无下载记录，开启 skip_library_check 后仍计为缺失 1 集且状态为待入库而非已入库
+    expect(screen.getByText('缺失 1')).toBeInTheDocument()
+    const rail = document.querySelector('.subscribe-files-episode-rail') as HTMLElement
+    const episodeButtons = within(rail).getAllByRole('button')
+    expect(episodeButtons[0]).toHaveTextContent('已下载')
+    expect(episodeButtons[1]).toHaveTextContent('待入库')
   })
 
   it('renders download details, switches desktop episodes, and shows both tab empty states', async () => {

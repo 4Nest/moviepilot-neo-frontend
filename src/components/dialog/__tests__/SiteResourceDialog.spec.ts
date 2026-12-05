@@ -333,9 +333,9 @@ describe('SiteResourceDialog', () => {
     expect(screen.getByText('H&R')).toBeInTheDocument()
     expect(screen.getByText('剩余 1 天')).toBeInTheDocument()
     expect(screen.getByText('原盘')).toBeInTheDocument()
-    expect(screen.getByText('FREE').closest('.v-chip')).toHaveClass('bg-lime-500')
-    expect(screen.getByText('50%').closest('.v-chip')).toHaveClass('bg-green-500')
-    expect(screen.getByText('2X').closest('.v-chip')).toHaveClass('bg-sky-500')
+    expect(screen.getByText('FREE').closest('.v-chip')).toHaveClass('site-resource-promo-chip--free', 'text-success')
+    expect(screen.getByText('50%').closest('.v-chip')).toHaveClass('site-resource-promo-chip--discount', 'text-info')
+    expect(screen.getByText('2X').closest('.v-chip')).toHaveClass('site-resource-promo-chip--bonus', 'text-primary')
     expect(screen.queryByText('1x')).not.toBeInTheDocument()
   })
 
@@ -359,7 +359,8 @@ describe('SiteResourceDialog', () => {
     await screen.findByText('具有真实站点标签的资源', ignoreTooltipOverlay)
     expect(screen.getByText('国语').closest('.v-chip')).toHaveClass('site-resource-label-chip')
     expect(screen.getByText('双语').closest('.v-chip')).toHaveClass('site-resource-label-chip')
-    expect(screen.getByText('资源分类：电影')).toBeInTheDocument()
+    expect(screen.getByText('电影').closest('.v-chip')).not.toHaveClass('site-resource-label-chip')
+    expect(screen.queryByText('资源分类：电影')).not.toBeInTheDocument()
     expect(screen.queryByText('未知', { exact: true })).not.toBeInTheDocument()
   })
 

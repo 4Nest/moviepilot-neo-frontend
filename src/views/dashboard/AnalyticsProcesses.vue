@@ -43,11 +43,6 @@ useDataRefresh(
 <template>
   <VCard class="dashboard-processes-card">
     <VCardItem class="dashboard-processes-header">
-      <template #prepend>
-        <span class="processes-icon-box" aria-hidden="true">
-          <VIcon icon="mdi-application-cog-outline" size="18" />
-        </span>
-      </template>
       <VCardTitle>{{ t('dashboard.processes.title') }}</VCardTitle>
       <template v-if="processList.length" #append>
         <span class="processes-count-badge">{{ processList.length }}</span>
@@ -91,25 +86,13 @@ useDataRefresh(
   padding: 14px 16px 8px;
 }
 
-.processes-icon-box {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background-color: rgba(var(--v-theme-primary), 0.1);
-  block-size: 34px;
-  color: rgb(var(--v-theme-primary));
-  inline-size: 34px;
-  margin-inline-end: 10px;
-}
-
 .processes-count-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background-color: var(--mp-item-bg);
+  background-color: var(--mp-tile-bg);
   block-size: 21px;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 11.5px;
@@ -162,9 +145,9 @@ useDataRefresh(
 .process-memory-badge {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background-color: var(--mp-item-bg);
+  background-color: var(--mp-tile-bg);
   block-size: 21px;
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
   font-size: 11.5px;

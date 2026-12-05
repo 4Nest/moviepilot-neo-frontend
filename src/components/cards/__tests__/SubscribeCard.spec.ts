@@ -471,8 +471,8 @@ describe('SubscribeCard item operations', () => {
 
   it.each([
     ['success', 200, { success: true }, 'success', '卡片测试媒体 提交搜索请求成功！'],
-    ['business failure', 200, { message: 'rejected', success: false }, 'error', '请求失败，请稍后重试'],
-    ['HTTP failure', 500, { message: 'server down', success: false }, 'error', '请求失败，请稍后重试'],
+    ['business failure', 200, { message: 'rejected', success: false }, 'error', 'rejected'],
+    ['HTTP failure', 500, { message: 'server down', success: false }, 'error', 'server down'],
   ] as const)('reports search %s through the exact endpoint', async (_case, status, response, toastType, message) => {
     const requested = vi.fn()
     const { container, media } = await renderCard()
@@ -511,7 +511,7 @@ describe('SubscribeCard item operations', () => {
   it.each([
     ['confirmation cancellation', false, 200, { success: true }, null],
     ['business failure', true, 200, { message: 'rejected', success: false }, '暂停失败：rejected'],
-    ['HTTP failure', true, 500, { message: 'server down', success: false }, '请求失败，请稍后重试'],
+    ['HTTP failure', true, 500, { message: 'server down', success: false }, 'server down'],
   ] as const)('keeps status unchanged after %s', async (_case, confirmed, status, response, expectedError) => {
     const requested = vi.fn()
     mocks.confirm.mockResolvedValue(confirmed)
@@ -533,7 +533,7 @@ describe('SubscribeCard item operations', () => {
     ['success', true, 200, { success: true }, 'success', '订阅进度已清空'],
     ['confirmation cancellation', false, 200, { success: true }, null, null],
     ['business failure', true, 200, { message: 'rejected', success: false }, 'error', 'rejected'],
-    ['HTTP failure', true, 500, { message: 'server down', success: false }, 'error', '请求失败，请稍后重试'],
+    ['HTTP failure', true, 500, { message: 'server down', success: false }, 'error', 'server down'],
   ] as const)(
     'handles clear-progress %s without speculative state',
     async (_case, confirmed, status, response, toastType, message) => {
@@ -591,7 +591,7 @@ describe('SubscribeCard item operations', () => {
     ['success', true, 200, { success: true }, true, null],
     ['confirmation cancellation', false, 200, { success: true }, false, null],
     ['business failure', true, 200, { message: '权限不足', success: false }, false, '取消订阅失败：权限不足！'],
-    ['HTTP failure', true, 500, { message: 'server down', success: false }, false, '请求失败，请稍后重试'],
+    ['HTTP failure', true, 500, { message: 'server down', success: false }, false, 'server down'],
   ] as const)(
     'handles unsubscribe %s with confirmation and business-failure feedback and zero DOM prop pollution',
     async (_case, confirmed, status, response, removed, error) => {
@@ -640,5 +640,148 @@ describe('SubscribeCard item operations', () => {
     expect(screen.getByText('取消订阅')).toBeInTheDocument()
     expect(screen.queryByText('编辑')).not.toBeInTheDocument()
     expect(screen.queryByText('重新计算进度')).not.toBeInTheDocument()
+  })
+
+  it('counts only enabled versions, falls back to latest enabled version decision_summary, defaults missing state to R, and opens versions dialog for multi-version page_open', async () => {
+    const versionRules = [
+      { id: 'v-1', name: '启用A', enabled: true, settings: {} },
+      { id: 'v-2', name: '启用B', enabled: true, settings: {} },
+      { id: 'v-3', name: '停用C', enabled: false, settings: {} },
+    ] as Subscribe['version_rules']
+
+    const { container, media } = await renderCard({
+      decision_summary: undefined,
+      page_open: true,
+      state: undefined as unknown as string,
+      version_mode: 'all',
+      version_progress: {
+        'v-1': {
+          completed: true,
+          decision_summary: {
+            downloaded: 1,
+            matched: 2,
+            reason: '旧摘要',
+            result: 'downloaded',
+            searched: 5,
+            target: 'S01E01',
+            updated_at: '2026-07-16 10:00:00',
+          },
+          episode_priority: {},
+        },
+        'v-2': {
+          completed: false,
+          decision_summary: {
+            downloaded: 0,
+            matched: 1,
+            reason: '等待洗版',
+            result: 'skipped',
+            searched: 8,
+            target: 'S01E02',
+            updated_at: '2026-07-16 12:00:00',
+          },
+          episode_priority: {},
+        },
+        'v-3': {
+          completed: true,
+          decision_summary: {
+            downloaded: 1,
+            matched: 1,
+            reason: '已停用更新',
+            result: 'downloaded',
+            searched: 1,
+            target: 'S01E03',
+            updated_at: '2026-07-16 23:00:00',
+          },
+          episode_priority: {},
+        },
+      },
+      version_rules: versionRules,
+    })
+
+    // 仅统计 2 个启用版本（1 / 2），不计入已停用的 v-3
+    expect(screen.getByText('1 / 2')).toBeInTheDocument()
+    // state 缺省兜底运行态 R，不误标为待定中 P
+    expect(screen.queryByText('待定中')).not.toBeInTheDocument()
+    expect(container.querySelector('.subscribe-card')).not.toHaveClass('subscribe-card-pending-tint')
+    // 多版本卡片 page_open 打开版本选择弹窗而非直接编辑
+    await waitFor(() => expect(mocks.openSharedDialog).toHaveBeenCalledOnce())
+    expect(getDialogCall().props).toEqual({ subscribe: media })
+
+    // 顶层 decision_summary 为空时从启用版本取最新 updated_at（v-2 而非已停用的 v-3）
+    const footLeft = container.querySelector('.subscribe-card-foot-left') as HTMLElement
+    await fireEvent.mouseEnter(footLeft)
+    expect(await screen.findByText('S01E02 · 搜索 8 · 匹配 1 · 下载 0 · 等待洗版')).toBeInTheDocument()
+  })
+
+  it('prevents duplicate concurrent search requests while a search is in flight', async () => {
+    let release!: () => void
+    const pending = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const requested = vi.fn(() => pending)
+    const { container, media } = await renderCard()
+    server.use(searchSubscribeByIdHandler(media.id, { success: true }, 200, requested))
+
+    await chooseMenuItem(container, '搜索')
+    await waitFor(() => expect(requested).toHaveBeenCalledOnce())
+    await chooseMenuItem(container, '搜索')
+    expect(requested).toHaveBeenCalledOnce()
+
+    release()
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledOnce())
+  })
+
+  it('renders safely with corrupt version_rules, NaN/Infinity/negative episode counts, season=NaN, and hides 0 / 0 badge when all versions disabled', async () => {
+    // 1. 脏 version_rules: [null, null] 与 NaN completed_episode 不崩溃、不产出 aria-valuenow="NaN" 或 SNaN
+    const dirtyView = await renderCard({
+      best_version: 1,
+      completed_episode: Number.NaN,
+      lack_episode: 2,
+      season: Number.NaN,
+      total_episode: 12,
+      type: '电视剧',
+      version_rules: [null, null] as unknown as Subscribe['version_rules'],
+    })
+    expect(dirtyView.container.textContent).not.toContain('SNaN')
+    expect(dirtyView.container.textContent).not.toContain('NaN')
+    const washProgress = screen.getByRole('progressbar')
+    expect(washProgress).toHaveAttribute('aria-valuenow', '0')
+    dirtyView.unmount()
+
+    // 2. 负数 total_episode (-5) 与 Infinity 不渲染 0 / -5 或 Infinity / Infinity
+    for (const badTotal of [-5, Number.POSITIVE_INFINITY]) {
+      const badView = await renderCard({
+        total_episode: badTotal,
+        lack_episode: 0,
+        type: '电视剧',
+        version_rules: '{}' as unknown as Subscribe['version_rules'],
+      })
+      expect(badView.container.textContent).not.toContain('-5')
+      expect(badView.container.textContent).not.toContain('Infinity')
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      badView.unmount()
+    }
+
+    // 3. 全停用多版本（桌面端 + 移动端）不显示无意义的 0 / 0 徽标
+    const allDisabledRules = [
+      { id: 'v1', name: '版本一', enabled: false, settings: {} },
+      { id: 'v2', name: '版本二', enabled: false, settings: {} },
+    ] as Subscribe['version_rules']
+
+    setViewport(1024)
+    const desktopDisabled = await renderCard({
+      version_rules: allDisabledRules,
+      version_mode: 'all',
+    })
+    expect(screen.queryByText('0 / 0')).not.toBeInTheDocument()
+    desktopDisabled.unmount()
+
+    setViewport(480)
+    const mobileDisabled = await renderCard({
+      version_rules: allDisabledRules,
+      version_mode: 'all',
+    })
+    expect(mobileDisabled.container.querySelector('.subscribe-card-mobile-versions')).toBeNull()
+    mobileDisabled.unmount()
   })
 })

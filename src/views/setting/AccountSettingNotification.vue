@@ -471,7 +471,7 @@ useSilentSettingRefresh(
         </VCardTitle>
         <VCardSubtitle>{{ t('setting.notification.channelsDesc') }}</VCardSubtitle>
         <template #append>
-          <VBtn size="small" color="secondary" variant="outlined" rounded="lg" prepend-icon="mdi-plus">
+          <VBtn size="small" color="secondary" variant="tonal" rounded="lg" prepend-icon="mdi-plus">
             添加通知渠道
             <VMenu :activator="'parent'" :close-on-content-click="true">
               <VList>
@@ -559,7 +559,7 @@ useSilentSettingRefresh(
             v-for="item in templateTypes"
             :key="item.type"
             type="button"
-            class="notification-template-card app-card-shell"
+            class="notification-template-card mp-selectable-tile"
             @click="openEditor(item.type)"
           >
             <span class="template-card-icon">
@@ -567,7 +567,6 @@ useSilentSettingRefresh(
             </span>
             <span class="template-card-copy">
               <span class="template-card-title">{{ item.label }}</span>
-              <span class="template-card-subtitle">Jinja2 JSON</span>
             </span>
             <VIcon class="template-card-arrow" icon="mdi-chevron-right" size="18" />
           </button>
@@ -626,7 +625,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingSwitchs"
@@ -675,7 +674,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingTime"
@@ -703,42 +702,28 @@ useSilentSettingRefresh(
   display: flex;
   align-items: center;
   padding: 11px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background-color: rgba(var(--v-theme-on-surface), 0.025);
-  cursor: pointer;
   gap: 11px;
   inline-size: 100%;
-  min-block-size: 64px;
+  min-block-size: 56px;
   text-align: start;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease;
-}
-
-.notification-template-card:hover {
-  border-color: var(--mp-border-hover);
-  background-color: rgba(var(--v-theme-on-surface), 0.045);
 }
 
 .template-card-icon {
   display: inline-flex;
-  flex: 0 0 36px;
+  flex: 0 0 34px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.045);
-  block-size: 36px;
+  background: var(--mp-surface-recessed);
+  block-size: 34px;
   color: rgba(var(--v-theme-on-surface), 0.78);
-  inline-size: 36px;
+  inline-size: 34px;
 }
 
 .template-card-copy {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
   min-inline-size: 0;
 }
 
@@ -750,12 +735,6 @@ useSilentSettingRefresh(
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.template-card-subtitle {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 11.5px;
-  line-height: 1.35;
 }
 
 .template-card-arrow {
@@ -790,9 +769,8 @@ useSilentSettingRefresh(
   flex: 0 0 28px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 6px;
-  background: rgba(var(--v-theme-on-surface), 0.045);
+  background: var(--mp-tile-bg);
   block-size: 28px;
   color: rgba(var(--v-theme-on-surface), 0.72);
   inline-size: 28px;
@@ -841,29 +819,5 @@ useSilentSettingRefresh(
     block-size: 32px;
     inline-size: 32px;
   }
-
-  .template-card-subtitle {
-    overflow-wrap: anywhere;
-    word-break: normal;
-  }
-}
-
-.mp-empty-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 14px;
-  border: 1px dashed var(--mp-border-card);
-  border-radius: 8px;
-  background: var(--mp-item-bg);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12.5px;
-  gap: 5px;
-  line-height: 1.5;
-}
-
-.mp-empty-hint__icon {
-  color: rgba(var(--v-theme-on-surface), 0.45);
 }
 </style>

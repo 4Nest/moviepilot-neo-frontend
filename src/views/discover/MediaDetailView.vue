@@ -10,7 +10,6 @@ import type {
   MediaSeason,
   NotExistMediaInfo,
   Site,
-  Subscribe,
   TmdbEpisode,
 } from '@/api/types'
 import NoDataFound from '@/components/states/NoDataFound.vue'
@@ -24,12 +23,17 @@ import { openMediaServerItem, openDoubanApp } from '@/utils/appDeepLink'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import {
-  getMediaSubscribeId,
-  getMediaSubscribeIdentity,
-  getSubscribeMode,
+  fetchMediaSubscribedSeasons,
   useMediaSubscribe,
   type SeasonSubscribeModes,
+  type SubscribedSeasonModesByGroup,
+  type SubscribedSeasonsByGroup,
 } from '@/composables/useMediaSubscribe'
+import {
+  normalizeEpisodeGroup,
+  resolveMediaSubscribeIdentity,
+  resolveMediaSubscribeKey,
+} from '@/utils/subscribeIdentity'
 
 const SearchSiteDialog = defineAsyncComponent(() => import('@/components/dialog/SearchSiteDialog.vue'))
 
@@ -82,11 +86,15 @@ const seasonsMissingInfo = ref<{ [key: number]: NotExistMediaInfo }>({})
 // 季入库状态请求完成前不预设为已入库，避免把未知状态误显示成成功。
 const missingStateStatus = ref<'loading' | 'ready' | 'error'>('loading')
 
-// 各季的订阅状态
+// 各季的订阅状态（默认剧集组兼容映射）
 const seasonsSubscribed = ref<{ [key: number]: boolean }>({})
 
 // 各季的订阅模式
 const subscribedSeasonModes = ref<SeasonSubscribeModes>({})
+
+// 按剧集组隔离的已订阅季与订阅模式
+const subscribedSeasonsByGroup = ref<SubscribedSeasonsByGroup>({})
+const subscribedSeasonModesByGroup = ref<SubscribedSeasonModesByGroup>({})
 
 // 所有站点
 const allSites = ref<Site[]>([])
@@ -149,6 +157,7 @@ function openSearchSiteDialog() {
     {
       sites: allSites.value,
       selected: selectedSites.value,
+      mediaType: mediaDetail.value?.type,
     },
     {
       search: searchSites,
@@ -182,7 +191,7 @@ async function querySelectedSites() {
 
 // 获得mediaid
 function getMediaId() {
-  return getMediaSubscribeId(mediaDetail.value)
+  return resolveMediaSubscribeKey(mediaDetail.value)
 }
 
 // 判断详情是否包含可用于后续操作的稳定媒体身份。
@@ -209,6 +218,8 @@ function resetMediaLocalState() {
   missingStateStatus.value = 'loading'
   seasonsSubscribed.value = {}
   subscribedSeasonModes.value = {}
+  subscribedSeasonsByGroup.value = {}
+  subscribedSeasonModesByGroup.value = {}
   episodeGroups.value = []
   selectedEpisodeGroup.value = ''
   episodeGroupSeasons.value = []
@@ -239,7 +250,7 @@ async function getMediaDetail() {
       mediaDetail.value = detail
       if (!hasMediaIdentity()) return
 
-      const supportsEpisodeGroups = getMediaSubscribeIdentity(mediaDetail.value)?.source === 'themoviedb'
+      const supportsEpisodeGroups = resolveMediaSubscribeIdentity(mediaDetail.value)?.source === 'themoviedb'
       selectedEpisodeGroup.value = supportsEpisodeGroups ? mediaDetail.value.episode_group || '' : ''
       if (!supportsEpisodeGroups) {
         episodeGroups.value = []
@@ -337,23 +348,6 @@ async function checkSubscribe(season: number | null = null) {
   return false
 }
 
-// 判断订阅记录是否属于当前媒体
-function isSameSubscribeMedia(subscribe: Subscribe) {
-  const mediaId = getMediaId()
-  if (subscribe.media_source && subscribe.media_id) {
-    const prefix = subscribe.media_source === 'themoviedb' ? 'tmdb' : subscribe.media_source
-    return mediaId === `${prefix}:${subscribe.media_id}`
-  }
-  if (subscribe.mediaid) return mediaId === subscribe.mediaid
-  if (mediaDetail.value?.tmdb_id && subscribe.tmdbid) return mediaDetail.value.tmdb_id === subscribe.tmdbid
-  if (mediaDetail.value?.douban_id && subscribe.doubanid) return mediaDetail.value.douban_id === subscribe.doubanid
-  if (mediaDetail.value?.bangumi_id && subscribe.bangumiid) return mediaDetail.value.bangumi_id === subscribe.bangumiid
-  if (mediaDetail.value?.anilist_id && subscribe.anilistid) {
-    return mediaDetail.value.anilist_id === subscribe.anilistid
-  }
-  return false
-}
-
 // 检查所有季的缺失状态
 async function checkSeasonsNotExists() {
   if (mediaDetail.value.type !== '电视剧') return
@@ -416,12 +410,6 @@ const episodeGroupOptions = computed<EpisodeGroupOption[]>(() => [
   })),
 ])
 
-// 当前选中的剧集组选项
-const selectedEpisodeGroupOption = computed(
-  () =>
-    episodeGroupOptions.value.find(group => group.id === selectedEpisodeGroup.value) ?? episodeGroupOptions.value[0]!,
-)
-
 // 季列表，第0季排在最后
 const getMediaSeasons = computed(() => {
   const seasons = selectedEpisodeGroup.value ? episodeGroupSeasons.value : mediaDetail.value?.season_info
@@ -435,7 +423,7 @@ const getMediaSeasons = computed(() => {
 
 // 查询当前媒体可用的剧集组
 async function getEpisodeGroups() {
-  if (getMediaSubscribeIdentity(mediaDetail.value)?.source !== 'themoviedb' || !mediaDetail.value.tmdb_id) return
+  if (resolveMediaSubscribeIdentity(mediaDetail.value)?.source !== 'themoviedb' || !mediaDetail.value.tmdb_id) return
 
   episodeGroupsLoading.value = true
   try {
@@ -452,7 +440,7 @@ async function getEpisodeGroups() {
 
 // 查询指定剧集组的季信息，并忽略过期响应
 async function loadEpisodeGroupSeasons(groupId: string) {
-  if (getMediaSubscribeIdentity(mediaDetail.value)?.source !== 'themoviedb' || !groupId) {
+  if (resolveMediaSubscribeIdentity(mediaDetail.value)?.source !== 'themoviedb' || !groupId) {
     episodeGroupSeasons.value = []
     episodeGroupSeasonsLoading.value = false
     return
@@ -515,38 +503,45 @@ function scrollEpisodeGroups(direction: 'backward' | 'forward') {
 async function checkSeasonsSubscribed() {
   if (mediaDetail.value.type !== '电视剧') return
   try {
-    const subscribes: Subscribe[] = await api.get('subscribe/')
-    const mediaSubscribes = subscribes.filter(
-      item => item.type === '电视剧' && item.season !== undefined && isSameSubscribeMedia(item),
-    )
-    const nextSubscribed: { [key: number]: boolean } = {}
-    const nextModes: SeasonSubscribeModes = {}
+    const snapshot = await fetchMediaSubscribedSeasons(mediaDetail.value)
+    subscribedSeasonsByGroup.value = snapshot.seasonsByGroup
+    subscribedSeasonModesByGroup.value = snapshot.modesByGroup
 
+    const nextSubscribed: { [key: number]: boolean } = {}
     mediaDetail.value?.season_info?.forEach(item => {
       const season = item.season_number ?? 0
       nextSubscribed[season] = false
     })
-
-    mediaSubscribes.forEach(item => {
-      const season = item.season as number
+    ;(snapshot.seasonsByGroup[''] ?? []).forEach(season => {
       nextSubscribed[season] = true
-      nextModes[season] = getSubscribeMode(item)
     })
 
     seasonsSubscribed.value = nextSubscribed
-    subscribedSeasonModes.value = nextModes
+    subscribedSeasonModes.value = snapshot.flatModes
   } catch (error) {
     console.error(error)
   }
 }
 
-// 已订阅季号列表
-const subscribedSeasonNumbers = computed(() =>
-  Object.entries(seasonsSubscribed.value)
-    .filter(([, subscribed]) => subscribed)
-    .map(([season]) => Number(season))
-    .sort((a, b) => a - b),
-)
+// 判断指定季在给定剧集组下是否已订阅
+function isSeasonSubscribedInGroup(season: number, episodeGroup = '') {
+  const groupKey = normalizeEpisodeGroup(episodeGroup)
+  const groupSeasons = subscribedSeasonsByGroup.value[groupKey]
+  if (groupSeasons) return groupSeasons.includes(season)
+  return groupKey === '' ? Boolean(seasonsSubscribed.value[season]) : false
+}
+
+// 已订阅季号列表（汇总所有剧集组的已订阅季用于头部按钮状态展示）
+const subscribedSeasonNumbers = computed(() => {
+  const union = new Set<number>()
+  Object.values(subscribedSeasonsByGroup.value).forEach(list => list.forEach(s => union.add(s)))
+  if (union.size === 0) {
+    Object.entries(seasonsSubscribed.value)
+      .filter(([, subscribed]) => subscribed)
+      .forEach(([season]) => union.add(Number(season)))
+  }
+  return [...union].sort((a, b) => a - b)
+})
 
 // 默认季结构中的季号集合
 const defaultSubscribeSeasonNumbers = computed(() =>
@@ -567,8 +562,8 @@ async function handleSubscribe(season: number | null = null, episodeGroup = '') 
     if (seasonSubscribing.value[season]) return
     seasonSubscribing.value[season] = true
     try {
-      if (seasonsSubscribed.value[season]) {
-        await subscribeActions.removeSubscribe(season)
+      if (isSeasonSubscribedInGroup(season, episodeGroup)) {
+        await subscribeActions.removeSubscribe(season, { episodeGroup })
       } else {
         await subscribeActions.openSubscribeSeasonDialog(season, episodeGroup)
       }
@@ -963,6 +958,8 @@ const subscribeActions = useMediaSubscribe({
   seasonsSubscribed,
   subscribedSeasons: subscribedSeasonNumbers,
   subscribedSeasonModes,
+  subscribedSeasonsByGroup,
+  subscribedSeasonModesByGroup,
   primarySeason: () => mediaDetail.value?.season ?? null,
   getSubscribeStatusKey,
   onEditRemove: onSubscribeEditRemove,
@@ -1068,8 +1065,8 @@ onUnmounted(() => {
             <VBtn
               v-if="userStore.superUser && hasMediaIdentity()"
               size="small"
-              variant="outlined"
-              rounded="lg"
+              variant="tonal"
+              rounded="pill"
               class="media-action-button media-action-button--ghost"
               :loading="searchingSites"
               :disabled="searchingSites"
@@ -1095,7 +1092,7 @@ onUnmounted(() => {
               class="media-action-button"
               :color="isSubscribed || subscribedSeasonNumbers.length > 0 ? 'error' : 'primary'"
               :variant="isSubscribed || subscribedSeasonNumbers.length > 0 ? 'tonal' : 'flat'"
-              rounded="lg"
+              rounded="pill"
               :loading="mainSubscribing"
               :disabled="mainSubscribing"
               @click="handleSubscribe()"
@@ -1111,7 +1108,7 @@ onUnmounted(() => {
               class="media-action-button media-action-button--play"
               variant="tonal"
               color="primary"
-              rounded="lg"
+              rounded="pill"
               :loading="playingLoading"
               :disabled="playingLoading"
               @click="handlePlay()"
@@ -1127,7 +1124,7 @@ onUnmounted(() => {
 
       <div class="media-overview">
         <div class="media-overview-left">
-          <div v-if="hasOverviewCardContent" class="media-detail-card">
+          <div v-if="hasOverviewCardContent" class="media-detail-card mp-well">
             <section v-if="mediaDetail.overview" class="media-story-block">
               <h2 class="media-section-heading">{{ t('media.overview') }}</h2>
               <p class="media-overview-text">{{ mediaDetail.overview }}</p>
@@ -1272,8 +1269,10 @@ onUnmounted(() => {
                         v-for="group in episodeGroupOptions"
                         :key="group.id || 'default'"
                         type="button"
-                        class="episode-group-option"
-                        :class="{ 'episode-group-option--active': selectedEpisodeGroup === group.id }"
+                        class="episode-group-option mp-selectable-tile"
+                        :class="{
+                          'episode-group-option--active is-selected': selectedEpisodeGroup === group.id,
+                        }"
                         :aria-pressed="selectedEpisodeGroup === group.id"
                         @click="setEpisodeGroup(group.id)"
                       >
@@ -1300,15 +1299,6 @@ onUnmounted(() => {
                     >
                       <VIcon icon="mdi-chevron-right" />
                     </button>
-                  </div>
-                  <div class="episode-group-current">
-                    {{
-                      t('media.episodeGroups.current', {
-                        name: selectedEpisodeGroupOption.name,
-                        seasons: selectedEpisodeGroupOption.group_count,
-                        episodes: selectedEpisodeGroupOption.episode_count,
-                      })
-                    }}
                   </div>
                 </template>
               </div>
@@ -1344,7 +1334,11 @@ onUnmounted(() => {
                           </VChip>
                           <IconBtn
                             size="small"
-                            :color="seasonsSubscribed[season.season_number || 0] ? 'error' : undefined"
+                            :color="
+                              isSeasonSubscribedInGroup(season.season_number || 0, selectedEpisodeGroup)
+                                ? 'error'
+                                : undefined
+                            "
                             variant="text"
                             :loading="Boolean(seasonSubscribing[season.season_number || 0])"
                             :disabled="Boolean(seasonSubscribing[season.season_number || 0])"
@@ -1352,7 +1346,11 @@ onUnmounted(() => {
                           >
                             <VIcon
                               size="18"
-                              :icon="seasonsSubscribed[season.season_number || 0] ? 'mdi-heart' : 'mdi-heart-outline'"
+                              :icon="
+                                isSeasonSubscribedInGroup(season.season_number || 0, selectedEpisodeGroup)
+                                  ? 'mdi-heart'
+                                  : 'mdi-heart-outline'
+                              "
                             />
                           </IconBtn>
                         </div>
@@ -1408,22 +1406,7 @@ onUnmounted(() => {
           </section>
         </div>
         <div v-if="mediaDetail.tmdb_id" class="media-overview-right">
-          <div class="media-facts">
-            <div v-if="formattedVoteScore" class="media-ratings">
-              <div class="media-ratings__score-group">
-                <VIcon icon="mdi-star" size="16" class="media-ratings__star-icon" />
-                <span class="media-ratings__score">{{ formattedVoteScore }}</span>
-                <span class="media-ratings__scale">/ 10</span>
-              </div>
-              <VRating
-                :model-value="(mediaDetail.vote_average || 0) / 2"
-                density="compact"
-                length="5"
-                size="14"
-                half-increments
-                readonly
-              />
-            </div>
+          <div class="media-facts mp-well">
             <div v-if="mediaDetail.tmdb_id" class="media-fact">
               <span>TMDB ID</span>
               <span class="media-fact-value media-fact-value--mono">{{ mediaDetail.tmdb_id }}</span>
@@ -1484,22 +1467,7 @@ onUnmounted(() => {
           </div>
         </div>
         <div v-else-if="mediaDetail.douban_id" class="media-overview-right">
-          <div class="media-facts">
-            <div v-if="formattedVoteScore" class="media-ratings">
-              <div class="media-ratings__score-group">
-                <VIcon icon="mdi-star" size="16" class="media-ratings__star-icon" />
-                <span class="media-ratings__score">{{ formattedVoteScore }}</span>
-                <span class="media-ratings__scale">/ 10</span>
-              </div>
-              <VRating
-                :model-value="(mediaDetail.vote_average || 0) / 2"
-                density="compact"
-                length="5"
-                size="14"
-                half-increments
-                readonly
-              />
-            </div>
+          <div class="media-facts mp-well">
             <div v-if="mediaDetail.douban_id" class="media-fact">
               <span>{{ t('media.info.doubanId') }}</span>
               <span class="media-fact-value media-fact-value--mono">{{ mediaDetail.douban_id }}</span>
@@ -1523,22 +1491,7 @@ onUnmounted(() => {
           </div>
         </div>
         <div v-else-if="mediaDetail.bangumi_id || mediaDetail.anilist_id" class="media-overview-right">
-          <div class="media-facts">
-            <div v-if="formattedVoteScore" class="media-ratings">
-              <div class="media-ratings__score-group">
-                <VIcon icon="mdi-star" size="16" class="media-ratings__star-icon" />
-                <span class="media-ratings__score">{{ formattedVoteScore }}</span>
-                <span class="media-ratings__scale">/ 10</span>
-              </div>
-              <VRating
-                :model-value="(mediaDetail.vote_average || 0) / 2"
-                density="compact"
-                length="5"
-                size="14"
-                half-increments
-                readonly
-              />
-            </div>
+          <div class="media-facts mp-well">
             <div v-if="mediaDetail.bangumi_id" class="media-fact">
               <span>Bangumi ID</span>
               <span class="media-fact-value media-fact-value--mono">{{ mediaDetail.bangumi_id }}</span>
@@ -1677,22 +1630,71 @@ onUnmounted(() => {
   display: flex;
   align-items: flex-end;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--mp-border-card);
   border-radius: 14px;
-  background:
-    radial-gradient(120% 100% at 15% 0%, rgba(56, 189, 248, 0.14), transparent 55%),
-    linear-gradient(135deg, #121621 0%, #191e2c 100%);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  background: var(--mp-surface-recessed);
+  box-shadow: none;
   min-block-size: 17.5rem;
   padding-block: 1.25rem;
   padding-inline: 1.25rem;
 }
 
 .media-hero-stage--no-backdrop {
-  background:
-    radial-gradient(90% 120% at 88% 12%, rgba(var(--v-theme-primary), 0.2), transparent 62%),
-    radial-gradient(70% 100% at 8% 100%, rgba(99, 102, 241, 0.14), transparent 58%),
-    linear-gradient(135deg, #131824 0%, #1b2232 100%);
+  background: var(--mp-surface-recessed);
+
+  .media-poster {
+    border-color: var(--mp-border-card);
+    box-shadow: none;
+  }
+
+  .media-heading {
+    color: rgb(var(--v-theme-on-surface));
+    text-shadow: none;
+  }
+
+  .media-heading__year {
+    color: rgba(var(--v-theme-on-surface), 0.62);
+  }
+
+  .tagline {
+    color: rgba(var(--v-theme-on-surface), 0.72);
+    text-shadow: none;
+  }
+
+  .media-inline-score {
+    border-color: transparent;
+    background: rgba(var(--v-theme-warning), 0.14);
+    color: rgb(var(--v-theme-warning));
+  }
+
+  .media-runtime-pill,
+  .media-genre-pill {
+    border-color: transparent;
+    background: var(--mp-tile-bg);
+    color: rgba(var(--v-theme-on-surface), 0.84);
+  }
+
+  .media-in-library-badge {
+    border-color: transparent;
+    background: rgba(var(--v-theme-success), 0.14);
+    color: rgb(var(--v-theme-success));
+  }
+
+  .media-action-button--ghost {
+    border: none !important;
+    background: var(--mp-tile-bg) !important;
+    color: rgb(var(--v-theme-on-surface)) !important;
+
+    &:hover {
+      background: var(--mp-tile-hover-bg) !important;
+    }
+  }
+
+  .media-action-button--play {
+    border: none !important;
+    background: rgba(var(--v-theme-primary), 0.12) !important;
+    color: rgb(var(--v-theme-primary)) !important;
+  }
 }
 
 @media (width >= 1280px) {
@@ -1887,9 +1889,6 @@ onUnmounted(() => {
 }
 
 .media-detail-card {
-  border: 1px solid var(--mp-border-card);
-  border-radius: 12px;
-  background: rgb(var(--v-theme-surface));
   padding-block: 18px;
   padding-inline: 20px;
 }
@@ -1908,15 +1907,6 @@ onUnmounted(() => {
   letter-spacing: 0.01em;
   line-height: 1.35;
   margin-block-end: 0.625rem;
-
-  &::before {
-    border-radius: 999px;
-    background: rgb(var(--v-theme-primary));
-    block-size: 14px;
-    content: '';
-    flex-shrink: 0;
-    inline-size: 3px;
-  }
 }
 
 .media-overview-text {
@@ -1929,7 +1919,7 @@ onUnmounted(() => {
 ul.media-crew {
   display: grid;
   padding: 0;
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   gap: 12px 20px;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
   list-style: none;
@@ -2006,7 +1996,7 @@ a.crew-name {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   gap: 6px;
   margin-block-start: 0.9375rem;
   padding-block-start: 0.875rem;
@@ -2021,25 +2011,23 @@ a.crew-name {
 .media-ext-link-pill {
   display: inline-flex;
   align-items: center;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 6px;
-  background: var(--mp-item-bg);
+  border: none;
+  border-radius: 999px;
+  background: var(--mp-tile-bg);
   color: rgba(var(--v-theme-on-surface), 0.78);
   cursor: pointer;
   font-size: 12px;
   font-weight: 500;
   gap: 4px;
   line-height: 1.3;
-  padding-block: 3.5px;
-  padding-inline: 9px;
+  padding-block: 4px;
+  padding-inline: 10px;
   transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease,
-    color 0.16s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 
   &:hover {
-    border-color: var(--mp-border-hover);
-    background: var(--mp-item-active-bg);
+    background: var(--mp-tile-hover-bg);
     color: rgba(var(--v-theme-on-surface), 0.96);
   }
 }
@@ -2056,7 +2044,7 @@ a.crew-name {
 }
 
 .media-episode-list > .media-episode-row + .media-episode-row {
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 .media-episode-title {
@@ -2130,19 +2118,25 @@ a.crew-name {
 }
 
 .media-action-button--ghost {
-  border-color: rgba(255, 255, 255, 0.2) !important;
-  background: rgba(12, 15, 24, 0.9) !important;
+  border: none !important;
+  backdrop-filter: blur(8px);
+  background: rgba(255, 255, 255, 0.14) !important;
   color: #f8fafc !important;
 
   &:hover {
-    border-color: rgba(255, 255, 255, 0.36) !important;
-    background: rgba(24, 30, 44, 0.94) !important;
+    background: rgba(255, 255, 255, 0.22) !important;
   }
 }
 
 .media-action-button--play {
-  border: 1px solid rgba(var(--v-theme-primary), 0.45) !important;
-  background: rgba(12, 15, 24, 0.9) !important;
+  border: none !important;
+  backdrop-filter: blur(8px);
+  background: rgba(var(--v-theme-primary), 0.24) !important;
+  color: #f8fafc !important;
+
+  &:hover {
+    background: rgba(var(--v-theme-primary), 0.34) !important;
+  }
 }
 
 .media-actions > .media-action-button:only-child,
@@ -2227,9 +2221,6 @@ a.crew-name {
   display: inline-flex;
   flex: 0 0 12rem;
   align-items: center;
-  border: 1px solid var(--mp-border-card);
-  border-radius: var(--app-control-radius);
-  background: rgb(var(--v-theme-surface));
   color: rgb(var(--v-theme-on-surface));
   gap: 0.625rem;
   min-inline-size: 0;
@@ -2237,25 +2228,10 @@ a.crew-name {
   padding-inline: 0.75rem;
   scroll-snap-align: start;
   text-align: start;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease,
-    color 0.16s ease;
-}
-
-.episode-group-option:hover {
-  border-color: rgba(var(--v-theme-primary), 0.5);
-  background: var(--mp-elevated-bg);
 }
 
 .episode-group-option--active {
-  border-color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.18);
   color: rgb(var(--v-theme-primary));
-}
-
-.episode-group-option--active:hover {
-  background: rgba(var(--v-theme-primary), 0.24);
 }
 
 .episode-group-option:focus-visible,
@@ -2330,12 +2306,6 @@ a.crew-name {
   inset-inline-end: -0.5rem;
 }
 
-.episode-group-current {
-  color: rgba(var(--v-theme-on-surface), 0.66);
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
-}
-
 @media (width <= 640px) {
   .episode-group-option {
     flex-basis: 9.75rem;
@@ -2345,10 +2315,6 @@ a.crew-name {
 
   .episode-group-nav {
     display: none;
-  }
-
-  .episode-group-current {
-    font-size: 0.75rem;
   }
 }
 
@@ -2371,46 +2337,8 @@ a.crew-name {
 
 .media-facts {
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 12px;
-  background: rgb(var(--v-theme-surface));
   font-size: 12.5px;
   line-height: 1.4;
-}
-
-.media-ratings {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-block-end: 1px solid var(--mp-border-subtle);
-  background: rgba(var(--v-theme-on-surface), 0.02);
-  padding-block: 10px;
-  padding-inline: 14px;
-}
-
-.media-ratings__score-group {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.media-ratings__star-icon {
-  align-self: center;
-  color: #f59e0b;
-}
-
-.media-ratings__score {
-  color: rgb(var(--v-theme-on-surface));
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.media-ratings__scale {
-  color: rgba(var(--v-theme-on-surface), 0.45);
-  font-size: 11.5px;
-  font-weight: 500;
 }
 
 .media-fact {
@@ -2418,9 +2346,13 @@ a.crew-name {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.75rem;
-  border-block-end: 1px solid var(--mp-border-subtle);
-  padding-block: 7.5px;
+  border-block-end: 1px solid var(--mp-hairline);
+  padding-block: 8px;
   padding-inline: 14px;
+
+  &:last-child {
+    border-block-end: 0;
+  }
 
   > span:first-child {
     flex-shrink: 0;
@@ -2463,16 +2395,16 @@ a.crew-name {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-hover);
+  border: none;
   border-radius: 4px;
-  background: rgba(var(--v-theme-on-surface), 0.04);
-  block-size: 15px;
+  background: var(--mp-tile-bg);
+  block-size: 16px;
   color: rgba(var(--v-theme-on-surface), 0.72);
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.03em;
   line-height: 1;
-  padding-inline: 4px;
+  padding-inline: 5px;
 }
 
 .media-fact-stack {
@@ -2485,13 +2417,11 @@ a.crew-name {
 
 .tagline {
   margin: 0.625rem 0 0;
-  border-inline-start: 2px solid rgba(251, 191, 36, 0.78);
   color: rgba(241, 245, 249, 0.8);
   font-size: 0.875rem;
   font-style: italic;
   line-height: 1.45;
   max-inline-size: 42rem;
-  padding-inline-start: 9px;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
 }
 
@@ -2528,10 +2458,8 @@ a.crew-name {
   }
 
   .tagline {
-    border-inline-start: 0;
     font-size: 12.5px;
     margin-block-start: 8px;
-    padding-inline-start: 0;
     text-align: center;
   }
 
@@ -2543,10 +2471,9 @@ a.crew-name {
   }
 
   .media-action-button {
-    border-radius: 8px !important;
     block-size: 34px !important;
     font-size: 12.5px !important;
-    padding-inline: 10px !important;
+    padding-inline: 12px !important;
   }
 
   .media-actions > .media-action-button:only-child,
@@ -2603,10 +2530,9 @@ a.crew-name {
   }
 
   .media-facts {
-    border-radius: 11px;
+    border-radius: 10px;
   }
 
-  .media-ratings,
   .media-fact {
     padding-inline: 12px;
   }

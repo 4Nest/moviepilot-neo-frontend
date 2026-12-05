@@ -157,14 +157,14 @@ function submitOrder() {
     :fullscreen="!display.mdAndUp.value"
   >
     <VCard class="settings-card">
-      <VCardItem class="settings-card-header">
+      <VCardItem class="mp-dialog-header settings-card-header">
         <VCardTitle class="d-flex align-center">
-          <VIcon icon="mdi-order-alphabetical-ascending" size="18" class="me-2" />
+          <VIcon icon="mdi-order-alphabetical-ascending" size="18" class="me-2 text-primary" />
           <span>{{ t('discover.setTabOrder') }}</span>
         </VCardTitle>
         <VDialogCloseBtn v-model="visible" />
       </VCardItem>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardText class="settings-card-body">
         <div class="settings-toolbar">
           <div class="settings-toolbar-meta">
@@ -187,7 +187,7 @@ function submitOrder() {
             </VBtn>
             <VBtn
               color="default"
-              variant="outlined"
+              variant="tonal"
               size="x-small"
               class="setting-quick-btn"
               prepend-icon="mdi-restore"
@@ -198,7 +198,12 @@ function submitOrder() {
           </div>
         </div>
 
-        <div v-if="isSaveDisabled" class="settings-empty-warning" role="alert" data-testid="discover-keep-one-warning">
+        <div
+          v-if="isSaveDisabled"
+          class="mp-inline-note mp-inline-note--warning settings-empty-warning"
+          role="alert"
+          data-testid="discover-keep-one-warning"
+        >
           <VIcon icon="mdi-alert-circle-outline" size="16" class="flex-shrink-0" />
           <span>{{ t('discover.keepAtLeastOneHint') }}</span>
         </div>
@@ -213,7 +218,7 @@ function submitOrder() {
         >
           <template #item="{ element }">
             <div
-              class="setting-item"
+              class="setting-item mp-well"
               :class="{ 'is-disabled': localEnabled[element.mediaid_prefix] === false }"
               :title="element.name"
             >
@@ -246,11 +251,11 @@ function submitOrder() {
           </template>
         </draggable>
       </VCardText>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions settings-card-actions">
         <VBtn
           color="default"
-          variant="outlined"
+          variant="tonal"
           size="small"
           class="setting-action-btn"
           prepend-icon="mdi-restore"
@@ -282,14 +287,12 @@ function submitOrder() {
 
 <style scoped>
 .settings-card {
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
-  border-radius: 14px;
   background-color: rgb(var(--v-theme-surface));
 }
 
 .settings-card-header {
   padding-block: 14px;
-  padding-inline: 20px;
+  padding-inline: 20px 48px;
 }
 
 .settings-card-body {
@@ -323,7 +326,6 @@ function submitOrder() {
 .settings-count-badge {
   display: inline-flex;
   align-items: center;
-  border: 1px solid rgba(var(--v-theme-primary), 0.22);
   border-radius: 999px;
   background-color: rgba(var(--v-theme-primary), 0.1);
   color: rgb(var(--v-theme-primary));
@@ -347,19 +349,8 @@ function submitOrder() {
 }
 
 .settings-empty-warning {
-  display: flex;
   align-items: center;
-  gap: 6px;
-  border: 1px solid rgba(var(--v-theme-warning), 0.34);
-  border-radius: 8px;
-  background-color: rgba(var(--v-theme-warning), 0.1);
-  color: rgb(var(--v-theme-warning));
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1.4;
   margin-block-end: 12px;
-  padding-block: 7px;
-  padding-inline: 11px;
 }
 
 .settings-grid {
@@ -371,16 +362,12 @@ function submitOrder() {
 .setting-item {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
-  border-radius: 8px;
-  background-color: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.03));
   min-block-size: 44px;
   padding-block: 6px;
   padding-inline: 10px 12px;
   transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease,
-    opacity 0.16s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    opacity 0.16s var(--mp-motion-ease-standard);
 }
 
 .setting-item.is-disabled {
@@ -388,8 +375,7 @@ function submitOrder() {
 }
 
 .setting-item:hover {
-  border-color: var(--mp-border-hover, rgba(var(--v-theme-on-surface), 0.22));
-  background-color: rgba(var(--v-theme-on-surface), 0.065);
+  background-color: var(--mp-tile-hover-bg);
 }
 
 .setting-item-inner {
@@ -463,9 +449,8 @@ function submitOrder() {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
   border-radius: 6px;
-  background-color: rgba(var(--v-theme-on-surface), 0.04);
+  background-color: rgba(var(--v-theme-on-surface), 0.055);
   block-size: 20px;
   color: rgba(var(--v-theme-on-surface), 0.56);
   font-size: 11px;

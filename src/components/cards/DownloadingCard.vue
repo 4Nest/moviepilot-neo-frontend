@@ -207,7 +207,11 @@ async function deleteDownload() {
                       </div>
                       <span
                         class="downloading-card__status-pill"
-                        :class="isDownloading ? 'downloading-card__status-pill--active' : 'downloading-card__status-pill--paused'"
+                        :class="
+                          isDownloading
+                            ? 'downloading-card__status-pill--active'
+                            : 'downloading-card__status-pill--paused'
+                        "
                       >
                         <span class="downloading-card__status-dot" />
                         <span>{{ isDownloading ? t('common.download') : t('common.pause') }}</span>
@@ -344,8 +348,9 @@ async function deleteDownload() {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--mp-border-card);
-  border-radius: 14px !important;
+  border-radius: var(--app-surface-radius) !important;
   background-color: rgb(var(--v-theme-surface));
+  box-shadow: var(--app-card-rest-shadow) !important;
   color: rgb(var(--v-theme-on-surface));
 }
 
@@ -371,10 +376,9 @@ async function deleteDownload() {
   flex: 0 0 auto;
   inline-size: 5.5rem;
   aspect-ratio: 2 / 3;
-  border: 1px solid rgba(var(--v-theme-on-surface), 0.1);
+  border: 1px solid var(--mp-hairline);
   border-radius: 9px;
-  background: rgba(var(--v-theme-on-surface), 0.06);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
+  background: var(--mp-surface-recessed);
 }
 
 .downloading-card__image,
@@ -600,7 +604,7 @@ async function deleteDownload() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  border-block-start: 1px solid rgba(var(--v-theme-on-surface), 0.07);
+  border-block-start: 1px solid var(--mp-hairline);
   margin-block-start: auto;
   padding-block-start: 10px;
   gap: 8px;

@@ -234,11 +234,11 @@ onActivated(() => {
 }
 
 .dashboard-media-header {
-  padding: 16px 18px 10px !important;
+  padding: 14px 16px 8px !important;
 }
 
 .dashboard-media-header :deep(.v-card-title) {
-  font-size: 15.5px;
+  font-size: 13.5px;
   font-weight: 600;
   line-height: 1.35;
 }
@@ -249,7 +249,7 @@ onActivated(() => {
   flex-direction: column;
   min-block-size: 0;
   overflow: auto;
-  padding: 6px 18px 16px;
+  padding: 4px 16px 14px;
   scrollbar-width: none;
 }
 
@@ -266,11 +266,11 @@ onActivated(() => {
 
 @media (width <= 600px) {
   .dashboard-media-header {
-    padding: 12px 14px 8px !important;
+    padding: 12px 14px 6px !important;
   }
 
   .dashboard-media-header :deep(.v-card-title) {
-    font-size: 14px;
+    font-size: 13.5px;
   }
 
   .dashboard-media-content {

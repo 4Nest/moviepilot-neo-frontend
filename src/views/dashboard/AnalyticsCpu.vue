@@ -181,11 +181,6 @@ useKeepAliveRefresh(refresh)
 <template>
   <VCard class="dashboard-chart-card dashboard-grid-fill">
     <VCardItem class="dashboard-chart-header">
-      <template #prepend>
-        <span class="dashboard-chart-icon" aria-hidden="true">
-          <VIcon icon="mdi-cpu-64-bit" size="18" />
-        </span>
-      </template>
       <VCardTitle>{{ t('dashboard.cpuUsage') }}</VCardTitle>
       <template #append>
         <strong class="dashboard-chart-current">{{ animatedCurrentText }}%</strong>
@@ -214,19 +209,7 @@ useKeepAliveRefresh(refresh)
 }
 
 .dashboard-chart-header {
-  padding: 14px 16px 6px;
-}
-
-.dashboard-chart-icon {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background-color: rgba(var(--v-theme-success), 0.1);
-  block-size: 34px;
-  color: rgb(var(--v-theme-success));
-  inline-size: 34px;
-  margin-inline-end: 10px;
+  padding: 14px 16px 8px;
 }
 
 .dashboard-chart-content {
@@ -259,7 +242,7 @@ useKeepAliveRefresh(refresh)
 .dashboard-chart-footer {
   display: flex;
   justify-content: space-between;
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 11.5px;
   gap: 8px;

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import draggable from 'vuedraggable'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import type { Subscribe } from '@/api/types'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import SubscribeCard from '@/components/cards/SubscribeCard.vue'
@@ -13,6 +13,10 @@ import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useDisplay } from 'vuetify'
 import { isCancel } from 'axios'
 import { useSubscribeRefresh } from '@/composables/useSubscribeRefresh'
+import { runConcurrentBatches } from '@/utils/sharePermissions'
+import { resolveSubscribeEffectiveLackEpisode, resolveSubscribeListStatus } from '@/utils/subscribeNormalize'
+
+const BATCH_ACTION_CONCURRENCY = 4
 
 const SubscribeHistoryDialog = defineAsyncComponent(() => import('@/components/dialog/SubscribeHistoryDialog.vue'))
 
@@ -69,7 +73,7 @@ interface SubscribeBatchState {
 }
 
 // 是否刷新过
-let isRefreshed = ref(false)
+const isRefreshed = ref(false)
 
 // 刷新状态
 const loading = ref(false)
@@ -156,41 +160,13 @@ async function openTargetSubscribe(targetId?: string) {
   sub.page_open = true
 }
 
-// 根据订阅数据判断订阅状态
+// 订阅有效缺失集数与列表状态统一委托 subscribeNormalize.ts 纯函数计算，保证与卡片口径一致
+function getEffectiveLackEpisode(subscribe: Subscribe): number {
+  return resolveSubscribeEffectiveLackEpisode(subscribe)
+}
+
 function getSubscribeStatus(subscribe: Subscribe) {
-  // 洗版中
-  if (subscribe.best_version) {
-    return 'best_version'
-  }
-
-  // 根据订阅状态判断
-  if (subscribe.state === 'P') {
-    return 'pending' // 待定
-  } else if (subscribe.state === 'S') {
-    return 'paused' // 暂停
-  }
-
-  // 如果是电影，只有洗版和状态
-  if (subscribe.type === '电影') {
-    return 'all'
-  }
-
-  // 电视剧根据集数情况判断：completed_episode 由后端按订阅类型派生
-  // （普通=已入库集数，洗版=起始集前 + [start, total] 范围内 priority==100 命中）
-  if (subscribe.total_episode && subscribe.total_episode > 0) {
-    const lackEpisode = subscribe.lack_episode || 0
-    const completedEpisode = subscribe.completed_episode ?? 0
-
-    if (lackEpisode === 0) {
-      return 'completed' // 订阅完成
-    } else if (completedEpisode > 0) {
-      return 'subscribing' // 订阅中
-    } else {
-      return 'not_started' // 未开始
-    }
-  }
-
-  return 'not_started' // 默认未开始
+  return resolveSubscribeListStatus(subscribe)
 }
 
 // API请求键值（计算属性）
@@ -233,7 +209,7 @@ function sortSubscribeList(list: Subscribe[]) {
     }
 
     if (effectiveSortBy.value === 'lack_episode') {
-      const lackEpisodeDiff = (b.lack_episode || 0) - (a.lack_episode || 0)
+      const lackEpisodeDiff = getEffectiveLackEpisode(b) - getEffectiveLackEpisode(a)
       return lackEpisodeDiff || getSubscribeTimeValue(b.date) - getSubscribeTimeValue(a.date)
     }
 
@@ -375,7 +351,7 @@ async function fetchData(context: KeepAliveRefreshContext = {}) {
       $toast.error(t('subscribe.requestFailed'))
     }
   } finally {
-    if (showLoading) {
+    if (showLoading && generation === fetchGeneration) {
       loading.value = false
     }
   }
@@ -458,6 +434,36 @@ function toggleSelectSubscribe(id: number) {
   }
 }
 
+// 从批量请求结果中统一提取成功 ID 集合与首个失败原因
+function summarizeBatchResults(
+  targetIds: number[],
+  results: PromiseSettledResult<{ success?: boolean; message?: string }>[],
+) {
+  const succeededIds = new Set<number>()
+  let firstErrorReason = ''
+
+  results.forEach((result, index) => {
+    if (result.status === 'fulfilled' && result.value?.success === true) {
+      succeededIds.add(targetIds[index])
+      return
+    }
+    if (!firstErrorReason) {
+      if (result.status === 'fulfilled') {
+        firstErrorReason = result.value?.message?.trim() || ''
+      } else {
+        firstErrorReason = (getApiErrorMessage(result.reason) || '').trim()
+      }
+    }
+  })
+
+  return {
+    succeededIds,
+    successCount: succeededIds.size,
+    failedCount: targetIds.length - succeededIds.size,
+    firstErrorReason,
+  }
+}
+
 // 批量删除已选中的订阅。
 async function batchDeleteSubscribes() {
   if (batchOperating.value) return
@@ -477,17 +483,12 @@ async function batchDeleteSubscribes() {
   try {
     loading.value = true
     const targetIds = [...selectedSubscribes.value]
-    const promises = targetIds.map(id => api.delete(`subscribe/${id}`))
-    const results = await Promise.allSettled(promises)
-
-    const succeededIds = new Set<number>()
-    results.forEach((result, index) => {
-      if (result.status === 'fulfilled' && (result.value as { success?: boolean } | undefined)?.success !== false) {
-        succeededIds.add(targetIds[index])
-      }
-    })
-    const successCount = succeededIds.size
-    const failedCount = results.length - successCount
+    const results = await runConcurrentBatches(
+      targetIds,
+      BATCH_ACTION_CONCURRENCY,
+      id => api.delete(`subscribe/${id}`) as unknown as Promise<{ success?: boolean; message?: string }>,
+    )
+    const { succeededIds, successCount, failedCount, firstErrorReason } = summarizeBatchResults(targetIds, results)
 
     if (successCount > 0) {
       ++fetchGeneration
@@ -495,14 +496,15 @@ async function batchDeleteSubscribes() {
       $toast.success(t('subscribe.batchDeleteSuccess', { count: successCount }))
     }
     if (failedCount > 0) {
-      $toast.error(t('subscribe.batchDeleteFailed', { count: failedCount }))
+      const baseMsg = t('subscribe.batchDeleteFailed', { count: failedCount })
+      $toast.error(firstErrorReason ? `${baseMsg}：${firstErrorReason}` : baseMsg)
     }
 
     exitBatchMode()
     void fetchData({ silent: true })
   } catch (error) {
     console.error(error)
-    $toast.error(t('subscribe.batchDeleteError'))
+    $toast.error(getApiErrorMessage(error) || t('subscribe.batchDeleteError'))
   } finally {
     batchOperating.value = false
     loading.value = false
@@ -527,28 +529,27 @@ async function batchEnableSubscribes() {
   batchOperating.value = true
   try {
     loading.value = true
-    const promises = selectedSubscribes.value.map(
-      id => api.put(`subscribe/status/${id}?state=R`) as unknown as Promise<{ success: boolean }>,
+    const targetIds = [...selectedSubscribes.value]
+    const results = await runConcurrentBatches(
+      targetIds,
+      BATCH_ACTION_CONCURRENCY,
+      id => api.put(`subscribe/status/${id}?state=R`) as unknown as Promise<{ success?: boolean; message?: string }>,
     )
-    const results = await Promise.allSettled(promises)
-
-    const successCount = results.filter(
-      result => result.status === 'fulfilled' && result.value?.success === true,
-    ).length
-    const failedCount = results.length - successCount
+    const { successCount, failedCount, firstErrorReason } = summarizeBatchResults(targetIds, results)
 
     if (successCount > 0) {
       $toast.success(t('subscribe.batchEnableSuccess', { count: successCount }))
     }
     if (failedCount > 0) {
-      $toast.error(t('subscribe.batchEnableFailed', { count: failedCount }))
+      const baseMsg = t('subscribe.batchEnableFailed', { count: failedCount })
+      $toast.error(firstErrorReason ? `${baseMsg}：${firstErrorReason}` : baseMsg)
     }
 
     await fetchData()
     exitBatchMode()
   } catch (error) {
     console.error(error)
-    $toast.error(t('subscribe.batchEnableError'))
+    $toast.error(getApiErrorMessage(error) || t('subscribe.batchEnableError'))
   } finally {
     batchOperating.value = false
     loading.value = false
@@ -573,28 +574,27 @@ async function batchPauseSubscribes() {
   batchOperating.value = true
   try {
     loading.value = true
-    const promises = selectedSubscribes.value.map(
-      id => api.put(`subscribe/status/${id}?state=S`) as unknown as Promise<{ success: boolean }>,
+    const targetIds = [...selectedSubscribes.value]
+    const results = await runConcurrentBatches(
+      targetIds,
+      BATCH_ACTION_CONCURRENCY,
+      id => api.put(`subscribe/status/${id}?state=S`) as unknown as Promise<{ success?: boolean; message?: string }>,
     )
-    const results = await Promise.allSettled(promises)
-
-    const successCount = results.filter(
-      result => result.status === 'fulfilled' && result.value?.success === true,
-    ).length
-    const failedCount = results.length - successCount
+    const { successCount, failedCount, firstErrorReason } = summarizeBatchResults(targetIds, results)
 
     if (successCount > 0) {
       $toast.success(t('subscribe.batchPauseSuccess', { count: successCount }))
     }
     if (failedCount > 0) {
-      $toast.error(t('subscribe.batchPauseFailed', { count: failedCount }))
+      const baseMsg = t('subscribe.batchPauseFailed', { count: failedCount })
+      $toast.error(firstErrorReason ? `${baseMsg}：${firstErrorReason}` : baseMsg)
     }
 
     await fetchData()
     exitBatchMode()
   } catch (error) {
     console.error(error)
-    $toast.error(t('subscribe.batchPauseError'))
+    $toast.error(getApiErrorMessage(error) || t('subscribe.batchPauseError'))
   } finally {
     batchOperating.value = false
     loading.value = false
@@ -656,14 +656,19 @@ defineExpose({
     {{ t('subscribe.requestFailed') }}
   </VAlert>
 
-  <VAlert v-if="sortMode" color="warning" variant="tonal" class="mb-3 mx-2 py-0 app-surface-static">
-    <div class="d-flex flex-wrap align-center justify-space-between gap-2 py-2">
-      <span class="text-body-2">{{ t('common.sortModeHint') }}</span>
-      <VBtn size="small" rounded="lg" variant="tonal" color="error" @click="sortMode = false">
-        {{ t('common.exit') }}
-      </VBtn>
-    </div>
-  </VAlert>
+  <div
+    v-if="sortMode"
+    role="status"
+    class="mp-well mb-3 mx-2 px-3 py-2 d-flex flex-wrap align-center justify-space-between gap-2"
+  >
+    <span class="text-body-2 text-medium-emphasis d-inline-flex align-center gap-2">
+      <VIcon icon="mdi-drag-variant" size="18" color="primary" />
+      <span>{{ t('common.sortModeHint') }}</span>
+    </span>
+    <VBtn size="small" rounded="lg" variant="tonal" color="primary" prepend-icon="mdi-check" @click="sortMode = false">
+      {{ t('common.exit') }}
+    </VBtn>
+  </div>
 
   <draggable
     v-if="displayList.length > 0 && canDragSort"

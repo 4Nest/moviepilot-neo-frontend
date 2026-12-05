@@ -47,9 +47,6 @@ const { appMode, uiMode, setUIMode } = usePWA()
 // 提示框
 const $toast = useToast()
 
-// UI模式菜单是否显示
-const showUIModeMenu = ref(false)
-
 // 用户头像主菜单是否显示；打开布局级面板前需要主动关闭，避免菜单 overlay 残留。
 const showUserMenu = ref(false)
 useNativeGlobalAction({
@@ -62,9 +59,6 @@ useNativeGlobalAction({
     showUserMenu.value = true
   },
 })
-
-// 主题菜单是否显示
-const showThemeMenu = ref(false)
 
 // 自定义CSS
 const CUSTOM_CSS_STYLE_ID = 'mp-user-custom-css'
@@ -335,14 +329,8 @@ const uiModes = computed(() => [
 // 切换UI模式
 function changeUIMode(mode: UIMode) {
   setUIMode(mode)
-  showUIModeMenu.value = false
+  showUserMenu.value = false
 }
-
-// 获取当前UI模式图标
-const getUIModeIcon = computed(() => {
-  const mode = uiModes.value.find(m => m.name === uiMode.value)
-  return mode?.icon || 'mdi-devices'
-})
 
 // 主题相关功能
 const { global: globalTheme } = useTheme()
@@ -436,6 +424,7 @@ async function getCustomCSS() {
 
 /** 打开自定义 CSS 共享弹窗。 */
 function showCustomCssDialog() {
+  showUserMenu.value = false
   customCssDialogController?.close()
   customCssDialogController = openSharedDialog(
     CustomCssDialog,
@@ -458,7 +447,6 @@ watch(editorTheme, theme => {
 /** 从用户菜单打开主题定制器，App 模式会在面板内部隐藏布局设置。 */
 function showThemeCustomizerDrawer() {
   showUserMenu.value = false
-  showThemeMenu.value = false
 
   // 主题定制器由 DefaultLayout 统一挂载
   window.dispatchEvent(new CustomEvent(THEME_CUSTOMIZER_OPEN_EVENT))
@@ -654,7 +642,7 @@ onUnmounted(() => {
             </span>
           </div>
         </VListItem>
-        <VDivider class="mb-2" />
+        <hr class="mp-hairline my-1.5 mx-2" />
         <div class="px-2">
           <!-- 👉 Profile -->
           <VListItem v-if="userStore.superUser" link @click="router.push('/profile')" class="mb-1 rounded-lg" hover>
@@ -690,83 +678,43 @@ onUnmounted(() => {
             </template>
             <VListItemTitle>{{ t('user.siteAuth') }}</VListItemTitle>
           </VListItem>
-          <!-- 👉 UI模式设置 - 使用嵌套菜单 -->
-          <VMenu location="end" offset-x width="15rem" v-model="showUIModeMenu" :close-on-content-click="true">
-            <template v-slot:activator="{ props: menuProps }">
-              <VListItem v-bind="menuProps" class="mb-1 rounded-lg" hover>
-                <template #prepend>
-                  <VIcon :icon="getUIModeIcon" />
-                </template>
-                <VListItemTitle>{{ t('common.uiMode') }}</VListItemTitle>
-                <VListItemSubtitle>
-                  {{ uiModes.find(m => m.name === uiMode)?.title || t('theme.autoUI') }}
-                </VListItemSubtitle>
-                <template #append>
-                  <VIcon icon="mdi-chevron-right" size="small" />
-                </template>
-              </VListItem>
-            </template>
-            <VList>
-              <VListItem
+
+          <!-- 👉 UI模式设置 - 内联无框胶囊切换，免二级侧弹菜单 -->
+          <div class="mp-well user-profile-mode-box mb-1.5">
+            <div class="user-profile-mode-box__label">{{ t('common.uiMode') }}</div>
+            <div class="user-profile-mode-box__pills" role="group" :aria-label="t('common.uiMode')">
+              <button
                 v-for="mode in uiModes"
                 :key="mode.name"
+                type="button"
+                class="mp-toggle-pill user-profile-mode-pill"
+                :class="{ 'is-active': uiMode === mode.name }"
+                :aria-pressed="uiMode === mode.name"
                 @click="changeUIMode(mode.name as UIMode)"
-                :active="uiMode === mode.name"
-                class="mb-1"
               >
-                <template #prepend>
-                  <VIcon :icon="mode.icon" />
-                </template>
-                <VListItemTitle>{{ mode.title }}</VListItemTitle>
-                <template #append v-if="uiMode === mode.name">
-                  <VIcon icon="mdi-check" color="primary" size="small" />
-                </template>
-              </VListItem>
-            </VList>
-          </VMenu>
+                {{ mode.title }}
+              </button>
+            </div>
+          </div>
 
-          <!-- 👉 主题设置 - 使用嵌套菜单 -->
-          <VMenu location="end" offset-x width="15rem" v-model="showThemeMenu" :close-on-content-click="true">
-            <template v-slot:activator="{ props: menuProps }">
-              <VListItem v-bind="menuProps" class="mb-1 rounded-lg" hover>
-                <template #prepend>
-                  <VIcon :icon="getThemeIcon" />
-                </template>
-                <VListItemTitle>{{ t('common.theme') }}</VListItemTitle>
-                <VListItemSubtitle>
-                  {{ currentThemeSummary }}
-                </VListItemSubtitle>
-                <template #append>
-                  <VIcon icon="mdi-chevron-right" size="small" />
-                </template>
-              </VListItem>
+          <!-- 👉 主题设置 - 平铺直达外观与布局 -->
+          <VListItem link @click="showThemeCustomizerDrawer" class="mb-1 rounded-lg" hover>
+            <template #prepend>
+              <VIcon :icon="getThemeIcon" />
             </template>
-            <VList>
-              <VListItem @click="showThemeCustomizerDrawer">
-                <template #prepend>
-                  <VIcon icon="mdi-tune-variant" />
-                </template>
-                <VListItemTitle>{{ t('theme.customizer.title') }}</VListItemTitle>
-                <template #append>
-                  <VIcon icon="mdi-chevron-right" size="small" />
-                </template>
-              </VListItem>
+            <VListItemTitle>{{ t('common.theme') }}</VListItemTitle>
+            <VListItemSubtitle>
+              {{ currentThemeSummary }}
+            </VListItemSubtitle>
+          </VListItem>
 
-              <template v-if="userStore.superUser">
-                <VDivider class="my-2" />
-
-                <VListItem @click="showCustomCssDialog">
-                  <template #prepend>
-                    <VIcon icon="mdi-palette" />
-                  </template>
-                  <VListItemTitle>{{ t('theme.custom') }}</VListItemTitle>
-                  <template #append>
-                    <VIcon icon="mdi-chevron-right" size="small" />
-                  </template>
-                </VListItem>
-              </template>
-            </VList>
-          </VMenu>
+          <!-- 👉 附加样式 -->
+          <VListItem v-if="userStore.superUser" link @click="showCustomCssDialog" class="mb-1 rounded-lg" hover>
+            <template #prepend>
+              <VIcon icon="mdi-palette-outline" />
+            </template>
+            <VListItemTitle>{{ t('theme.custom') }}</VListItemTitle>
+          </VListItem>
 
           <!-- 👉 FAQ -->
           <VListItem href="https://github.com/4Nest/moviepilot-neo" target="_blank" class="mb-1 rounded-lg" hover>
@@ -785,7 +733,7 @@ onUnmounted(() => {
           </VListItem>
 
           <!-- Divider -->
-          <VDivider v-if="userStore.superUser" class="my-3" />
+          <hr v-if="userStore.superUser" class="mp-hairline my-2" />
 
           <!-- 👉 restart -->
           <VListItem v-if="userStore.superUser" @click="showRestartDialog" class="mb-1 rounded-lg" hover>
@@ -797,7 +745,7 @@ onUnmounted(() => {
         </div>
         <!-- 👉 Logout -->
         <div class="px-2 mt-2 mb-1">
-          <VBtn color="error" variant="tonal" block @click="logout">
+          <VBtn color="error" variant="tonal" rounded="lg" block @click="logout">
             <template #prepend>
               <VIcon icon="mdi-logout" size="18" />
             </template>
@@ -812,7 +760,7 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 .user-profile-avatar {
-  border: 1px solid var(--mp-border-hover) !important;
+  border: 1px solid var(--mp-hairline) !important;
   border-radius: 50% !important;
   background-color: rgb(var(--v-theme-surface-variant)) !important;
   block-size: 32px !important;
@@ -820,14 +768,39 @@ onUnmounted(() => {
   transition: border-color 0.15s ease;
 
   &:hover {
-    border-color: rgba(var(--v-theme-on-surface), 0.28) !important;
+    border-color: var(--mp-border-hover) !important;
   }
 }
 
 .user-profile-menu-avatar {
-  border: 1px solid var(--mp-border-hover);
+  border: 1px solid var(--mp-hairline);
   border-radius: 50% !important;
   background-color: rgb(var(--v-theme-surface-variant)) !important;
+}
+
+.user-profile-mode-box {
+  padding: 8px 10px;
+}
+
+.user-profile-mode-box__label {
+  color: rgba(var(--v-theme-on-surface), 0.58);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  margin-block-end: 6px;
+}
+
+.user-profile-mode-box__pills {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.user-profile-mode-pill {
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 11.5px;
+  padding-inline: 4px;
 }
 
 .v-list-item__prepend {

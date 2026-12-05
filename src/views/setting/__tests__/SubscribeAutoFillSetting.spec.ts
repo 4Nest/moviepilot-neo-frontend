@@ -54,6 +54,10 @@ function mockApi(rules: unknown[] = storedRules, backfill: string[] = ['include'
       ],
       'system/setting/UserFilterRuleGroups': { success: true, data: { value: [{ name: '日番规则' }] } },
       'download/clients': [{ name: 'qb' }],
+      'system/setting/public/Directories': {
+        success: true,
+        data: { value: [{ download_path: '/downloads/anime', name: '动漫目录', storage: 'local' }] },
+      },
     }
     return Promise.resolve(responses[url])
   })
@@ -159,6 +163,74 @@ describe('SubscribeAutoFillSetting', () => {
     await waitFor(() => {
       expect(confirmBtn).not.toBeDisabled()
       expect(document.body.querySelector('.v-dialog.v-overlay--active')).toBeNull()
+    })
+  })
+
+  it('rolls back local rules and backfill fields when toggleRule, confirmDraft, deleteDraft, moveDraft, or saveBackfill fails', async () => {
+    const twoRules = [
+      { ...storedRules[0], id: 'r1', categories: ['日番'] },
+      { ...storedRules[0], id: 'r2', categories: ['国漫'] },
+    ]
+    mockApi(twoRules, ['include'])
+    mocks.confirm.mockResolvedValue(true)
+    mocks.apiPost.mockResolvedValue({ success: false, message: '保存拒绝' })
+    await renderWithProviders(SubscribeAutoFillSetting)
+
+    const cards = await screen.findAllByTestId('category-rule')
+    expect(cards).toHaveLength(2)
+
+    // 1. deleteDraft 失败后不移除首条规则，再点删除仍指向原首条不会误删第二条
+    await fireEvent.click(cards[0])
+    await fireEvent.click(await screen.findByRole('button', { name: '删除' }))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('保存拒绝'))
+    expect(screen.getAllByTestId('category-rule')).toHaveLength(2)
+    expect(screen.getAllByTestId('category-rule')[0].textContent).toContain('日番')
+
+    // 2. moveDraft 失败后顺序与索引完整回滚
+    await fireEvent.click(screen.getByRole('button', { name: '下移' }))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(2))
+    expect(screen.getAllByTestId('category-rule')[0].textContent).toContain('日番')
+
+    // 3. confirmDraft 失败后不覆写本地规则且不关闭弹窗
+    await fireEvent.update(screen.getByLabelText('包含'), 'ModifiedGroup')
+    await fireEvent.click(screen.getByRole('button', { name: /确认/ }))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(3))
+    expect(screen.getAllByTestId('category-rule')[0].textContent).toContain('ADWeb')
+
+    // 4. 关闭弹窗测试 toggleRule 失败回滚
+    await fireEvent.click(screen.getByRole('button', { name: /取消/ }))
+    const switchInput = screen.getAllByRole('checkbox')[0] as HTMLInputElement
+    expect(switchInput.checked).toBe(true)
+    await fireEvent.click(switchInput)
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(4))
+    await waitFor(() => expect(switchInput.checked).toBe(true))
+
+    // 5. saveBackfill 失败回滚
+    await fireEvent.click(screen.getByText('流媒体平台'))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(5))
+    expect(screen.getByTestId('web-source-include-note')).toHaveTextContent('共用「包含」字段')
+  })
+
+  it('trims blank save_path via download directory combobox and refreshes options when active toggles back to true', async () => {
+    mockApi([{ ...storedRules[0], save_path: '   ', sites: [3, 4, 99] }])
+    const { rerender } = await renderWithProviders(SubscribeAutoFillSetting, { props: { active: false } })
+    const card = await screen.findByTestId('category-rule')
+    // 停用与移除站点在规则卡片中展示友好提示而非裸数字
+    expect(card.textContent).toContain('停用站点（已停用）')
+    expect(card.textContent).toContain('已停用/移除站点 #99')
+
+    await fireEvent.click(card)
+    const savePathInput = await screen.findByLabelText('保存路径')
+    await fireEvent.update(savePathInput, '   ')
+    await fireEvent.click(screen.getByRole('button', { name: /确认/ }))
+    await waitFor(() => expect(postedRules()).toBeDefined())
+    expect((postedRules() as Record<string, unknown>[])[0]).not.toHaveProperty('save_path')
+
+    const siteCallsBefore = mocks.apiGet.mock.calls.filter(([url]) => url === 'site/rss').length
+    await rerender({ active: true })
+    await waitFor(() => {
+      const siteCallsAfter = mocks.apiGet.mock.calls.filter(([url]) => url === 'site/rss').length
+      expect(siteCallsAfter).toBeGreaterThan(siteCallsBefore)
     })
   })
 })

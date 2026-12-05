@@ -1007,6 +1007,11 @@ function shouldShowCloudPath(item?: TransferHistory): boolean {
   return Boolean(cloudPath && cloudPath !== item?.dest)
 }
 
+/** 判断移动端记录卡片是否存在云盘或 STRM 附加路径（默认折叠，点击展开）。 */
+function hasMobileExtraPaths(item?: TransferHistory): boolean {
+  return shouldShowCloudPath(item) || Boolean(item?.strm_path)
+}
+
 /** 复制路径到剪贴板并给出提示。 */
 async function copyHistoryPath(path?: string | null) {
   if (!path) return
@@ -1291,7 +1296,9 @@ onUnmounted(() => {
 
       <div class="transfer-history-toolbar__actions">
         <template v-if="selected.length > 0">
-          <span class="history-selected-badge">已选 {{ selected.length }} 项</span>
+          <span class="history-selected-badge">{{
+            t('transferHistory.selectedSimple', { count: selected.length })
+          }}</span>
           <VBtn
             size="small"
             color="secondary"
@@ -1310,7 +1317,7 @@ onUnmounted(() => {
             v-if="selected.length > 0"
             size="small"
             color="secondary"
-            variant="outlined"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-redo-variant"
             @click="retransferBatch"
@@ -1331,7 +1338,7 @@ onUnmounted(() => {
           <VBtn
             size="small"
             color="secondary"
-            variant="outlined"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-timer-sand-paused"
             @click="openTransferQueueDialog"
@@ -1342,29 +1349,43 @@ onUnmounted(() => {
 
         <VBtn
           size="small"
-          color="secondary"
-          variant="outlined"
+          :color="group ? 'primary' : 'secondary'"
+          :variant="group ? 'tonal' : 'text'"
           rounded="lg"
           :prepend-icon="group ? 'mdi-format-list-bulleted' : 'mdi-format-list-group'"
-          :aria-label="group ? '切换为列表视图' : '按标题分组视图'"
+          :aria-label="group ? t('transferHistory.switchToListView') : t('transferHistory.switchToGroupView')"
           @click="group = !group"
         >
-          {{ group ? '列表视图' : '分组视图' }}
+          {{ group ? t('transferHistory.listView') : t('transferHistory.groupView') }}
         </VBtn>
 
         <VBtn
+          icon
           size="small"
-          color="error"
-          variant="tonal"
+          color="secondary"
+          variant="text"
           rounded="lg"
-          prepend-icon="mdi-delete-sweep-outline"
-          class="history-toolbar-clear-btn"
+          class="history-toolbar-more-btn"
           :loading="clearing"
-          :disabled="!hasHistoryRecords || clearing"
-          :aria-label="t('transferHistory.actions.clearAll')"
-          @click="clearAllHistory"
+          :aria-label="t('common.moreActions')"
+          :title="t('common.moreActions')"
         >
-          {{ t('transferHistory.actions.clearAll') }}
+          <VIcon icon="mdi-dots-horizontal" size="18" />
+          <VMenu activator="parent" close-on-content-click>
+            <VList density="compact">
+              <VListItem
+                class="history-toolbar-clear-item"
+                base-color="error"
+                :disabled="!hasHistoryRecords || clearing"
+                @click="clearAllHistory"
+              >
+                <template #prepend>
+                  <VIcon icon="mdi-delete-sweep-outline" size="17" />
+                </template>
+                <VListItemTitle>{{ t('transferHistory.actions.clearAll') }}</VListItemTitle>
+              </VListItem>
+            </VList>
+          </VMenu>
         </VBtn>
       </div>
     </div>
@@ -1684,7 +1705,7 @@ onUnmounted(() => {
       clearable
     />
 
-    <div v-if="mobileBatchMode" class="mp-page-action-bar transfer-history-mobile-batch-bar">
+    <div v-if="mobileBatchMode" class="mp-batch-bar transfer-history-mobile-batch-bar">
       <VChip size="small" color="primary" variant="tonal" rounded="lg" class="me-auto">
         {{
           t('transferHistory.selectedCount', {
@@ -1695,7 +1716,7 @@ onUnmounted(() => {
       </VChip>
       <VBtn
         size="small"
-        variant="outlined"
+        variant="tonal"
         rounded="lg"
         :prepend-icon="isAllMobileHistorySelected ? 'mdi-checkbox-blank-outline' : 'mdi-checkbox-multiple-marked'"
         :disabled="mobileBatchTotalCount === 0"
@@ -1707,7 +1728,7 @@ onUnmounted(() => {
       </VBtn>
       <VBtn
         size="small"
-        variant="outlined"
+        variant="tonal"
         rounded="lg"
         prepend-icon="mdi-redo-variant"
         :disabled="mobileBatchSelectedCount === 0"
@@ -1717,7 +1738,7 @@ onUnmounted(() => {
       </VBtn>
       <VBtn
         size="small"
-        variant="outlined"
+        variant="tonal"
         color="error"
         rounded="lg"
         prepend-icon="mdi-trash-can-outline"
@@ -1726,7 +1747,7 @@ onUnmounted(() => {
       >
         {{ t('transferHistory.actions.batchDelete') }}
       </VBtn>
-      <VBtn size="small" variant="outlined" rounded="lg" prepend-icon="mdi-close" @click="exitMobileBatchMode">
+      <VBtn size="small" variant="text" rounded="lg" prepend-icon="mdi-close" @click="exitMobileBatchMode">
         {{ t('transferHistory.actions.exitBatchMode') }}
       </VBtn>
     </div>
@@ -1881,7 +1902,7 @@ onUnmounted(() => {
                   >
                 </p>
               </div>
-              <template v-if="shouldShowCloudPath(item)">
+              <template v-if="isMobilePathExpanded(item) && shouldShowCloudPath(item)">
                 <div
                   class="transfer-history-mobile-record__path-arrow transfer-history-mobile-record__path-arrow--cloud"
                 >
@@ -1914,7 +1935,7 @@ onUnmounted(() => {
                   </button>
                 </div>
               </template>
-              <template v-if="item?.strm_path">
+              <template v-if="isMobilePathExpanded(item) && item?.strm_path">
                 <div
                   class="transfer-history-mobile-record__path-arrow transfer-history-mobile-record__path-arrow--strm"
                 >
@@ -1951,6 +1972,33 @@ onUnmounted(() => {
                   </button>
                 </div>
               </template>
+              <div v-if="hasMobileExtraPaths(item)" class="transfer-history-mobile-record__extra-toggle">
+                <div class="transfer-history-mobile-record__extra-badges">
+                  <span
+                    v-if="!isMobilePathExpanded(item) && shouldShowCloudPath(item)"
+                    class="transfer-history-mobile-record__storage transfer-history-mobile-record__storage--cloud"
+                  >
+                    <VIcon icon="mdi-cloud-outline" size="11" class="transfer-history-mobile-record__storage-icon" />
+                    {{ t('transferHistory.cloudPathLabel') }}
+                  </span>
+                  <span
+                    v-if="!isMobilePathExpanded(item) && item?.strm_path"
+                    class="transfer-history-mobile-record__storage transfer-history-mobile-record__storage--strm"
+                  >
+                    <VIcon
+                      icon="mdi-view-grid-outline"
+                      size="11"
+                      class="transfer-history-mobile-record__storage-icon"
+                    />
+                    {{ t('transferHistory.strmPathLabel') }}
+                  </span>
+                </div>
+                <VIcon
+                  :icon="isMobilePathExpanded(item) ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+                  size="16"
+                  class="transfer-history-mobile-record__extra-chevron"
+                />
+              </div>
             </div>
 
             <div v-if="!item?.status && item?.errmsg" class="transfer-history-mobile-record__error">
@@ -2062,13 +2110,19 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   padding: 3px 9px;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.04));
+  background: var(--mp-tile-bg);
   color: rgba(var(--v-theme-on-surface), 0.78);
   font-size: 12px;
   font-weight: 500;
   line-height: 1.4;
+}
+
+.history-toolbar-more-btn {
+  block-size: 32px !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
 }
 
 .history-clear-selection-btn {
@@ -2233,10 +2287,10 @@ onUnmounted(() => {
   flex-shrink: 0;
   align-items: center;
   padding: 1px 6px;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 5px;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.04));
-  color: rgba(var(--v-theme-on-surface), 0.68);
+  background: var(--mp-tile-bg);
+  color: rgba(var(--v-theme-on-surface), 0.72);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.4;
@@ -2258,11 +2312,11 @@ onUnmounted(() => {
 }
 
 .history-paths__arrow--strm {
-  color: rgba(147, 112, 219, 0.72);
+  color: rgba(var(--v-theme-secondary), 0.72);
 }
 
 .history-paths__arrow--cloud {
-  color: rgba(6, 182, 212, 0.72);
+  color: rgba(var(--v-theme-info), 0.72);
 }
 
 .history-storage-badge__icon {
@@ -2270,15 +2324,13 @@ onUnmounted(() => {
 }
 
 .history-storage-badge--strm {
-  border-color: rgba(147, 112, 219, 0.36);
-  background: rgba(147, 112, 219, 0.12);
-  color: #8b5cf6;
+  background: rgba(var(--v-theme-secondary), 0.12);
+  color: rgb(var(--v-theme-secondary));
 }
 
 .history-storage-badge--cloud {
-  border-color: rgba(6, 182, 212, 0.36);
-  background: rgba(6, 182, 212, 0.12);
-  color: #0891b2;
+  background: rgba(var(--v-theme-info), 0.12);
+  color: rgb(var(--v-theme-info));
 }
 
 .history-paths__dir {
@@ -2295,12 +2347,12 @@ onUnmounted(() => {
 }
 
 .history-paths__file--strm {
-  color: #8b5cf6;
+  color: rgb(var(--v-theme-secondary));
   font-weight: 500;
 }
 
 .history-paths__file--cloud {
-  color: #0891b2;
+  color: rgb(var(--v-theme-info));
   font-weight: 500;
 }
 
@@ -2310,7 +2362,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid transparent;
+  border: none;
   border-radius: 5px;
   background: transparent;
   block-size: 20px;
@@ -2320,20 +2372,17 @@ onUnmounted(() => {
   margin-block-start: 1px;
   transition:
     background-color 0.15s ease,
-    border-color 0.15s ease,
     color 0.15s ease;
 }
 
 .history-path-copy-btn--strm:hover {
-  border-color: rgba(147, 112, 219, 0.32);
-  background: rgba(147, 112, 219, 0.12);
-  color: #8b5cf6;
+  background: rgba(var(--v-theme-secondary), 0.12);
+  color: rgb(var(--v-theme-secondary));
 }
 
 .history-path-copy-btn--cloud:hover {
-  border-color: rgba(6, 182, 212, 0.32);
-  background: rgba(6, 182, 212, 0.12);
-  color: #0891b2;
+  background: rgba(var(--v-theme-info), 0.12);
+  color: rgb(var(--v-theme-info));
 }
 
 /* 转移方式与状态 22px 小胶囊 */
@@ -2720,11 +2769,11 @@ onUnmounted(() => {
 }
 
 .transfer-history-mobile-record__path-arrow--strm {
-  color: rgba(147, 112, 219, 0.72);
+  color: rgba(var(--v-theme-secondary), 0.72);
 }
 
 .transfer-history-mobile-record__path-arrow--cloud {
-  color: rgba(6, 182, 212, 0.72);
+  color: rgba(var(--v-theme-info), 0.72);
 }
 
 .transfer-history-mobile-record__storage {
@@ -2732,10 +2781,10 @@ onUnmounted(() => {
   overflow: hidden;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background: rgb(var(--v-theme-surface));
-  color: rgba(var(--v-theme-on-surface), 0.68);
+  background: var(--mp-tile-bg);
+  color: rgba(var(--v-theme-on-surface), 0.72);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.35;
@@ -2753,21 +2802,18 @@ onUnmounted(() => {
 }
 
 .transfer-history-mobile-record__storage--dest {
-  border-color: rgba(var(--v-theme-primary), 0.28);
-  background: rgba(var(--v-theme-primary), 0.08);
+  background: rgba(var(--v-theme-primary), 0.1);
   color: rgb(var(--v-theme-primary));
 }
 
 .transfer-history-mobile-record__storage--strm {
-  border-color: rgba(147, 112, 219, 0.36);
-  background: rgba(147, 112, 219, 0.12);
-  color: #8b5cf6;
+  background: rgba(var(--v-theme-secondary), 0.12);
+  color: rgb(var(--v-theme-secondary));
 }
 
 .transfer-history-mobile-record__storage--cloud {
-  border-color: rgba(6, 182, 212, 0.36);
-  background: rgba(6, 182, 212, 0.12);
-  color: #0891b2;
+  background: rgba(var(--v-theme-info), 0.12);
+  color: rgb(var(--v-theme-info));
 }
 
 .transfer-history-mobile-record__path-row p {
@@ -2802,12 +2848,12 @@ onUnmounted(() => {
 }
 
 .transfer-history-mobile-record__path-file--strm {
-  color: #8b5cf6;
+  color: rgb(var(--v-theme-secondary));
   font-weight: 600;
 }
 
 .transfer-history-mobile-record__path-file--cloud {
-  color: #0891b2;
+  color: rgb(var(--v-theme-info));
   font-weight: 600;
 }
 
@@ -2816,30 +2862,56 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background: rgb(var(--v-theme-surface));
+  background: var(--mp-tile-bg);
   block-size: 24px;
-  color: rgba(var(--v-theme-on-surface), 0.6);
+  color: rgba(var(--v-theme-on-surface), 0.62);
   cursor: pointer;
   inline-size: 26px;
   margin-block-start: 1px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .transfer-history-mobile-record__copy-btn--strm {
-  border-color: rgba(147, 112, 219, 0.28);
-  color: #8b5cf6;
+  background: rgba(var(--v-theme-secondary), 0.1);
+  color: rgb(var(--v-theme-secondary));
 }
 
 .transfer-history-mobile-record__copy-btn--cloud {
-  border-color: rgba(6, 182, 212, 0.28);
-  color: #0891b2;
+  background: rgba(var(--v-theme-info), 0.1);
+  color: rgb(var(--v-theme-info));
 }
 
 .transfer-history-mobile-record__paths--expanded .transfer-history-mobile-record__path-dir {
   overflow: visible;
   text-overflow: clip;
   white-space: normal;
+}
+
+.transfer-history-mobile-record__extra-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-block-start: 1px solid var(--mp-hairline);
+  gap: 8px;
+  margin-block-start: 3px;
+  padding-block-start: 6px;
+}
+
+.transfer-history-mobile-record__extra-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.transfer-history-mobile-record__extra-chevron {
+  flex-shrink: 0;
+  color: rgba(var(--v-theme-on-surface), 0.48);
+  margin-inline-start: auto;
 }
 
 .transfer-history-mobile-record__error {

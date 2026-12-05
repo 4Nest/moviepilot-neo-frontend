@@ -166,26 +166,16 @@ useKeepAliveRefresh(() => {
     <VCardItem class="dashboard-work-header">
       <VCardTitle>{{ t('dashboard.weeklyOverview') }}</VCardTitle>
       <template #append>
-        <span class="weekly-badge" aria-hidden="true">
-          <VIcon icon="mdi-chart-bar" size="18" />
-        </span>
+        <div class="dashboard-weekly-header-right">
+          <strong class="dashboard-weekly-count">{{ animatedTotalCountText }}</strong>
+          <VBtn size="small" variant="text" to="/history">{{ t('common.viewDetails') }}</VBtn>
+        </div>
       </template>
     </VCardItem>
 
     <VCardText class="dashboard-work-content">
       <div class="dashboard-work-chart">
         <VApexChart type="bar" :options="options" :series="series" height="100%" />
-      </div>
-      <div class="dashboard-weekly-summary">
-        <strong class="dashboard-weekly-count">
-          {{ animatedTotalCountText }}
-        </strong>
-        <p class="dashboard-weekly-desc">
-          {{ t('dashboard.weeklyOverviewDescription', { count: animatedTotalCountText }) }}
-        </p>
-      </div>
-      <div>
-        <VBtn block variant="tonal" color="primary" to="/history"> {{ t('common.viewDetails') }} </VBtn>
       </div>
     </VCardText>
   </VCard>
@@ -200,18 +190,13 @@ useKeepAliveRefresh(() => {
 }
 
 .dashboard-work-header {
-  padding: 14px 16px 6px;
+  padding: 14px 16px 8px;
 }
 
-.weekly-badge {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background-color: rgba(var(--v-theme-primary), 0.1);
-  block-size: 34px;
-  color: rgb(var(--v-theme-primary));
-  inline-size: 34px;
+.dashboard-weekly-header-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .dashboard-work-content {
@@ -228,28 +213,12 @@ useKeepAliveRefresh(() => {
   min-block-size: 0;
 }
 
-.dashboard-weekly-summary {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  border-block-start: 1px solid var(--mp-border-subtle);
-  margin-block: 8px 13px;
-  padding-block-start: 10px;
-}
-
 .dashboard-weekly-count {
   color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  font-size: 22px;
+  font-size: 18px;
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   letter-spacing: -0.015em;
   line-height: 1.2;
-}
-
-.dashboard-weekly-desc {
-  margin: 0;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12px;
-  line-height: 1.45;
 }
 </style>

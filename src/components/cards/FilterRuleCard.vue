@@ -44,7 +44,7 @@ const selectFilterOptions = computed<{ [key: string]: string }[]>(() => {
 </script>
 
 <template>
-  <VCard v-bind="$attrs" variant="flat" class="app-card-shell filter-rule-card">
+  <VCard v-bind="$attrs" variant="flat" class="app-surface-borderless app-surface-flat mp-well filter-rule-card">
     <div class="filter-rule-card__head">
       <span class="filter-rule-card__title">{{ t('filterRule.priority') }} {{ props.pri }}</span>
       <div class="filter-rule-card__actions" @click.stop>
@@ -65,7 +65,8 @@ const selectFilterOptions = computed<{ [key: string]: string }[]>(() => {
     <div class="filter-rule-card__body">
       <VAutocomplete
         :model-value="props.rules"
-        variant="outlined"
+        variant="solo-filled"
+        flat
         density="compact"
         hide-details
         :items="selectFilterOptions"
@@ -82,15 +83,10 @@ const selectFilterOptions = computed<{ [key: string]: string }[]>(() => {
 
 <style scoped>
 .filter-rule-card {
-  border: 1px solid var(--mp-border-card);
-  border-radius: 12px !important;
-  background-color: rgba(var(--v-theme-on-surface), 0.03) !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background-color: var(--mp-surface-recessed) !important;
   padding: 12px 14px 14px;
-  transition: border-color 0.16s ease;
-}
-
-.filter-rule-card:hover {
-  border-color: var(--mp-border-hover);
 }
 
 .filter-rule-card__head {
@@ -103,7 +99,7 @@ const selectFilterOptions = computed<{ [key: string]: string }[]>(() => {
 
 .filter-rule-card__title {
   color: rgb(var(--v-theme-on-surface));
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -127,6 +123,25 @@ const selectFilterOptions = computed<{ [key: string]: string }[]>(() => {
 }
 
 .filter-rule-card :deep(.v-field) {
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--app-field-radius);
+  background-color: var(--mp-field-bg);
+  box-shadow: none;
+  transition:
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
+}
+
+.filter-rule-card :deep(.v-field:hover) {
+  background-color: var(--mp-field-hover-bg);
+}
+
+.filter-rule-card :deep(.v-field--focused) {
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background-color: rgb(var(--v-theme-surface));
+}
+
+.filter-rule-card :deep(.v-field__outline) {
+  display: none;
 }
 </style>

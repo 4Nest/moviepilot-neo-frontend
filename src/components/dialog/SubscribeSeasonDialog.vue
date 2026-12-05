@@ -5,13 +5,19 @@ import { PropType } from 'vue'
 import noImage from '@images/no-image.jpeg'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import { useI18n } from '@/composables/useChineseText'
-import { useGlobalSettingsStore } from '@/stores'
+import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import {
-  getMediaSubscribeId,
-  getMediaSubscribeIdentity,
   type SeasonSubscribeModes,
   type SubscribeMode,
+  type SubscribedSeasonModesByGroup,
+  type SubscribedSeasonsByGroup,
 } from '@/composables/useMediaSubscribe'
+import { useSubscribeFormOptions } from '@/composables/useSubscribeFormOptions'
+import {
+  normalizeEpisodeGroup,
+  resolveMediaSubscribeIdentity,
+  resolveMediaSubscribeKey,
+} from '@/utils/subscribeIdentity'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { formatSeasonEpisode } from '@/@core/utils/formatters'
 import { useDisplay } from 'vuetify'
@@ -29,14 +35,6 @@ type EpisodeGroupOption = {
   icon: string
 }
 
-/** 媒体接口提供的剧集组摘要。 */
-interface EpisodeGroupInfo {
-  id: string
-  name: string
-  group_count: number
-  episode_count: number
-}
-
 // 国际化
 const { t } = useI18n()
 const { mdAndUp } = useDisplay()
@@ -51,6 +49,8 @@ const props = defineProps({
   initialEpisodeGroup: String,
   subscribedSeasons: Array as PropType<number[]>,
   subscribedSeasonModes: Object as PropType<SeasonSubscribeModes>,
+  subscribedSeasonsByGroup: Object as PropType<SubscribedSeasonsByGroup>,
+  subscribedSeasonModesByGroup: Object as PropType<SubscribedSeasonModesByGroup>,
   defaultSubscribeMode: String as PropType<SubscribeMode>,
 })
 
@@ -58,6 +58,8 @@ const props = defineProps({
 // 全局设置
 const globalSettingsStore = useGlobalSettingsStore()
 const globalSettings = globalSettingsStore.globalSettings
+const userStore = useUserStore()
+const isSuperUser = computed(() => userStore.superUser)
 
 // 季详情
 const seasonInfos = ref<MediaSeason[]>([])
@@ -87,12 +89,12 @@ const isRefreshed = ref(false)
 let seasonsRequestSeq = 0
 let notExistsRequestSeq = 0
 
-// 所有剧集组
-const episodeGroups = ref<EpisodeGroupInfo[]>([])
+// 所有剧集组（复用共享选项源）
+const { episodeGroups, loadEpisodeGroups } = useSubscribeFormOptions()
 
 // 当前选择剧集组
 const episodeGroup = ref(
-  getMediaSubscribeIdentity(props.media)?.source === 'themoviedb' ? (props.initialEpisodeGroup ?? '') : '',
+  resolveMediaSubscribeIdentity(props.media)?.source === 'themoviedb' ? (props.initialEpisodeGroup ?? '') : '',
 )
 
 // 剧集组横向轨道
@@ -125,7 +127,30 @@ function isSubscribeMode(value: unknown): value is SubscribeMode {
   return value === 'normal' || value === 'best_version' || value === 'best_version_full'
 }
 
-const subscribedSeasonSet = computed(() => new Set(props.subscribedSeasons ?? []))
+const initialGroupKey = computed(() =>
+  resolveMediaSubscribeIdentity(props.media)?.source === 'themoviedb'
+    ? normalizeEpisodeGroup(props.initialEpisodeGroup)
+    : '',
+)
+
+const currentGroupKey = computed(() => normalizeEpisodeGroup(episodeGroup.value))
+
+// 按当前剧集组隔离已订阅季与订阅模式；未传入分组映射时仅对初始剧集组生效，避免跨剧集组串扰。
+const currentSubscribedSeasons = computed<number[]>(() => {
+  if (props.subscribedSeasonsByGroup) {
+    return props.subscribedSeasonsByGroup[currentGroupKey.value] ?? []
+  }
+  return currentGroupKey.value === initialGroupKey.value ? (props.subscribedSeasons ?? []) : []
+})
+
+const currentSubscribedSeasonModes = computed<SeasonSubscribeModes>(() => {
+  if (props.subscribedSeasonModesByGroup) {
+    return props.subscribedSeasonModesByGroup[currentGroupKey.value] ?? {}
+  }
+  return currentGroupKey.value === initialGroupKey.value ? (props.subscribedSeasonModes ?? {}) : {}
+})
+
+const subscribedSeasonSet = computed(() => new Set(currentSubscribedSeasons.value))
 
 const selectedSeasonSet = computed(() => new Set(seasonsSelected.value))
 
@@ -141,9 +166,10 @@ const hasSelectionChanges = computed(() => {
   for (const season of visibleSeasons) {
     if (subscribedSeasonSet.value.has(season) !== selectedSeasonSet.value.has(season)) return true
     if (
+      isSuperUser.value &&
       subscribedSeasonSet.value.has(season) &&
       selectedSeasonSet.value.has(season) &&
-      (props.subscribedSeasonModes?.[season] ?? 'normal') !== (seasonModes.value[season] ?? 'normal')
+      (currentSubscribedSeasonModes.value[season] ?? 'normal') !== (seasonModes.value[season] ?? 'normal')
     ) {
       return true
     }
@@ -183,20 +209,15 @@ const episodeGroupOptions = computed<EpisodeGroupOption[]>(() => {
 
 // 获得mediaid
 function getMediaId() {
-  return getMediaSubscribeId(props.media)
+  return resolveMediaSubscribeKey(props.media)
 }
 
 // 查询所有剧集组
 async function getEpisodeGroups() {
-  if (getMediaSubscribeIdentity(props.media)?.source !== 'themoviedb') return
-  if (!props.media?.tmdb_id) {
-    console.warn('tmdbid is not set or is empty')
-    return
-  }
+  const identity = resolveMediaSubscribeIdentity(props.media)
+  if (identity?.source !== 'themoviedb') return
   try {
-    episodeGroups.value = await api.get(`media/groups/${props.media?.tmdb_id}`)
-  } catch (error) {
-    console.error(error)
+    await loadEpisodeGroups(props.media?.tmdb_id, { mediaSource: identity.source })
   } finally {
     nextTick(updateEpisodeGroupScrollState)
   }
@@ -231,7 +252,7 @@ async function getMediaSeasons() {
 
 // 查询剧集组的剧集
 async function getGroupSeasons() {
-  if (getMediaSubscribeIdentity(props.media)?.source !== 'themoviedb' || !episodeGroup.value) return
+  if (resolveMediaSubscribeIdentity(props.media)?.source !== 'themoviedb' || !episodeGroup.value) return
   const requestSeq = ++seasonsRequestSeq
   isRefreshed.value = false
   try {
@@ -267,9 +288,13 @@ async function checkSeasonsNotExists() {
       const nextMissingInfo: Record<number, NotExistMediaInfo> = {}
       result.forEach(item => {
         // 0-已入库 1-部分缺失 2-全部缺失
+        // episodes 为空或显式缺失集数覆盖整季总集数时均视为全部缺失，防止误判为已入库。
         let state = 0
-        if (item.episodes.length === 0) state = 2
-        else if (item.episodes.length < item.total_episode) state = 1
+        if (item.episodes.length === 0 || (item.total_episode > 0 && item.episodes.length >= item.total_episode)) {
+          state = 2
+        } else if (item.episodes.length < item.total_episode) {
+          state = 1
+        }
         nextStates[item.season] = state
         nextMissingInfo[item.season] = item
       })
@@ -289,6 +314,7 @@ async function checkSeasonsNotExists() {
 
 // 计算存在状态的颜色
 function getExistColor(season: number) {
+  if (missingStateStatus.value !== 'ready') return 'secondary'
   const state = seasonsNotExisted.value[season]
   if (!state) return 'success'
 
@@ -299,6 +325,8 @@ function getExistColor(season: number) {
 
 // 计算存在状态的文本
 function getExistText(season: number) {
+  if (missingStateStatus.value === 'loading') return t('dialog.subscribeSeason.status.loading')
+  if (missingStateStatus.value === 'error') return t('dialog.subscribeSeason.status.unknown')
   const state = seasonsNotExisted.value[season]
   if (!state) return t('dialog.subscribeSeason.status.exists')
 
@@ -307,8 +335,9 @@ function getExistText(season: number) {
   else return t('dialog.subscribeSeason.status.exists')
 }
 
-// 计算存在状态的悬停提示，说明判断依据和缺失的集；状态未就绪时不显示
+// 计算存在状态的悬停提示，说明判断依据和缺失的集；加载中不显示，查询失败展示降级说明
 function getExistHint(season: number) {
+  if (missingStateStatus.value === 'error') return t('dialog.subscribeSeason.status.unknownHint')
   if (missingStateStatus.value !== 'ready') return ''
   const state = seasonsNotExisted.value[season]
   const info = seasonsMissingInfo.value[season]
@@ -376,7 +405,7 @@ function getSeasonPosterAlt(item: MediaSeason) {
   return [getSeasonTitle(item), getSeasonName(item)].filter(Boolean).join(' - ')
 }
 
-// 切换当前剧集组并清空上一组的派生数据。
+// 切换当前剧集组并清空上一组的派生数据与选择状态。
 function setEpisodeGroup(value: string) {
   if (episodeGroup.value === value) return
 
@@ -384,6 +413,9 @@ function setEpisodeGroup(value: string) {
   seasonsMissingInfo.value = {}
   missingStateStatus.value = 'loading'
   seasonInfos.value = []
+  seasonsSelected.value = []
+  seasonModes.value = {}
+  manuallySelectedModeSeasons.value = new Set()
   episodeGroup.value = value
   nextTick(updateEpisodeGroupScrollState)
 }
@@ -438,16 +470,21 @@ function setSeasonMode(season: number, mode: SubscribeMode) {
   }
 }
 
+// 判断当前用户是否允许调整指定季的订阅模式；非超管无权调用 PUT subscribe/ 修改已有订阅。
+function canChangeSeasonMode(season: number) {
+  return isSuperUser.value || !isSeasonSubscribed(season)
+}
+
 // 处理用户手动切换指定季的订阅模式。
 function updateSeasonMode(season: number, mode: unknown) {
-  if (!isSubscribeMode(mode)) return
+  if (!canChangeSeasonMode(season) || !isSubscribeMode(mode)) return
   manuallySelectedModeSeasons.value.add(season)
   setSeasonMode(season, mode)
 }
 
-// 根据入库状态和系统配置计算指定季的默认订阅模式。
+// 根据入库状态和系统配置计算指定季的默认订阅模式；仅在明确检测已入库时默认全集洗版。
 function getDefaultSeasonMode(season: number) {
-  if (!seasonsNotExisted.value[season]) return 'best_version_full'
+  if (missingStateStatus.value === 'ready' && !seasonsNotExisted.value[season]) return 'best_version_full'
 
   return props.defaultSubscribeMode ?? 'normal'
 }
@@ -455,7 +492,7 @@ function getDefaultSeasonMode(season: number) {
 // 确保指定季已初始化订阅模式。
 function ensureSeasonMode(season: number) {
   if (!seasonModes.value[season])
-    setSeasonMode(season, props.subscribedSeasonModes?.[season] ?? getDefaultSeasonMode(season))
+    setSeasonMode(season, currentSubscribedSeasonModes.value[season] ?? getDefaultSeasonMode(season))
 }
 
 // 在入库状态刷新后同步尚未手动修改的默认模式。
@@ -498,8 +535,10 @@ function syncSelectedSeason() {
   if (!seasonInfos.value.length) return
 
   const seasonNumbers = new Set<number>()
-  props.subscribedSeasons?.forEach(season => seasonNumbers.add(season))
-  if (props.selectedSeason !== undefined) seasonNumbers.add(props.selectedSeason)
+  currentSubscribedSeasons.value.forEach(season => seasonNumbers.add(season))
+  if (props.selectedSeason !== undefined && currentGroupKey.value === initialGroupKey.value) {
+    seasonNumbers.add(props.selectedSeason)
+  }
 
   const validSeasonNumbers = new Set(
     seasonInfos.value
@@ -509,7 +548,7 @@ function syncSelectedSeason() {
 
   seasonsSelected.value = [...seasonNumbers].filter(season => validSeasonNumbers.has(season)).sort((a, b) => a - b)
   seasonsSelected.value.forEach(ensureSeasonMode)
-  Object.entries(props.subscribedSeasonModes ?? {}).forEach(([season, mode]) => {
+  Object.entries(currentSubscribedSeasonModes.value).forEach(([season, mode]) => {
     const seasonNumber = Number(season)
     if (!validSeasonNumbers.has(seasonNumber)) return
     setSeasonMode(seasonNumber, mode)
@@ -525,13 +564,20 @@ watchEffect(() => {
 
 watch(seasonInfos, syncSelectedSeason)
 
-watch(seasonsNotExisted, syncDefaultSeasonModes, { deep: true })
+watch([seasonsNotExisted, missingStateStatus], syncDefaultSeasonModes, { deep: true })
 
 watch(() => props.selectedSeason, syncSelectedSeason)
 
-watch(() => props.subscribedSeasons, syncSelectedSeason)
-
-watch(() => props.subscribedSeasonModes, syncSelectedSeason)
+watch(
+  [
+    () => props.subscribedSeasons,
+    () => props.subscribedSeasonModes,
+    () => props.subscribedSeasonsByGroup,
+    () => props.subscribedSeasonModesByGroup,
+  ],
+  syncSelectedSeason,
+  { deep: true },
+)
 
 watch(episodeGroupOptions, () => nextTick(updateEpisodeGroupScrollState), { flush: 'post' })
 
@@ -686,7 +732,7 @@ onBeforeUnmount(() => {
                     @update:model-value="setSeasonSelected(item.season_number ?? 0, $event)"
                   />
                   <VBtnToggle
-                    v-if="isSeasonSelected(item.season_number ?? 0)"
+                    v-if="isSeasonSelected(item.season_number ?? 0) && canChangeSeasonMode(item.season_number ?? 0)"
                     :model-value="seasonModes[item.season_number ?? 0] || 'normal'"
                     density="compact"
                     mandatory
@@ -711,7 +757,11 @@ onBeforeUnmount(() => {
             </VListItem>
           </VList>
         </div>
-        <NoDataFound v-else errorTitle="出错啦！" :errorDescription="`${props.media?.title} 未查询到季集信息`" />
+        <NoDataFound
+          v-else
+          :error-title="t('dialog.subscribeSeason.errorTitle')"
+          :error-description="t('dialog.subscribeSeason.noSeasonInfo', { title: props.media?.title || '' })"
+        />
       </VCardText>
       <VDivider />
       <VCardActions class="app-dialog-actions mp-dialog-footer">

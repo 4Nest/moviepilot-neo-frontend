@@ -1,5 +1,6 @@
 import type { SubscribeShare } from '@/api/types'
 import ForkSubscribeDialog from '@/components/dialog/ForkSubscribeDialog.vue'
+import { useSubscribeRefresh } from '@/composables/useSubscribeRefresh'
 import { screen, waitFor, within } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
 import { createSubscribeShare } from '@tests/support/factories/subscribe'
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   routerPush: vi.fn(),
   toastError: vi.fn(),
+  toastInfo: vi.fn(),
   toastSuccess: vi.fn(),
 }))
 
@@ -39,7 +41,7 @@ vi.mock('@/api/nprogress', () => ({
 }))
 
 vi.mock('vue-toastification', () => ({
-  useToast: () => ({ error: mocks.toastError, success: mocks.toastSuccess }),
+  useToast: () => ({ error: mocks.toastError, info: mocks.toastInfo, success: mocks.toastSuccess }),
 }))
 
 const DialogCloseButtonStub = defineComponent({
@@ -472,5 +474,137 @@ describe('ForkSubscribeDialog fork, delete, and navigation behavior', () => {
         year: '1999',
       },
     })
+  })
+
+  it('encodes special share_uid on follow, falls back empty share_title, guards missing result.data.id, and notifies subscribe refresh', async () => {
+    const specialUid = 'user+a&b=1#x'
+    const rawUrls: string[] = []
+    const revision = useSubscribeRefresh()
+    const initialRevision = revision.value
+    server.use(
+      followSubscribersSettingHandler([]),
+      followSubscriberHandler({ success: true }, 200, url => {
+        rawUrls.push(url.href)
+      }),
+      forkSubscribeHandler({ data: {}, success: true }),
+    )
+    const user = userEvent.setup()
+    const { events } = await renderDialog(
+      createSubscribeShare({
+        name: '空标题回退剧',
+        share_title: '',
+        share_uid: specialUid,
+      }),
+    )
+
+    // share_title 为空时标题回退到 name，不展示 undefined
+    expect(screen.getByRole('heading', { name: '空标题回退剧' })).toBeInTheDocument()
+
+    // follow 携带特殊字符 share_uid 经 encodeURIComponent 编码
+    await user.click(await screen.findByRole('button', { name: '关注' }))
+    await waitFor(() => expect(rawUrls).toHaveLength(1))
+    expect(rawUrls[0]).toContain(`share_uid=${encodeURIComponent(specialUid)}`)
+
+    // fork 成功但 data.id 缺失时：触发订阅刷新通知、不带 undefined emit fork，而是安全关闭弹窗
+    await user.click(screen.getByRole('button', { name: '订阅' }))
+    await waitFor(() => expect(events.close).toHaveBeenCalledOnce())
+    expect(events.fork).not.toHaveBeenCalled()
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('添加空标题回退剧成功！')
+    expect(revision.value).toBe(initialRevision + 1)
+  })
+
+  it('展示媒体评分与集数事实，避免标题重复季号，并支持一键复制参数与识别词', async () => {
+    server.use(followSubscribersSettingHandler([]))
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
+
+    await renderDialog(
+      createSubscribeShare({
+        share_title: '不为人知的故事 S01',
+        type: '电视剧',
+        year: '2026',
+        season: 1,
+        total_episode: 21,
+        vote: 8.8,
+        include: '^(?=.*HQ)(?=.*ADWeb).*$',
+        custom_words: '#注释\nA => B\n\n',
+      }),
+    )
+
+    expect(screen.getByText('8.8')).toBeInTheDocument()
+    expect(screen.getByText('共 21 集')).toBeInTheDocument()
+    // 标题已含 S01，事实条不再重复展示 S01
+    expect(document.querySelector('.share-hero__facts')?.textContent).not.toContain('S01')
+    // 识别词有效行数过滤空行（2 条而非 4 条）
+    expect(document.querySelector('.share-words__count')?.textContent?.trim()).toBe('2 条')
+
+    await user.click(screen.getByRole('button', { name: '复制包含' }))
+    expect(writeText).toHaveBeenCalledWith('^(?=.*HQ)(?=.*ADWeb).*$')
+
+    await user.click(screen.getByRole('button', { name: '复制词表' }))
+    expect(writeText).toHaveBeenCalledWith('#注释\nA => B\n\n')
+  })
+
+  it('覆盖电影/隐式剧集季号展示、无海报兜底、待审订阅提示与取消删除确认', async () => {
+    server.use(
+      followSubscribersSettingHandler([]),
+      forkSubscribeHandler({ data: { pending_approval: true }, message: '已进入审核队列', success: true }),
+    )
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'))
+
+    // 1. 无海报 + 无 type 但有 season + 标题不含 S02 + 待审响应 + 取消删除确认
+    mocks.confirm.mockResolvedValueOnce(false)
+    const { events, unmount } = await renderDialog(
+      createSubscribeShare({
+        id: 7001,
+        share_title: '迷宫饭',
+        name: '',
+        type: '',
+        season: 2,
+        poster: '',
+        backdrop: '',
+        vote: 0,
+        date: '2026-12-04 10:00:00',
+        include: '1080p',
+        share_uid: 'owner-uid',
+        tmdbid: undefined,
+      }),
+      { USER_UNIQUE_ID: 'owner-uid' },
+      true,
+    )
+
+    expect(document.querySelector('.share-hero__poster-fallback')).toBeInTheDocument()
+    expect(document.querySelector('.share-hero__type-badge')?.textContent?.trim()).toBe('电视剧')
+    expect(document.querySelector('.share-hero__facts')?.textContent).toContain('S02')
+
+    // 复制失败时安全捕获不崩溃
+    await user.click(screen.getByRole('button', { name: '复制包含' }))
+    expect(writeText).toHaveBeenCalledWith('1080p')
+
+    // 删除二次确认取消时不发删除请求
+    await user.click(screen.getByRole('button', { name: '取消分享' }))
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    expect(events.delete).not.toHaveBeenCalled()
+
+    // 复用返回待审态时提示 info 并关闭弹窗
+    await user.click(screen.getByRole('button', { name: '订阅' }))
+    await waitFor(() => expect(events.close).toHaveBeenCalledOnce())
+    expect(events.fork).not.toHaveBeenCalled()
+    unmount()
+
+    // 2. 电影类型展示“电影”徽章
+    await renderDialog(
+      createSubscribeShare({
+        share_title: '星际穿越',
+        type: 'movie',
+        season: undefined,
+        poster: '',
+        backdrop: 'https://img.example/backdrop.jpg',
+        share_user: '',
+      }),
+    )
+    expect(document.querySelector('.share-hero__type-badge')?.textContent?.trim()).toBe('电影')
+    expect(screen.getByText('未知')).toBeInTheDocument()
   })
 })

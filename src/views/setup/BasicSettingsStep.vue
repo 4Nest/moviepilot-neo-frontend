@@ -64,7 +64,7 @@ const usernameErrorMessage = computed(() => {
       <h3 class="setup-step-title">{{ t('setupWizard.basic.title') }}</h3>
       <p class="setup-step-desc">{{ t('setupWizard.basic.description') }}</p>
     </div>
-    <div class="setup-step-panel">
+    <div class="mp-section setup-step-panel">
       <VForm @submit.prevent="() => {}">
         <VRow>
           <VCol cols="12" md="6">
@@ -73,7 +73,6 @@ const usernameErrorMessage = computed(() => {
               :label="t('setupWizard.basic.appDomain')"
               :hint="t('setupWizard.basic.appDomainHint')"
               placeholder="http://localhost:3000"
-              persistent-hint
               prepend-inner-icon="mdi-web"
             />
           </VCol>
@@ -82,7 +81,6 @@ const usernameErrorMessage = computed(() => {
               v-model="wizardData.basic.username"
               :label="t('user.username')"
               :hint="t('setupWizard.basic.currentUserHint')"
-              persistent-hint
               prepend-inner-icon="mdi-account"
               readonly
               :error="usernameError"
@@ -94,8 +92,7 @@ const usernameErrorMessage = computed(() => {
               v-model="wizardData.basic.password"
               :type="isPasswordVisible ? 'text' : 'password'"
               :label="t('user.password')"
-              :hint="t('setupWizard.basic.passwordOptionalHint')"
-              persistent-hint
+              :placeholder="t('setupWizard.basic.passwordOptionalHint')"
               prepend-inner-icon="mdi-lock"
               :append-inner-icon="isPasswordVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
               @click:append-inner="isPasswordVisible = !isPasswordVisible"
@@ -109,8 +106,6 @@ const usernameErrorMessage = computed(() => {
               v-model="wizardData.basic.confirmPassword"
               :type="isConfirmPasswordVisible ? 'text' : 'password'"
               :label="t('user.confirmPassword')"
-              :hint="t('setupWizard.basic.confirmPasswordHint')"
-              persistent-hint
               prepend-inner-icon="mdi-lock-check"
               :append-inner-icon="isConfirmPasswordVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
               @click:append-inner="isConfirmPasswordVisible = !isConfirmPasswordVisible"
@@ -126,7 +121,6 @@ const usernameErrorMessage = computed(() => {
               :label="t('setting.system.ocrHost')"
               :hint="t('setting.system.ocrHostHint')"
               placeholder="https://movie-pilot.org"
-              persistent-hint
               prepend-inner-icon="mdi-text-recognition"
             />
           </VCol>
@@ -136,7 +130,6 @@ const usernameErrorMessage = computed(() => {
               :label="t('setting.system.proxyHost')"
               :hint="t('setting.system.proxyHostHint')"
               placeholder="http://127.0.0.1:7890"
-              persistent-hint
               prepend-inner-icon="mdi-server-network"
             />
           </VCol>
@@ -146,7 +139,6 @@ const usernameErrorMessage = computed(() => {
               :label="t('setting.system.githubToken')"
               :placeholder="t('setting.system.githubTokenFormat')"
               :hint="t('setting.system.githubTokenHint')"
-              persistent-hint
               prepend-inner-icon="mdi-github"
             />
           </VCol>
@@ -155,7 +147,6 @@ const usernameErrorMessage = computed(() => {
               v-model="wizardData.basic.apiToken"
               :label="t('setupWizard.basic.apiToken')"
               :hint="t('setupWizard.basic.apiTokenHint')"
-              persistent-hint
               prepend-inner-icon="mdi-key"
               :append-inner-icon="wizardData.basic.apiToken ? 'mdi-content-copy' : 'mdi-reload'"
               @click:append-inner="
@@ -189,12 +180,5 @@ const usernameErrorMessage = computed(() => {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 12.5px;
   line-height: 1.45;
-}
-
-.setup-step-panel {
-  padding: 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
 }
 </style>

@@ -101,26 +101,19 @@ onMounted(() => {
         <div class="grid grid-cols-2 gap-3">
           <!-- 循环渲染快捷方式 -->
           <div v-for="(item, index) in menuShortcuts" :key="index">
-            <VHover v-slot="hover">
-              <!-- Hover 命中区域保持静止，避免卡片上浮后底边反复触发 mouseleave。 -->
-              <div v-bind="hover.props" class="shortcut-card-hover-area h-full">
-                <VCard
-                  flat
-                  :ripple="false"
-                  class="app-hover-lift-card pa-2 d-flex align-center cursor-pointer border h-full w-100"
-                  :class="{ 'app-hover-lift-card--hovering': hover.isHovering }"
-                  @click="openShortcutDialog(item)"
-                >
-                  <VAvatar variant="text" size="48" rounded="lg">
-                    <VIcon color="primary" :icon="item.icon" size="24" />
-                  </VAvatar>
-                  <div>
-                    <div class="text-body-1 text-high-emphasis font-weight-medium">{{ item.title }}</div>
-                    <div class="text-caption text-medium-emphasis">{{ item.subtitle }}</div>
-                  </div>
-                </VCard>
+            <button
+              type="button"
+              class="mp-selectable-tile shortcut-tile pa-2 d-flex align-center h-full w-100 text-start"
+              @click="openShortcutDialog(item)"
+            >
+              <VAvatar variant="text" size="48" rounded="lg">
+                <VIcon color="primary" :icon="item.icon" size="24" />
+              </VAvatar>
+              <div>
+                <div class="text-body-1 text-high-emphasis font-weight-medium">{{ item.title }}</div>
+                <div class="text-caption text-medium-emphasis">{{ item.subtitle }}</div>
               </div>
-            </VHover>
+            </button>
           </div>
         </div>
       </div>
@@ -129,7 +122,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.shortcut-card-hover-area {
+.shortcut-tile {
   inline-size: 100%;
+  outline: none;
+}
+
+.shortcut-tile:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
 }
 </style>

@@ -48,7 +48,7 @@ useKeepAliveRefresh(loadRecentImports)
     <VCardItem class="dashboard-card-heading">
       <VCardTitle>{{ t('dashboard.recentImports') }}</VCardTitle>
       <template #append>
-        <VBtn size="small" variant="outlined" to="/history">{{ t('dashboard.viewAll') }}</VBtn>
+        <VBtn size="small" variant="text" to="/history">{{ t('dashboard.viewAll') }}</VBtn>
       </template>
     </VCardItem>
 
@@ -93,11 +93,11 @@ useKeepAliveRefresh(loadRecentImports)
 }
 
 .dashboard-card-heading {
-  padding: 16px 18px 10px !important;
+  padding: 14px 16px 8px !important;
 }
 
 .dashboard-card-heading :deep(.v-card-title) {
-  font-size: 15.5px;
+  font-size: 13.5px;
   font-weight: 600;
   line-height: 1.35;
 }
@@ -107,7 +107,7 @@ useKeepAliveRefresh(loadRecentImports)
   flex: 1 1 auto;
   flex-direction: column;
   min-block-size: 0;
-  padding: 2px 18px 16px !important;
+  padding: 2px 16px 14px !important;
 }
 
 .recent-import-item {
@@ -120,11 +120,11 @@ useKeepAliveRefresh(loadRecentImports)
 }
 
 .recent-import-item + .recent-import-item {
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 .recent-import-poster {
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
   block-size: 58px;
   inline-size: 42px;
@@ -182,11 +182,11 @@ useKeepAliveRefresh(loadRecentImports)
   }
 
   .dashboard-card-heading {
-    padding: 12px 14px 8px !important;
+    padding: 12px 14px 6px !important;
   }
 
   .dashboard-card-heading :deep(.v-card-title) {
-    font-size: 14px;
+    font-size: 13.5px;
   }
 
   .recent-import-list {

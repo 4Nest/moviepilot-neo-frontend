@@ -101,14 +101,24 @@ async function downloadTorrentFile(enclosure: string) {
   window.open(enclosure, '_blank')
 }
 
-// 仅为已确认的促销设置颜色，未知倍率不落入免费样式。
+// 仅为已确认的促销设置主题语义色，未知倍率回退中性色。
+function getVolumeFactorColor(resource: TorrentInfo) {
+  const kind = getTorrentPromotionKind(resource)
+  if (kind === 'free') return 'success'
+  if (kind === 'discount') return 'info'
+  if (kind === 'bonus') return 'primary'
+
+  return 'secondary'
+}
+
+// 为不同促销级别附加语义类名，避免使用硬编码荧光色。
 function getVolumeFactorClass(resource: TorrentInfo) {
   const kind = getTorrentPromotionKind(resource)
-  if (kind === 'free') return 'text-white bg-lime-500'
-  if (kind === 'discount') return 'text-white bg-green-500'
-  if (kind === 'bonus') return 'text-white bg-sky-500'
+  if (kind === 'free') return 'site-resource-promo-chip site-resource-promo-chip--free'
+  if (kind === 'discount') return 'site-resource-promo-chip site-resource-promo-chip--discount'
+  if (kind === 'bonus') return 'site-resource-promo-chip site-resource-promo-chip--bonus'
 
-  return 'text-white bg-gray-500'
+  return 'site-resource-promo-chip'
 }
 
 // 添加下载
@@ -226,13 +236,8 @@ onMounted(() => {
     <VCard class="site-resource-dialog">
       <header class="site-resource-header">
         <div class="site-resource-header__identity">
-          <VAvatar color="primary" variant="tonal" rounded="lg" size="36">
-            <VIcon icon="mdi-rss-box" size="20" />
-          </VAvatar>
-          <div class="site-resource-header__copy">
-            <div class="site-resource-header__eyebrow">{{ t('site.browseResources') }}</div>
-            <h2 class="site-resource-header__title">{{ props.site?.name }}</h2>
-          </div>
+          <VIcon icon="mdi-rss-box" size="20" class="text-primary flex-shrink-0" />
+          <h2 class="site-resource-header__title">{{ props.site?.name }}</h2>
         </div>
 
         <div class="site-resource-header__meta">
@@ -391,19 +396,17 @@ onMounted(() => {
             <VProgressLinear color="primary" indeterminate rounded class="site-resource-initial-loading__bar" />
           </section>
         </VFadeTransition>
-        <VAlert
+        <div
           v-if="resourceError && !resourceLoading"
-          type="error"
-          variant="tonal"
-          class="mx-3 mb-3"
-          :text="t('dialog.siteResource.loadFailed')"
+          role="alert"
+          class="mp-inline-note mp-inline-note--error site-resource-error mx-3 mb-3"
         >
-          <template #append>
-            <VBtn variant="text" color="error" @click="getResourceList">
-              {{ t('common.retry') }}
-            </VBtn>
-          </template>
-        </VAlert>
+          <VIcon icon="mdi-alert-circle-outline" size="18" />
+          <span class="flex-grow-1">{{ t('dialog.siteResource.loadFailed') }}</span>
+          <VBtn variant="tonal" color="error" size="small" @click="getResourceList">
+            {{ t('common.retry') }}
+          </VBtn>
+        </div>
 
         <VDataTable
           v-if="display.mdAndUp.value && (!resourceError || resourceDataList.length > 0)"
@@ -442,13 +445,20 @@ onMounted(() => {
                 </template>
               </VTooltip>
               <div class="site-resource-title-cell__chips">
-                <VChip v-if="item.hit_and_run" variant="flat" size="x-small" class="site-resource-hr-chip">
+                <VChip
+                  v-if="item.hit_and_run"
+                  color="error"
+                  variant="tonal"
+                  size="x-small"
+                  class="site-resource-hr-chip"
+                >
                   H&amp;R
                 </VChip>
                 <VChip
                   v-if="getTorrentPromotionKind(item)"
+                  :color="getVolumeFactorColor(item)"
                   :class="getVolumeFactorClass(item)"
-                  variant="elevated"
+                  variant="tonal"
                   size="x-small"
                 >
                   {{ item.volume_factor }}
@@ -460,13 +470,14 @@ onMounted(() => {
                   v-for="(label, index) in item.labels"
                   :key="index"
                   class="site-resource-label-chip"
-                  variant="flat"
+                  color="primary"
+                  variant="tonal"
                   size="x-small"
                 >
                   {{ label }}
                 </VChip>
-                <VChip v-if="item.category" variant="tonal" color="primary" size="x-small">
-                  {{ t('dialog.siteResource.resourceCategory') }}：{{ item.category }}
+                <VChip v-if="item.category" variant="tonal" color="secondary" size="x-small">
+                  {{ item.category }}
                 </VChip>
               </div>
             </div>
@@ -555,8 +566,8 @@ onMounted(() => {
               :get-item-key="getResourceItemKey"
             >
               <template #default="{ item }">
-                <VCard class="site-resource-card" variant="flat">
-                  <VCardText class="pa-3">
+                <div class="site-resource-card mp-well">
+                  <div class="site-resource-card__body">
                     <div class="site-resource-title-cell text-start">
                       <div class="site-resource-card__title text-body-1 font-weight-medium text-high-emphasis">
                         {{ item.title }}
@@ -571,7 +582,8 @@ onMounted(() => {
                     <div class="site-resource-card__chips mt-2">
                       <VChip
                         v-if="item.hit_and_run"
-                        variant="flat"
+                        color="error"
+                        variant="tonal"
                         size="small"
                         class="me-1 mb-1 site-resource-hr-chip"
                       >
@@ -579,33 +591,29 @@ onMounted(() => {
                       </VChip>
                       <VChip
                         v-if="getTorrentPromotionKind(item)"
+                        :color="getVolumeFactorColor(item)"
                         :class="getVolumeFactorClass(item)"
-                        variant="elevated"
+                        variant="tonal"
                         size="small"
                         class="me-1 mb-1"
                       >
                         {{ item.volume_factor }}
                       </VChip>
-                      <VChip
-                        v-if="item.freedate_diff"
-                        variant="elevated"
-                        color="secondary"
-                        size="small"
-                        class="me-1 mb-1"
-                      >
+                      <VChip v-if="item.freedate_diff" variant="tonal" color="secondary" size="small" class="me-1 mb-1">
                         {{ item.freedate_diff }}
                       </VChip>
                       <VChip
                         v-for="(label, chipIndex) in item.labels"
                         :key="chipIndex"
-                        variant="flat"
+                        color="primary"
+                        variant="tonal"
                         size="small"
                         class="me-1 mb-1 site-resource-label-chip"
                       >
                         {{ label }}
                       </VChip>
-                      <VChip v-if="item.category" variant="tonal" color="primary" size="small" class="me-1 mb-1">
-                        {{ t('dialog.siteResource.resourceCategory') }}：{{ item.category }}
+                      <VChip v-if="item.category" variant="tonal" color="secondary" size="small" class="me-1 mb-1">
+                        {{ item.category }}
                       </VChip>
                     </div>
 
@@ -688,8 +696,8 @@ onMounted(() => {
                         <VIcon icon="mdi-file-download-outline" />
                       </VBtn>
                     </div>
-                  </VCardText>
-                </VCard>
+                  </div>
+                </div>
               </template>
             </ProgressiveCardGrid>
           </div>
@@ -769,10 +777,10 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  min-block-size: 3.75rem;
-  padding-block: 0.65rem;
-  padding-inline: 1.125rem 3.25rem;
-  border-block-end: 1px solid var(--mp-border-subtle);
+  min-block-size: 3.35rem;
+  padding-block: 0.7rem;
+  padding-inline: 1.25rem 3.25rem;
+  border-block-end: 1px solid var(--mp-hairline);
   background: rgb(var(--v-theme-surface));
 }
 
@@ -784,27 +792,15 @@ onMounted(() => {
 }
 
 .site-resource-header__identity {
-  gap: 0.75rem;
-}
-
-.site-resource-header__copy {
-  min-inline-size: 0;
-}
-
-.site-resource-header__eyebrow {
-  color: rgba(var(--v-theme-on-surface), 0.56);
-  font-size: 0.72rem;
-  font-weight: 650;
-  letter-spacing: 0.08em;
-  line-height: 1.2;
-  text-transform: uppercase;
+  gap: 0.6rem;
 }
 
 .site-resource-header__title {
   overflow: hidden;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -814,21 +810,22 @@ onMounted(() => {
   gap: 0.5rem;
 }
 
+.site-resource-error {
+  align-items: center;
+}
+
 .site-resource-filter-input :deep(.v-field__input) {
   color: rgb(var(--v-theme-on-surface));
-  font-weight: 600;
+  font-weight: 500;
+  min-block-size: 32px;
+  padding-block: 4px;
 }
 
 .site-resource-filter-input :deep(.v-label) {
-  color: rgba(var(--v-theme-on-surface), 0.82);
-  font-weight: 600;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-weight: 500;
 }
 
-.site-resource-filter-input :deep(.v-chip) {
-  color: rgb(var(--v-theme-on-primary)) !important;
-  background: rgb(var(--v-theme-primary)) !important;
-  font-weight: 650;
-}
 .site-resource-controls {
   padding: 0.75rem 0.85rem 0.65rem;
 }
@@ -838,16 +835,23 @@ onMounted(() => {
 }
 
 .site-resource-filter-input :deep(.v-field) {
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background: var(--mp-field-bg);
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--mp-surface-recessed);
   box-shadow: none;
   min-block-size: 32px;
+  transition:
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
 }
 
-.site-resource-filter-input :deep(.v-field__input) {
-  min-block-size: 32px;
-  padding-block: 4px;
+.site-resource-filter-input :deep(.v-field:hover) {
+  background: var(--mp-tile-hover-bg);
+}
+
+.site-resource-filter-input :deep(.v-field--focused) {
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background: rgb(var(--v-theme-surface));
 }
 
 .site-resource-filter-input :deep(.v-field__prepend-inner) {
@@ -1031,25 +1035,11 @@ onMounted(() => {
   margin: 0;
 }
 
-.site-resource-hr-chip {
-  border: 1px solid rgba(var(--v-theme-error), 0.45);
-  background: rgba(var(--v-theme-error), 0.16) !important;
-  color: rgb(var(--v-theme-error)) !important;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-
+.site-resource-hr-chip,
+.site-resource-promo-chip,
 .site-resource-label-chip {
-  border: 1px solid rgba(var(--v-theme-primary), 0.42);
-  background: rgba(var(--v-theme-primary), 0.18) !important;
-  color: rgb(var(--v-theme-primary)) !important;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.01em;
-}
-
-.site-resource-label-chip :deep(.v-chip__content) {
-  color: rgb(var(--v-theme-primary));
-  filter: brightness(1.35);
 }
 
 .site-resource-date-cell,
@@ -1172,13 +1162,12 @@ onMounted(() => {
 }
 
 .site-resource-card {
-  --site-resource-card-bg: rgb(var(--v-theme-surface));
-
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
-  border-radius: var(--app-surface-radius);
-  background: var(--site-resource-card-bg);
-  box-shadow: var(--app-surface-shadow);
+  border-radius: 10px;
+}
+
+.site-resource-card__body {
+  padding: 12px 14px;
 }
 
 .site-resource-card__summary {
@@ -1250,7 +1239,6 @@ onMounted(() => {
 .site-resource-card__download-btn {
   min-block-size: 2.5rem;
   min-inline-size: 0;
-  box-shadow: 0 6px 16px rgba(var(--v-theme-primary), 0.17);
 }
 
 .site-resource-card__download-btn :deep(.v-btn__content) {

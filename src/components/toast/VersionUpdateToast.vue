@@ -41,35 +41,40 @@ const handleRefresh = () => {
 }
 
 .refresh-button {
-  padding: 6px 16px;
-  background-color: #fff;
-  color: #333;
+  padding: 6px 14px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--app-control-radius, 8px);
+  background-color: rgba(var(--v-theme-primary), 0.14);
+  color: rgb(var(--v-theme-primary));
   cursor: pointer;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.2s;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  transition:
+    background-color 0.16s var(--mp-motion-ease-standard),
+    transform 0.16s var(--mp-motion-ease-standard);
 }
 
 .refresh-button:hover {
-  background-color: #f5f5f5;
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+  background-color: rgba(var(--v-theme-primary), 0.22);
 }
 
 .refresh-button:active {
   transform: scale(0.98);
 }
 
+.refresh-button:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
+  outline: none;
+}
+
 .spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: #fff;
+  block-size: 16px;
+  inline-size: 16px;
+  border: 2px solid rgba(var(--v-theme-on-surface), 0.18);
   border-radius: 50%;
+  border-block-start-color: rgb(var(--v-theme-primary));
   animation: spin 0.8s linear infinite;
   flex-shrink: 0;
 }

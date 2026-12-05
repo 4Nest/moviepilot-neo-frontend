@@ -397,9 +397,10 @@ async function saveCustomWords() {
             v-model="nameTestForm.title"
             :label="t('nameTest.title')"
             :hint="t('nameTest.titleHint')"
-            persistent-hint
             density="compact"
-            variant="outlined"
+            variant="solo-filled"
+            flat
+            hide-details="auto"
             :rules="[requiredValidator]"
             rows="2"
             auto-grow
@@ -409,9 +410,10 @@ async function saveCustomWords() {
             v-model="nameTestForm.subtitle"
             :label="t('nameTest.subtitle')"
             :hint="t('nameTest.subtitleHint')"
-            persistent-hint
             density="compact"
-            variant="outlined"
+            variant="solo-filled"
+            flat
+            hide-details="auto"
             rows="2"
             auto-grow
             prepend-inner-icon="mdi-subtitles"
@@ -422,9 +424,10 @@ async function saveCustomWords() {
               :label="t('nameTest.customWords')"
               :placeholder="t('nameTest.customWordsPlaceholder')"
               :hint="t('nameTest.customWordsHint')"
-              persistent-hint
               density="compact"
-              variant="outlined"
+              variant="solo-filled"
+              flat
+              hide-details="auto"
               rows="2"
               auto-grow
               prepend-inner-icon="mdi-tag-text-outline"
@@ -432,7 +435,15 @@ async function saveCustomWords() {
           </div>
 
           <div class="shortcut-action-bar">
-            <VBtn type="button" size="small" variant="text" color="primary" class="me-auto" @click="openWordsShortcut">
+            <VBtn
+              type="button"
+              size="small"
+              height="32"
+              variant="text"
+              color="primary"
+              class="me-auto"
+              @click="openWordsShortcut"
+            >
               <template #prepend>
                 <VIcon icon="mdi-format-list-bulleted" size="16" />
               </template>
@@ -440,6 +451,8 @@ async function saveCustomWords() {
             </VBtn>
             <VBtn
               type="button"
+              size="small"
+              height="32"
               variant="tonal"
               color="primary"
               :disabled="!nameTestForm.customWords?.trim()"
@@ -453,6 +466,8 @@ async function saveCustomWords() {
             </VBtn>
             <VBtn
               type="submit"
+              size="small"
+              height="32"
               color="primary"
               variant="flat"
               class="shortcut-submit-btn"
@@ -468,21 +483,15 @@ async function saveCustomWords() {
         </div>
       </VForm>
 
-      <VAlert
-        v-if="nameTestError"
-        class="mt-3"
-        density="compact"
-        icon="mdi-alert-circle-outline"
-        type="error"
-        variant="tonal"
-      >
-        {{ nameTestError }}
-      </VAlert>
+      <div v-if="nameTestError" class="mp-inline-note mp-inline-note--error mt-3" role="alert">
+        <VIcon icon="mdi-alert-circle-outline" size="16" />
+        <span>{{ nameTestError }}</span>
+      </div>
     </section>
 
     <section class="shortcut-panel shortcut-result-panel">
       <div v-if="showResult" class="result-stack">
-        <div class="result-hero" :class="{ 'result-hero--failed': !isRecognized }">
+        <div class="result-hero mp-well" :class="{ 'result-hero--failed': !isRecognized }">
           <div v-if="mediaInfo?.poster_path" class="hero-poster">
             <VImg :src="getPosterImage(mediaInfo.poster_path)" aspect-ratio="2/3" cover>
               <template #placeholder>
@@ -535,7 +544,7 @@ async function saveCustomWords() {
           </div>
         </div>
 
-        <div class="pipeline">
+        <div class="pipeline mp-well">
           <div v-for="(step, idx) in pipelineSteps" :key="step.title" class="pipeline-step">
             <div class="pipeline-marker">
               <VIcon :icon="step.icon" color="primary" size="16" />
@@ -552,7 +561,7 @@ async function saveCustomWords() {
           </div>
         </div>
 
-        <div v-if="showTransferPreviewSection" class="transfer-preview" data-testid="transfer-preview">
+        <div v-if="showTransferPreviewSection" class="transfer-preview mp-well" data-testid="transfer-preview">
           <div class="transfer-preview-header">
             <div class="transfer-preview-title">
               <VIcon icon="mdi-folder-move-outline" size="16" />
@@ -605,7 +614,7 @@ async function saveCustomWords() {
           </dl>
         </div>
 
-        <div v-if="metaInfo?.apply_words?.length" class="applied-words">
+        <div v-if="metaInfo?.apply_words?.length" class="applied-words mp-well">
           <div class="applied-words-label">
             {{ t('nameTest.steps.words.title') }}
           </div>
@@ -622,13 +631,13 @@ async function saveCustomWords() {
           </div>
         </div>
       </div>
-      <div v-else class="empty-state">
+      <div v-else class="mp-well mp-empty-hint shortcut-empty-state">
         <span class="empty-state__icon">
-          <VIcon icon="mdi-movie-search-outline" size="22" />
+          <VIcon icon="mdi-movie-search-outline" size="20" />
         </span>
-        <div class="empty-state__text">
+        <span class="empty-state__text">
           {{ t('nameTest.waitingResult') }}
-        </div>
+        </span>
       </div>
     </section>
   </div>
@@ -639,18 +648,14 @@ async function saveCustomWords() {
 
 .shortcut-workbench {
   display: grid;
-  gap: 13px;
+  gap: 20px;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
-  padding-block-start: 6px;
+  padding-block-start: 4px;
   inline-size: 100%;
   min-inline-size: 0;
 }
 
 .shortcut-panel {
-  padding: 14px 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgb(var(--v-theme-surface));
   min-inline-size: 0;
 }
 
@@ -661,8 +666,22 @@ async function saveCustomWords() {
 }
 
 .shortcut-form-stack :deep(.v-field) {
-  border-radius: 8px;
-  background: var(--mp-field-bg);
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--mp-surface-recessed);
+  box-shadow: none;
+  transition:
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
+}
+
+.shortcut-form-stack :deep(.v-field:hover) {
+  background: var(--mp-tile-hover-bg);
+}
+
+.shortcut-form-stack :deep(.v-field--focused) {
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background: rgb(var(--v-theme-surface));
 }
 
 .shortcut-action-bar {
@@ -670,14 +689,14 @@ async function saveCustomWords() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   gap: 8px;
   margin-block-start: 2px;
-  padding-block-start: 10px;
+  padding-block-start: 12px;
 }
 
 .shortcut-submit-btn {
-  min-inline-size: 88px;
+  min-inline-size: 84px;
 }
 
 .result-stack {
@@ -694,10 +713,7 @@ async function saveCustomWords() {
 .result-hero {
   display: grid;
   align-items: center;
-  padding: 12px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
+  padding: 12px 14px;
   gap: 13px;
   grid-template-columns: 68px minmax(0, 1fr);
   inline-size: 100%;
@@ -705,16 +721,15 @@ async function saveCustomWords() {
 }
 
 .result-hero--failed {
-  border-color: rgba(var(--v-theme-error), 0.28);
-  background: rgba(var(--v-theme-error), 0.05);
+  background: rgba(var(--v-theme-error), 0.08);
 }
 
 .hero-poster {
   overflow: hidden;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
   aspect-ratio: 2 / 3;
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
 }
 
 .hero-poster--empty {
@@ -784,13 +799,12 @@ async function saveCustomWords() {
   min-inline-size: 0;
   flex-direction: column;
   padding: 12px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
   inline-size: 100%;
 }
 
 .shortcut-result-panel {
+  display: flex;
+  flex-direction: column;
   min-inline-size: 0;
 }
 
@@ -811,7 +825,7 @@ async function saveCustomWords() {
 
 .pipeline-connector {
   flex: 1;
-  background: var(--mp-border-subtle);
+  background: var(--mp-hairline);
   inline-size: 1px;
   margin-block-start: 4px;
 }
@@ -844,9 +858,6 @@ async function saveCustomWords() {
 .transfer-preview {
   display: grid;
   padding: 12px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
   gap: 10px;
   min-inline-size: 0;
 }
@@ -914,10 +925,7 @@ async function saveCustomWords() {
 
 .applied-words {
   display: grid;
-  padding: 10px 14px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
+  padding: 12px 14px;
   gap: 8px;
 }
 
@@ -950,24 +958,20 @@ async function saveCustomWords() {
   white-space: normal;
 }
 
-.empty-state {
-  display: grid;
-  align-content: center;
-  padding: 24px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  gap: 10px;
+.shortcut-empty-state {
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
   min-block-size: 14rem;
-  place-items: center;
+  padding: 24px;
+  gap: 10px;
   text-align: center;
 }
 
 .empty-state__icon {
   display: grid;
   place-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 9px;
   background: rgba(var(--v-theme-primary), 0.1);
   block-size: 36px;
@@ -981,6 +985,7 @@ async function saveCustomWords() {
 
 @media (width <= 760px) {
   .shortcut-workbench {
+    gap: 16px;
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -997,17 +1002,13 @@ async function saveCustomWords() {
 
 @media (width <= 600px) {
   .shortcut-workbench {
-    gap: 10px;
+    gap: 12px;
     padding-block-end: env(safe-area-inset-bottom, 0px);
-  }
-
-  .shortcut-panel {
-    padding: 12px;
   }
 
   .result-hero {
     gap: 10px;
-    padding: 10px;
+    padding: 10px 12px;
   }
 
   .hero-title-text {

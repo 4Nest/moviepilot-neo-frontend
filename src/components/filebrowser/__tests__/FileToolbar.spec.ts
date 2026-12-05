@@ -454,4 +454,51 @@ describe('FileToolbar default path menu and direct path jump', () => {
       ],
     ])
   })
+
+  it('renders localized toolbar labels, tooltips, placeholders, and default-path menu texts via i18n keys', async () => {
+    const wrapper = mountToolbar(
+      vi.fn(),
+      'time',
+      { name: 'Raw', path: '/media/Raw/', storage: 'local', type: 'dir' },
+      [
+        { name: '/', path: '/', storage: 'local', type: 'dir' },
+        { name: 'media', path: '/media/', storage: 'local', type: 'dir' },
+        { name: 'Raw', path: '/media/Raw/', storage: 'local', type: 'dir' },
+      ],
+      { defaultPath: '', savingDefaultPath: false },
+    )
+
+    expect(wrapper.get('[data-testid="sort-toggle-btn"]').attributes('aria-label')).toBe(
+      '按修改时间排序（点击切为按名称）',
+    )
+    expect(wrapper.get('.file-toolbar__breadcrumbs').attributes('aria-label')).toBe('文件路径')
+    expect(wrapper.get('[data-testid="path-edit-trigger"]').attributes('aria-label')).toBe('输入路径跳转')
+    expect(wrapper.get('[data-testid="go-up-btn"]').attributes('aria-label')).toBe('返回上级目录')
+    expect(wrapper.get('[data-testid="new-folder-btn"]').attributes('aria-label')).toBe('新建文件夹')
+
+    expect(wrapper.get('[data-testid="default-path-menu"]').text()).toContain('当前存储默认打开路径')
+    expect(wrapper.get('[data-testid="default-path-status"]').text()).toBe('自动（公共下载目录）')
+    expect(wrapper.get('[data-testid="default-path-input"]').attributes('placeholder')).toBe(
+      '输入默认目录路径，如 /media/Raw/',
+    )
+    expect(wrapper.get('[data-testid="default-path-input"]').attributes('aria-label')).toBe('默认打开路径')
+    expect(wrapper.get('[data-testid="default-path-save"]').text()).toBe('保存')
+    expect(wrapper.get('[data-testid="default-path-set-current"]').text()).toContain('设为当前目录')
+    expect(wrapper.get('[data-testid="default-path-menu"]').text()).toContain('快捷跳转')
+    expect(wrapper.get('[data-testid="quick-jump-root"]').text()).toContain('根目录')
+
+    await wrapper.setProps({ defaultPath: '/downloads/', savingDefaultPath: true, sort: 'name' })
+    expect(wrapper.get('[data-testid="sort-toggle-btn"]').attributes('aria-label')).toBe('按名称排序（点击切为按时间）')
+    expect(wrapper.get('[data-testid="default-path-save"]').text()).toBe('保存中')
+    expect(wrapper.get('[data-testid="default-path-clear"]').text()).toContain('清除默认路径')
+    expect(wrapper.get('[data-testid="quick-jump-default"]').text()).toContain('默认路径')
+
+    await wrapper.get('[data-testid="path-edit-trigger"]').trigger('click')
+    expect(wrapper.get('[data-testid="path-jump-input"]').attributes('placeholder')).toBe(
+      '输入目录路径后按 Enter 跳转，如 /media/Raw/',
+    )
+    expect(wrapper.get('[data-testid="path-jump-input"]').attributes('aria-label')).toBe('输入目录路径')
+    expect(wrapper.get('[data-testid="path-jump-confirm"]').attributes('aria-label')).toBe('跳转到该路径')
+    expect(wrapper.get('[data-testid="path-jump-cancel"]').attributes('aria-label')).toBe('取消编辑')
+  })
 })

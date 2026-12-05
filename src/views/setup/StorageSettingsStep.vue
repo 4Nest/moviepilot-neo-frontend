@@ -33,12 +33,7 @@ const overwriteModeItems = [
       <p class="setup-step-desc">{{ t('setupWizard.storage.description') }}</p>
     </div>
 
-    <VAlert type="info" variant="tonal" density="compact" class="setup-step-alert mb-3">
-      <div class="setup-step-alert__title">{{ t('setupWizard.storage.info') }}</div>
-      <div class="setup-step-alert__desc">{{ t('setupWizard.storage.infoDesc') }}</div>
-    </VAlert>
-
-    <div class="setup-step-panel">
+    <div class="mp-section setup-step-panel">
       <VForm @submit.prevent="() => {}">
         <VRow>
           <VCol cols="12" md="6">
@@ -46,7 +41,6 @@ const overwriteModeItems = [
               v-model="wizardData.storage.downloadPath"
               :label="t('setupWizard.storage.downloadPath')"
               :hint="t('setupWizard.storage.downloadPathHint')"
-              persistent-hint
               prepend-inner-icon="mdi-download"
               placeholder="/downloads"
               :error="!wizardData.storage.downloadPath && hasErrors"
@@ -60,7 +54,6 @@ const overwriteModeItems = [
               v-model="wizardData.storage.libraryPath"
               :label="t('setupWizard.storage.libraryPath')"
               :hint="t('setupWizard.storage.libraryPathHint')"
-              persistent-hint
               prepend-inner-icon="mdi-folder-multiple"
               placeholder="/media"
               :error="!wizardData.storage.libraryPath && hasErrors"
@@ -74,7 +67,6 @@ const overwriteModeItems = [
               v-model="wizardData.storage.transferType"
               :label="t('directory.transferType')"
               :hint="t('directory.transferTypeHint')"
-              persistent-hint
               :items="transferTypeItems"
               prepend-inner-icon="mdi-swap-horizontal"
             />
@@ -84,7 +76,6 @@ const overwriteModeItems = [
               v-model="wizardData.storage.overwriteMode"
               :label="t('directory.overwriteMode')"
               :hint="t('directory.overwriteModeHint')"
-              persistent-hint
               :items="overwriteModeItems"
               prepend-inner-icon="mdi-file-replace"
             />
@@ -113,23 +104,5 @@ const overwriteModeItems = [
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 12.5px;
   line-height: 1.45;
-}
-
-.setup-step-alert__title {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.setup-step-alert__desc {
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.setup-step-panel {
-  padding: 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
 }
 </style>

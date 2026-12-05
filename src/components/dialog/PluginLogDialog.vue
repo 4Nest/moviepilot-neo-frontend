@@ -2,6 +2,7 @@
 import type { Plugin } from '@/api/types'
 import LoggingDialogHeader from '@/components/dialog/LoggingDialogHeader.vue'
 import { useI18n } from '@/composables/useChineseText'
+import { resolveLogDownloadUrl, resolveLogWindowUrl } from '@/composables/useScopedLogs'
 import { useDisplay } from 'vuetify'
 
 const LoggingView = defineAsyncComponent(() => import('@/views/system/LoggingView.vue'))
@@ -36,18 +37,19 @@ const visible = computed({
   },
 })
 
-/** 打开当前插件日志的新窗口。 */
+const pluginIdLower = computed(() => props.plugin?.id?.toLowerCase() ?? '')
+const pluginScope = computed(() => (pluginIdLower.value ? `plugin:${pluginIdLower.value}` : 'plugin'))
+const pluginLogfile = computed(() => (pluginIdLower.value ? `plugins/${pluginIdLower.value}.log` : 'scopes/plugin.log'))
+const pluginScopeLabel = computed(() => props.plugin?.plugin_name || props.plugin?.id || undefined)
+
+/** 打开当前插件日志的新窗口（携带插件 `scope` 与兼容 `logfile`）。 */
 function openLoggerWindow() {
-  const url = `${
-    import.meta.env.VITE_API_BASE_URL
-  }system/logging?length=-1&logfile=plugins/${props.plugin?.id?.toLowerCase()}.log`
-  window.open(url, '_blank')
+  window.open(resolveLogWindowUrl(pluginScope.value), '_blank')
 }
 
-/** 下载当前插件日志压缩包。 */
+/** 下载当前插件日志压缩包（使用标准 `plugin:<plugin_id>` 目标）。 */
 function downloadLogger() {
-  const url = `${import.meta.env.VITE_API_BASE_URL}system/logging/download/${props.plugin?.id?.toLowerCase()}`
-  window.open(url, '_blank')
+  window.open(resolveLogDownloadUrl(pluginScope.value), '_blank')
 }
 </script>
 
@@ -63,12 +65,13 @@ function downloadLogger() {
       <VDialogCloseBtn v-model="visible" />
       <LoggingDialogHeader
         :title="t('plugin.logTitle')"
+        :scope-label="pluginScopeLabel"
         @download="downloadLogger"
         @open-window="openLoggerWindow"
       />
       <VDivider />
       <VCardText class="logging-dialog-content pa-0">
-        <LoggingView :key="props.plugin?.id" :logfile="`plugins/${props.plugin?.id?.toLowerCase()}.log`" />
+        <LoggingView :key="props.plugin?.id" :scope="pluginScope" :logfile="pluginLogfile" />
       </VCardText>
     </VCard>
   </VDialog>

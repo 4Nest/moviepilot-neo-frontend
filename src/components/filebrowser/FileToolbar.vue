@@ -348,9 +348,7 @@ const sortIcon = computed(() => {
   return 'mdi-sort-alphabetical-ascending'
 })
 
-const sortLabel = computed(() =>
-  inProps.sort === 'time' ? '按修改时间排序（点击切为按名称）' : '按名称排序（点击切为按时间）',
-)
+const sortLabel = computed(() => (inProps.sort === 'time' ? t('file.sortByTimeToggle') : t('file.sortByNameToggle')))
 
 // 路径变化后将面包屑自动滚到末尾，并退出路径编辑态，确保深层目录优先露出当前目录。
 watch(
@@ -407,23 +405,25 @@ defineExpose({
 
       <!-- 地址栏路径直输态 -->
       <form v-if="isEditingPath" class="file-toolbar__path-editor" @submit.prevent="submitPathEdit">
-        <VIcon icon="mdi-folder-search-outline" size="15" class="file-toolbar__path-editor-icon" />
-        <input
-          ref="pathInputRef"
-          v-model="draftJumpPath"
-          type="text"
-          class="file-toolbar__path-input"
-          data-testid="path-jump-input"
-          placeholder="输入目录路径后按 Enter 跳转，如 /media/Raw/"
-          aria-label="输入目录路径"
-          @keydown.esc.prevent="cancelPathEdit"
-        />
+        <div class="file-toolbar__path-input-wrap">
+          <VIcon icon="mdi-folder-search-outline" size="15" class="file-toolbar__path-editor-icon" />
+          <input
+            ref="pathInputRef"
+            v-model="draftJumpPath"
+            type="text"
+            class="mp-search-field file-toolbar__path-input"
+            data-testid="path-jump-input"
+            :placeholder="t('file.pathInputPlaceholder')"
+            :aria-label="t('file.pathInputLabel')"
+            @keydown.esc.prevent="cancelPathEdit"
+          />
+        </div>
         <button
           type="submit"
           class="file-toolbar__inline-btn file-toolbar__inline-btn--primary"
           data-testid="path-jump-confirm"
-          title="跳转到该路径"
-          aria-label="跳转到该路径"
+          :title="t('file.jumpToPath')"
+          :aria-label="t('file.jumpToPath')"
         >
           <VIcon icon="mdi-check" size="15" />
         </button>
@@ -431,8 +431,8 @@ defineExpose({
           type="button"
           class="file-toolbar__inline-btn"
           data-testid="path-jump-cancel"
-          title="取消编辑"
-          aria-label="取消编辑"
+          :title="t('file.cancelEdit')"
+          :aria-label="t('file.cancelEdit')"
           @click="cancelPathEdit"
         >
           <VIcon icon="mdi-close" size="15" />
@@ -441,15 +441,15 @@ defineExpose({
 
       <!-- / 分隔面包屑路径胶囊 + 编辑直输入口 -->
       <div v-else class="file-toolbar__path-bar">
-        <nav ref="breadcrumbsRef" class="file-toolbar__breadcrumbs" aria-label="文件路径">
+        <nav ref="breadcrumbsRef" class="file-toolbar__breadcrumbs" :aria-label="t('file.filePathNav')">
           <VBtn
             variant="text"
             color="default"
             size="small"
             class="file-toolbar__crumb"
             :class="{ 'file-toolbar__crumb--active': item.path === '/' }"
-            title="根目录"
-            aria-label="根目录"
+            :title="t('file.rootDirectory')"
+            :aria-label="t('file.rootDirectory')"
             @click="changePath(resolveCrumbItem(0))"
           >
             <VIcon icon="mdi-folder-home-outline" size="15" />
@@ -475,8 +475,8 @@ defineExpose({
           type="button"
           class="file-toolbar__inline-btn file-toolbar__edit-path-btn"
           data-testid="path-edit-trigger"
-          title="输入路径跳转"
-          aria-label="输入路径跳转"
+          :title="t('file.enterPathJump')"
+          :aria-label="t('file.enterPathJump')"
           @click="startPathEdit"
         >
           <VIcon icon="mdi-pencil-outline" size="14" />
@@ -498,8 +498,8 @@ defineExpose({
         v-if="pathSegments.length > 0"
         class="file-toolbar__action-btn"
         data-testid="go-up-btn"
-        title="返回上级目录"
-        aria-label="返回上级目录"
+        :title="t('file.parentDirectory')"
+        :aria-label="t('file.parentDirectory')"
         @click="goUp"
       >
         <VIcon icon="mdi-arrow-up" size="17" />
@@ -508,8 +508,8 @@ defineExpose({
         v-if="showNewFolderButton"
         class="file-toolbar__action-btn"
         data-testid="new-folder-btn"
-        title="新建文件夹"
-        aria-label="新建文件夹"
+        :title="t('file.newFolder')"
+        :aria-label="t('file.newFolder')"
         @click="openNewFolderDialog"
       >
         <VIcon icon="mdi-folder-plus-outline" size="17" />
@@ -538,21 +538,21 @@ defineExpose({
           <!-- 当前存储默认打开路径配置区 -->
           <div class="file-default-menu__section">
             <div class="file-default-menu__header">
-              <span class="file-default-menu__title">当前存储默认打开路径</span>
+              <span class="file-default-menu__title">{{ t('file.defaultOpenPathTitle') }}</span>
               <span class="file-default-menu__storage-tag">{{ storageObject?.title || inProps.item.storage }}</span>
             </div>
-            <div class="file-default-menu__status" data-testid="default-path-status">
-              {{ normalizedDefaultPath || '自动（公共下载目录）' }}
+            <div class="file-default-menu__status mp-well" data-testid="default-path-status">
+              {{ normalizedDefaultPath || t('file.defaultOpenPathAuto') }}
             </div>
 
             <form class="file-default-menu__form" @submit.prevent="submitDefaultPath">
               <input
                 v-model="draftDefaultPath"
                 type="text"
-                class="file-default-menu__input"
+                class="mp-search-field file-default-menu__input"
                 data-testid="default-path-input"
-                placeholder="输入默认目录路径，如 /media/Raw/"
-                aria-label="默认打开路径"
+                :placeholder="t('file.defaultOpenPathPlaceholder')"
+                :aria-label="t('file.defaultOpenPathLabel')"
               />
               <button
                 type="submit"
@@ -560,7 +560,7 @@ defineExpose({
                 data-testid="default-path-save"
                 :disabled="!canSaveDraftDefaultPath"
               >
-                {{ savingDefaultPath ? '保存中' : '保存' }}
+                {{ savingDefaultPath ? t('file.saving') : t('common.save') }}
               </button>
             </form>
 
@@ -573,7 +573,7 @@ defineExpose({
                 @click="setCurrentDirAsDefault"
               >
                 <VIcon icon="mdi-home-plus-outline" size="14" />
-                <span>设为当前目录</span>
+                <span>{{ t('file.setAsCurrentDir') }}</span>
               </button>
               <button
                 v-if="normalizedDefaultPath"
@@ -584,7 +584,7 @@ defineExpose({
                 @click="clearDefaultPath"
               >
                 <VIcon icon="mdi-close-circle-outline" size="14" />
-                <span>清除默认路径</span>
+                <span>{{ t('file.clearDefaultPath') }}</span>
               </button>
             </div>
           </div>
@@ -594,34 +594,34 @@ defineExpose({
           <!-- 快捷跳转区 -->
           <div class="file-default-menu__section">
             <div class="file-default-menu__header">
-              <span class="file-default-menu__title">快捷跳转</span>
+              <span class="file-default-menu__title">{{ t('file.quickJump') }}</span>
             </div>
             <div class="file-default-menu__jump-list">
               <button
                 v-if="normalizedDefaultPath"
                 type="button"
-                class="file-default-menu__jump-item"
-                :class="{ 'is-current': currentDirPath === normalizedDefaultPath }"
+                class="mp-selectable-tile file-default-menu__jump-item"
+                :class="{ 'is-current is-selected': currentDirPath === normalizedDefaultPath }"
                 data-testid="quick-jump-default"
                 @click="handleQuickJump(normalizedDefaultPath)"
               >
                 <VIcon icon="mdi-home-outline" size="15" class="file-default-menu__jump-icon is-primary" />
                 <span class="file-default-menu__jump-body">
-                  <span class="file-default-menu__jump-label">默认路径</span>
+                  <span class="file-default-menu__jump-label">{{ t('file.defaultPath') }}</span>
                   <span class="file-default-menu__jump-path">{{ normalizedDefaultPath }}</span>
                 </span>
               </button>
 
               <button
                 type="button"
-                class="file-default-menu__jump-item"
-                :class="{ 'is-current': currentDirPath === '/' }"
+                class="mp-selectable-tile file-default-menu__jump-item"
+                :class="{ 'is-current is-selected': currentDirPath === '/' }"
                 data-testid="quick-jump-root"
                 @click="handleQuickJump('/')"
               >
                 <VIcon icon="mdi-folder-home-outline" size="15" class="file-default-menu__jump-icon" />
                 <span class="file-default-menu__jump-body">
-                  <span class="file-default-menu__jump-label">根目录</span>
+                  <span class="file-default-menu__jump-label">{{ t('file.rootDirectory') }}</span>
                   <span class="file-default-menu__jump-path">/</span>
                 </span>
               </button>
@@ -630,8 +630,8 @@ defineExpose({
                 v-for="dir in quickDirectories"
                 :key="`${dir.kind}-${dir.path}`"
                 type="button"
-                class="file-default-menu__jump-item"
-                :class="{ 'is-current': currentDirPath === dir.path }"
+                class="mp-selectable-tile file-default-menu__jump-item"
+                :class="{ 'is-current is-selected': currentDirPath === dir.path }"
                 data-testid="quick-jump-directory"
                 @click="handleQuickJump(dir.path)"
               >
@@ -659,7 +659,7 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   padding: 0 12px;
-  border-block-end: 1px solid var(--mp-border-subtle);
+  border-block-end: 1px solid var(--mp-hairline);
   background: rgb(var(--v-theme-surface));
   block-size: 48px;
   gap: 8px;
@@ -679,9 +679,9 @@ defineExpose({
   flex-shrink: 0;
   align-items: center;
   padding: 0 9px !important;
-  border: 1px solid var(--mp-border-subtle) !important;
-  border-radius: 7px !important;
-  background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.04)) !important;
+  border: 0 !important;
+  border-radius: var(--app-control-radius) !important;
+  background: var(--mp-tile-bg) !important;
   block-size: 28px !important;
   color: rgb(var(--v-theme-on-surface)) !important;
   font-size: 12.5px !important;
@@ -693,8 +693,7 @@ defineExpose({
 }
 
 .file-toolbar__storage-pill:hover {
-  border-color: var(--mp-border-hover) !important;
-  background: rgba(var(--v-theme-on-surface), 0.065) !important;
+  background: var(--mp-tile-hover-bg) !important;
 }
 
 .file-toolbar__storage-pill--static {
@@ -768,28 +767,35 @@ defineExpose({
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  padding: 0 4px 0 8px;
-  border: 1px solid rgba(var(--v-theme-primary), 0.5);
-  border-radius: 7px;
-  background: rgb(var(--v-theme-surface));
-  block-size: 30px;
   gap: 4px;
   min-inline-size: 0;
 }
 
+.file-toolbar__path-input-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-inline-size: 0;
+}
+
 .file-toolbar__path-editor-icon {
-  flex-shrink: 0;
+  position: absolute;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  inset-inline-start: 9px;
+  pointer-events: none;
+}
+
+.file-toolbar__path-input-wrap:focus-within .file-toolbar__path-editor-icon {
   color: rgb(var(--v-theme-primary));
 }
 
 .file-toolbar__path-input {
-  flex: 1 1 auto;
-  border: none;
-  background: transparent;
-  color: rgb(var(--v-theme-on-surface));
+  inline-size: 100%;
+  block-size: 30px;
   font-size: 12.5px;
   min-inline-size: 0;
-  outline: none;
+  padding-inline-start: 28px;
 }
 
 .file-toolbar__inline-btn {
@@ -798,29 +804,35 @@ defineExpose({
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: none;
-  border-radius: 6px;
+  border: 0;
+  border-radius: var(--app-control-radius);
   background: transparent;
-  block-size: 24px;
-  color: rgba(var(--v-theme-on-surface), 0.56);
+  block-size: 26px;
+  color: rgba(var(--v-theme-on-surface), 0.62);
   cursor: pointer;
-  inline-size: 24px;
+  inline-size: 26px;
   transition:
-    background-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 }
 
 .file-toolbar__inline-btn:hover {
-  background: rgba(var(--v-theme-on-surface), 0.06);
+  background: var(--mp-tile-hover-bg);
   color: rgb(var(--v-theme-on-surface));
 }
 
+.file-toolbar__inline-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
+  outline: none;
+}
+
 .file-toolbar__inline-btn--primary {
+  background: rgba(var(--v-theme-primary), 0.12);
   color: rgb(var(--v-theme-primary));
 }
 
 .file-toolbar__inline-btn--primary:hover {
-  background: rgba(var(--v-theme-primary), 0.12);
+  background: rgba(var(--v-theme-primary), 0.2);
   color: rgb(var(--v-theme-primary));
 }
 
@@ -845,7 +857,7 @@ defineExpose({
   justify-content: center;
   padding: 0 !important;
   border: 1px solid transparent;
-  border-radius: 7px !important;
+  border-radius: var(--app-control-radius) !important;
   background: transparent;
   block-size: 30px !important;
   color: rgba(var(--v-theme-on-surface), 0.68) !important;
@@ -853,19 +865,24 @@ defineExpose({
   inline-size: 30px !important;
   min-inline-size: 30px !important;
   transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 }
 
 .file-toolbar__action-btn:hover {
-  background: rgba(var(--v-theme-on-surface), 0.06) !important;
+  background: var(--mp-tile-hover-bg) !important;
   color: rgb(var(--v-theme-on-surface)) !important;
 }
 
+.file-toolbar__action-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
+  outline: none;
+}
+
 .file-toolbar__home-btn.is-active {
-  border-color: rgba(var(--v-theme-primary), 0.35) !important;
-  background: rgba(var(--v-theme-primary), 0.12) !important;
+  border-color: var(--mp-tile-selected-border) !important;
+  background: var(--mp-tile-selected-bg) !important;
   color: rgb(var(--v-theme-primary)) !important;
 }
 
@@ -875,10 +892,10 @@ defineExpose({
 
 /* ===== 默认打开路径与快捷目录 Popover ===== */
 .file-default-menu {
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
+  border: var(--app-overlay-border);
+  border-radius: var(--app-overlay-radius);
   background: rgb(var(--v-theme-surface));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--app-overlay-shadow);
   color: rgb(var(--v-theme-on-surface));
   inline-size: min(328px, calc(100vw - 24px));
 }
@@ -903,19 +920,16 @@ defineExpose({
 
 .file-default-menu__storage-tag {
   padding: 1px 6px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 6px;
-  background: rgba(var(--v-theme-on-surface), 0.04);
+  background: var(--mp-tile-bg);
   color: rgba(var(--v-theme-on-surface), 0.72);
   font-size: 11px;
   font-weight: 500;
 }
 
 .file-default-menu__status {
-  padding: 6px 8px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 7px;
-  background: rgba(var(--v-theme-on-surface), 0.025);
+  padding: 6px 9px;
+  border-radius: 8px;
   color: rgba(var(--v-theme-on-surface), 0.84);
   font-size: 12px;
   line-height: 1.4;
@@ -933,39 +947,37 @@ defineExpose({
 
 .file-default-menu__input {
   flex: 1 1 auto;
-  padding: 0 8px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 7px;
-  background: rgb(var(--v-theme-surface));
-  block-size: 30px;
-  color: rgb(var(--v-theme-on-surface));
+  block-size: 32px;
   font-size: 12.5px;
   min-inline-size: 0;
-  outline: none;
-  transition: border-color 0.14s ease;
-}
-
-.file-default-menu__input:focus {
-  border-color: rgba(var(--v-theme-primary), 0.65);
 }
 
 .file-default-menu__save-btn {
   flex-shrink: 0;
-  padding: 0 10px;
-  border: 1px solid rgba(var(--v-theme-primary), 0.45);
-  border-radius: 7px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--app-control-radius);
   background: rgb(var(--v-theme-primary));
-  block-size: 30px;
+  block-size: 32px;
   color: rgb(var(--v-theme-on-primary));
   cursor: pointer;
   font-size: 12px;
   font-weight: 500;
-  transition: opacity 0.14s ease;
+  transition: opacity 0.16s var(--mp-motion-ease-standard);
+}
+
+.file-default-menu__save-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.35);
+  outline: none;
 }
 
 .file-default-menu__save-btn:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+.file-default-menu__save-btn:not(:disabled):hover {
+  opacity: 0.92;
 }
 
 .file-default-menu__quick-ops {
@@ -977,10 +989,10 @@ defineExpose({
 .file-default-menu__op-btn {
   display: inline-flex;
   align-items: center;
-  padding: 0 9px;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 7px;
-  background: transparent;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--app-control-radius);
+  background: var(--mp-tile-bg);
   block-size: 28px;
   color: rgba(var(--v-theme-on-surface), 0.8);
   cursor: pointer;
@@ -988,28 +1000,31 @@ defineExpose({
   font-weight: 500;
   gap: 4px;
   transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
+}
+
+.file-default-menu__op-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
+  outline: none;
 }
 
 .file-default-menu__op-btn--primary:not(:disabled) {
-  border-color: rgba(var(--v-theme-primary), 0.35);
-  background: rgba(var(--v-theme-primary), 0.1);
+  background: rgba(var(--v-theme-primary), 0.12);
   color: rgb(var(--v-theme-primary));
 }
 
 .file-default-menu__op-btn--primary:not(:disabled):hover {
-  background: rgba(var(--v-theme-primary), 0.16);
+  background: rgba(var(--v-theme-primary), 0.2);
 }
 
 .file-default-menu__op-btn--danger:not(:disabled) {
-  border-color: rgba(var(--v-theme-error), 0.3);
+  background: rgba(var(--v-theme-error), 0.1);
   color: rgb(var(--v-theme-error));
 }
 
 .file-default-menu__op-btn--danger:not(:disabled):hover {
-  background: rgba(var(--v-theme-error), 0.08);
+  background: rgba(var(--v-theme-error), 0.18);
 }
 
 .file-default-menu__op-btn:disabled {
@@ -1018,14 +1033,14 @@ defineExpose({
 }
 
 .file-default-menu__divider {
-  background: var(--mp-border-subtle);
+  background: var(--mp-hairline);
   block-size: 1px;
 }
 
 .file-default-menu__jump-list {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   max-block-size: 220px;
   overflow-y: auto;
 }
@@ -1034,25 +1049,16 @@ defineExpose({
   display: flex;
   align-items: flex-start;
   padding: 6px 8px;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--app-control-radius);
   background: transparent;
   color: rgb(var(--v-theme-on-surface));
-  cursor: pointer;
   gap: 8px;
   text-align: start;
-  transition:
-    background-color 0.14s ease,
-    border-color 0.14s ease;
 }
 
-.file-default-menu__jump-item:hover {
-  background: rgba(var(--v-theme-on-surface), 0.05);
-}
-
-.file-default-menu__jump-item.is-current {
-  border-color: rgba(var(--v-theme-primary), 0.28);
-  background: rgba(var(--v-theme-primary), 0.08);
+.file-default-menu__jump-item:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.32);
+  outline: none;
 }
 
 .file-default-menu__jump-icon {
@@ -1123,7 +1129,7 @@ defineExpose({
     min-inline-size: 30px !important;
   }
 
-  .file-toolbar__path-editor {
+  .file-toolbar__path-input {
     block-size: 32px;
   }
 
@@ -1132,15 +1138,15 @@ defineExpose({
     align-items: center;
     justify-content: flex-end;
     padding-block-start: 6px;
-    border-block-start: 1px solid var(--mp-border-subtle);
+    border-block-start: 1px solid var(--mp-hairline);
     inline-size: 100%;
     gap: 6px;
   }
 
   .file-toolbar__action-btn {
-    border: 1px solid var(--mp-border-subtle) !important;
-    border-radius: 8px !important;
-    background: rgba(var(--v-theme-on-surface), 0.03) !important;
+    border: 0 !important;
+    border-radius: var(--app-control-radius) !important;
+    background: var(--mp-tile-bg) !important;
     block-size: 34px !important;
     inline-size: 34px !important;
     min-inline-size: 34px !important;

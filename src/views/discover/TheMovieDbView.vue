@@ -371,8 +371,8 @@ onUnmounted(() => {
       <button
         v-if="isDateDescSort"
         type="button"
-        class="discover-upcoming-chip"
-        :class="{ 'discover-upcoming-chip--active': includeUpcoming }"
+        class="mp-toggle-pill discover-upcoming-chip"
+        :class="{ 'is-active': includeUpcoming }"
         :aria-pressed="includeUpcoming"
         data-testid="tmdb-include-upcoming"
         @click="includeUpcoming = !includeUpcoming"
@@ -473,25 +473,26 @@ onUnmounted(() => {
         @end="handleVoteAverageEnd"
         @keyup="handleSliderKeyup"
       />
-      <div class="discover-vote-count" title="最低评价人数">
+      <div class="discover-vote-count" :title="t('tmdb.minVoteCount')">
         <span class="discover-vote-count__label" aria-hidden="true">
           <VIcon icon="mdi-account-check-outline" size="13" />
-          <span>人数≥</span>
+          <span>{{ t('tmdb.voteCountPrefix') }}</span>
         </span>
         <VTextField
           :model-value="voteCountInput"
-          aria-label="最低评价人数"
-          variant="outlined"
+          :aria-label="t('tmdb.minVoteCount')"
+          variant="solo-filled"
+          flat
           width="4.5rem"
           density="compact"
           type="number"
           min="0"
-          class="discover-vote-input"
+          class="mp-search-field discover-vote-input"
           hide-details
           single-line
           @update:model-value="handleVoteCountUpdate"
         />
-        <VTooltip activator="parent" location="top">最低评价人数</VTooltip>
+        <VTooltip activator="parent" location="top">{{ t('tmdb.minVoteCount') }}</VTooltip>
       </div>
     </div>
   </div>
@@ -570,36 +571,11 @@ onUnmounted(() => {
 }
 
 .discover-upcoming-chip {
-  display: inline-flex;
   flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.14));
   border-radius: 6px;
-  background-color: transparent;
-  block-size: 26px;
-  color: rgba(var(--v-theme-on-surface), 0.68);
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  padding-inline: 8px;
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease;
-  white-space: nowrap;
 }
 
-.discover-upcoming-chip:hover {
-  border-color: rgba(var(--v-theme-on-surface), 0.24);
-  background-color: rgba(var(--v-theme-on-surface), 0.05);
-}
-
-.discover-upcoming-chip--active {
-  border-color: rgba(var(--v-theme-primary), 0.28);
-  background-color: rgba(var(--v-theme-primary), 0.12);
-  color: rgb(var(--v-theme-primary));
+.discover-upcoming-chip.is-active {
   font-weight: 600;
 }
 

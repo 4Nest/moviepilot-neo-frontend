@@ -94,11 +94,6 @@ onBeforeUnmount(() => {
 <template>
   <VCard class="dashboard-system-card dashboard-grid-fill">
     <VCardItem class="dashboard-system-heading">
-      <template #prepend>
-        <span class="dashboard-system-icon" aria-hidden="true">
-          <VIcon icon="mdi-server-outline" size="18" />
-        </span>
-      </template>
       <VCardTitle>{{ t('dashboard.systemInfo.title') }}</VCardTitle>
     </VCardItem>
     <VCardText class="dashboard-system-content">
@@ -138,18 +133,6 @@ onBeforeUnmount(() => {
   padding: 14px 16px 8px;
 }
 
-.dashboard-system-icon {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background-color: rgba(var(--v-theme-primary), 0.1);
-  block-size: 34px;
-  color: rgb(var(--v-theme-primary));
-  inline-size: 34px;
-  margin-inline-end: 10px;
-}
-
 .dashboard-system-content {
   display: flex;
   flex: 1 1 auto;
@@ -177,7 +160,7 @@ onBeforeUnmount(() => {
 }
 
 .dashboard-system-grid > div + div {
-  border-inline-start: 1px solid var(--mp-border-subtle);
+  border-inline-start: 1px solid var(--mp-hairline);
 }
 
 .dashboard-system-grid dt,
@@ -203,7 +186,7 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   gap: 8px;
   margin-block-start: auto;
   padding-block-start: 8px;
@@ -235,7 +218,7 @@ onBeforeUnmount(() => {
   }
 
   .dashboard-system-grid > div + div {
-    border-block-start: 1px solid var(--mp-border-subtle);
+    border-block-start: 1px solid var(--mp-hairline);
     border-inline-start: 0;
     padding-block-start: 6px;
   }

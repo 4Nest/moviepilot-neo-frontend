@@ -195,12 +195,12 @@ onMounted(() => {
         <VCardSubtitle>{{ props.notification.name }}</VCardSubtitle>
       </VCardItem>
       <VDialogCloseBtn v-model="notificationInfoDialog" />
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body">
         <VForm class="mp-form-sections">
           <!-- 状态与通知类型分组卡片 -->
           <section class="mp-form-section">
-            <div class="mp-settings-card">
+            <div class="mp-well mp-channel-header-well">
               <div class="mp-setting-row">
                 <VSwitch
                   v-model="notificationInfo.enabled"
@@ -216,10 +216,10 @@ onMounted(() => {
                   v-model="notificationInfo.switchs"
                   :items="notificationTypes"
                   :label="t('notification.type')"
-                  :hint="t('notification.typeHint')"
                   multiple
                   clearable
                   chips
+                  hide-details
                   prepend-inner-icon="mdi-bell-outline"
                 />
               </div>
@@ -228,7 +228,7 @@ onMounted(() => {
 
           <template v-if="notificationInfo.type == 'wechat'">
             <section class="mp-form-section">
-              <div class="mp-settings-card">
+              <div class="mp-well mp-channel-toggle-well">
                 <div class="mp-setting-row" :title="t('notification.wechat.useBotModeHint')">
                   <VSwitch
                     v-model="isWechatBotMode"
@@ -248,8 +248,6 @@ onMounted(() => {
                   <VTextField
                     v-model="notificationInfo.name"
                     :label="t('notification.name')"
-                    :placeholder="t('notification.name')"
-                    :hint="t('notification.nameHint')"
                     prepend-inner-icon="mdi-label"
                   />
                 </VCol>
@@ -258,7 +256,6 @@ onMounted(() => {
                     <VTextField
                       v-model="notificationInfo.config.WECHAT_BOT_ID"
                       :label="t('notification.wechat.botId')"
-                      :hint="t('notification.wechat.botIdHint')"
                       prepend-inner-icon="mdi-robot"
                     />
                   </VCol>
@@ -267,7 +264,6 @@ onMounted(() => {
                       v-model="notificationInfo.config.WECHAT_BOT_SECRET"
                       type="password"
                       :label="t('notification.wechat.botSecret')"
-                      :hint="t('notification.wechat.botSecretHint')"
                       prepend-inner-icon="mdi-key"
                     />
                   </VCol>
@@ -293,7 +289,6 @@ onMounted(() => {
                       v-model="notificationInfo.config.WECHAT_ADMINS"
                       :label="t('notification.wechat.admins')"
                       :placeholder="t('notification.wechat.adminsPlaceholder')"
-                      :hint="t('notification.wechat.adminsHint')"
                       prepend-inner-icon="mdi-account-supervisor"
                     />
                   </VCol>
@@ -303,7 +298,6 @@ onMounted(() => {
                     <VTextField
                       v-model="notificationInfo.config.WECHAT_CORPID"
                       :label="t('notification.wechat.corpId')"
-                      :hint="t('notification.wechat.corpIdHint')"
                       prepend-inner-icon="mdi-domain"
                     />
                   </VCol>
@@ -311,7 +305,6 @@ onMounted(() => {
                     <VTextField
                       v-model="notificationInfo.config.WECHAT_APP_ID"
                       :label="t('notification.wechat.appId')"
-                      :hint="t('notification.wechat.appIdHint')"
                       prepend-inner-icon="mdi-application"
                     />
                   </VCol>
@@ -320,7 +313,6 @@ onMounted(() => {
                       v-model="notificationInfo.config.WECHAT_APP_SECRET"
                       type="password"
                       :label="t('notification.wechat.appSecret')"
-                      :hint="t('notification.wechat.appSecretHint')"
                       prepend-inner-icon="mdi-key"
                     />
                   </VCol>
@@ -355,7 +347,6 @@ onMounted(() => {
                       v-model="notificationInfo.config.WECHAT_ADMINS"
                       :label="t('notification.wechat.admins')"
                       :placeholder="t('notification.wechat.adminsPlaceholder')"
-                      :hint="t('notification.wechat.adminsHint')"
                       prepend-inner-icon="mdi-account-supervisor"
                     />
                   </VCol>
@@ -370,8 +361,6 @@ onMounted(() => {
                 <VTextField
                   v-model="notificationInfo.name"
                   :label="t('notification.name')"
-                  :placeholder="t('notification.name')"
-                  :hint="t('notification.nameHint')"
                   prepend-inner-icon="mdi-label"
                 />
               </VCol>
@@ -406,7 +395,6 @@ onMounted(() => {
                   v-model="notificationInfo.config.TELEGRAM_ADMINS"
                   :label="t('notification.telegram.admins')"
                   :placeholder="t('notification.telegram.adminsPlaceholder')"
-                  :hint="t('notification.telegram.adminsHint')"
                   prepend-inner-icon="mdi-account-supervisor"
                 />
               </VCol>
@@ -415,7 +403,6 @@ onMounted(() => {
                   v-model="notificationInfo.config.API_URL"
                   :label="t('notification.telegram.apiUrl')"
                   :placeholder="t('notification.telegram.apiUrlPlaceholder')"
-                  :hint="t('notification.telegram.apiUrlHint')"
                   prepend-inner-icon="mdi-web"
                 />
               </VCol>
@@ -428,8 +415,6 @@ onMounted(() => {
                 <VTextField
                   v-model="notificationInfo.name"
                   :label="t('notification.name')"
-                  :placeholder="t('notification.name')"
-                  :hint="t('notification.nameHint')"
                   prepend-inner-icon="mdi-label"
                 />
               </VCol>
@@ -443,7 +428,7 @@ onMounted(() => {
                 />
               </VCol>
               <VCol cols="12">
-                <VExpansionPanels v-model="appPushManualPanel" variant="accordion" class="mp-expansion-panel">
+                <VExpansionPanels v-model="appPushManualPanel" variant="accordion" flat class="mp-expansion-panel">
                   <VExpansionPanel value="manual" :title="t('notification.apppush.manual')">
                     <VExpansionPanelText>
                       <VTextField
@@ -459,12 +444,15 @@ onMounted(() => {
                 </VExpansionPanels>
               </VCol>
               <VCol cols="12">
-                <VAlert type="info" variant="tonal" density="compact">{{ t('notification.apppush.hint') }}</VAlert>
+                <div class="mp-inline-note mp-inline-note--info">
+                  <VIcon icon="mdi-information-outline" size="18" />
+                  <span>{{ t('notification.apppush.hint') }}</span>
+                </div>
               </VCol>
               <VCol v-if="appPushCanRotate" cols="12">
                 <VBtn
                   color="default"
-                  variant="outlined"
+                  variant="tonal"
                   size="small"
                   :loading="appPushRotating"
                   prepend-icon="mdi-key-change"
@@ -477,11 +465,11 @@ onMounted(() => {
           </section>
         </VForm>
       </VCardText>
-      <VDivider />
+      <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VBtn
           color="default"
-          variant="outlined"
+          variant="tonal"
           size="small"
           :loading="testing"
           prepend-icon="mdi-send-check-outline"
@@ -526,13 +514,24 @@ onMounted(() => {
   row-gap: 6px;
 }
 
+.mp-channel-header-well {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.mp-channel-toggle-well {
+  padding: 10px 14px;
+}
+
 .mp-expansion-panel {
   overflow: hidden;
-  border: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.1));
   border-radius: 10px !important;
 
   :deep(.v-expansion-panel) {
-    background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.02));
+    border: 0 !important;
+    background: var(--mp-surface-recessed);
   }
 }
 

@@ -29,7 +29,6 @@ const SystemSettings = ref<any>({
   Basic: {
     SEARCH_MULTIPLE_NAME: false,
     SEARCH_RESOURCE_PAGES: 3,
-    DOWNLOAD_SUBTITLE: false,
     TORRENT_TAG: 'MOVIEPILOT',
   },
 })
@@ -105,6 +104,15 @@ async function querySelectedSites() {
     selectedSites.value = Array.isArray(result.data?.value) ? result.data.value : []
   } catch (error) {
     console.log(error)
+  }
+}
+
+// 切换单个站点的默认搜索勾选态
+function toggleSelectedSite(siteId: number) {
+  if (selectedSites.value.includes(siteId)) {
+    selectedSites.value = selectedSites.value.filter(id => id !== siteId)
+  } else {
+    selectedSites.value = [...selectedSites.value, siteId]
   }
 }
 
@@ -314,20 +322,6 @@ useSilentSettingRefresh(
                   color="primary"
                   density="compact"
                   inset
-                  persistent-hint
-                />
-              </div>
-            </VCol>
-            <VCol cols="12" md="6">
-              <div class="mp-switch-card" :title="t('setting.search.downloadSubtitleHint')">
-                <VSwitch
-                  v-model="SystemSettings.Basic.DOWNLOAD_SUBTITLE"
-                  :label="t('setting.search.downloadSubtitle')"
-                  :hint="t('setting.search.downloadSubtitleHint')"
-                  color="primary"
-                  density="compact"
-                  inset
-                  persistent-hint
                 />
               </div>
             </VCol>
@@ -373,19 +367,25 @@ useSilentSettingRefresh(
         </template>
       </VCardItem>
       <VCardText>
-        <VChipGroup v-if="allSites.length > 0" v-model="selectedSites" column multiple>
-          <VChip
+        <div
+          v-if="allSites.length > 0"
+          class="mp-site-tile-grid"
+          role="group"
+          :aria-label="t('setting.search.downloadSite')"
+        >
+          <button
             v-for="site in allSites"
             :key="site.id"
-            :color="selectedSites.includes(site.id) ? 'primary' : undefined"
-            :variant="selectedSites.includes(site.id) ? 'tonal' : 'outlined'"
-            rounded="lg"
-            filter
-            :value="site.id"
+            type="button"
+            class="mp-selectable-tile mp-site-tile"
+            :class="{ 'is-selected': selectedSites.includes(site.id) }"
+            :aria-pressed="selectedSites.includes(site.id)"
+            @click="toggleSelectedSite(site.id)"
           >
-            {{ site.name }}
-          </VChip>
-        </VChipGroup>
+            <VIcon v-if="selectedSites.includes(site.id)" icon="mdi-check" size="14" class="mp-site-tile__check" />
+            <span>{{ site.name }}</span>
+          </button>
+        </div>
         <div v-else class="mp-empty-hint">
           <VIcon icon="mdi-radar" size="16" class="mp-empty-hint__icon" />
           <span>暂无可用站点，请先在「站点管理」中添加并启用站点</span>
@@ -396,7 +396,7 @@ useSilentSettingRefresh(
             type="submit"
             size="small"
             color="primary"
-            variant="flat"
+            variant="tonal"
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingSites"
@@ -413,22 +413,28 @@ useSilentSettingRefresh(
 </template>
 
 <style scoped>
-.mp-empty-hint {
+.mp-site-tile-grid {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 14px;
-  border: 1px dashed var(--mp-border-card);
-  border-radius: 8px;
-  background: var(--mp-item-bg);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12.5px;
-  gap: 5px;
-  line-height: 1.5;
+  gap: 8px;
 }
 
-.mp-empty-hint__icon {
-  color: rgba(var(--v-theme-on-surface), 0.45);
+.mp-site-tile {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  color: rgba(var(--v-theme-on-surface), 0.8);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.mp-site-tile.is-selected {
+  color: rgb(var(--v-theme-primary));
+}
+
+.mp-site-tile__check {
+  flex-shrink: 0;
 }
 </style>

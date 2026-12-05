@@ -151,8 +151,9 @@ watch(
 .rejected-torrent-card,
 .rejected-torrent-row {
   border: 1px solid var(--mp-border-subtle);
-  border-radius: 10px !important;
+  border-radius: var(--app-surface-radius) !important;
   background: var(--mp-item-bg) !important;
+  box-shadow: var(--app-card-rest-shadow) !important;
   color: rgba(var(--v-theme-on-surface), 0.72);
   transition: border-color 0.16s ease;
 }
@@ -173,9 +174,8 @@ watch(
   align-items: center;
   justify-content: center;
   padding: 5px 4px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.03);
+  background: var(--mp-surface-recessed);
   gap: 3px;
   inline-size: 52px;
 }
@@ -195,10 +195,8 @@ watch(
 
 .rejected-torrent-site-img {
   flex-shrink: 0;
-  padding: 2px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 4px;
-  background: rgba(255, 255, 255, 0.14);
+  background: transparent;
   block-size: 18px;
   inline-size: 18px;
   object-fit: contain;

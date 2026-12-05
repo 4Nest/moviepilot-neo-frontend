@@ -94,7 +94,7 @@ onMounted(async () => {
           <VStepper
             v-else
             v-model="currentStep"
-            class="setup-stepper elevation-0"
+            class="setup-stepper app-surface-borderless elevation-0"
             flat
             alt-labels
             :mobile="display.smAndDown.value"
@@ -164,7 +164,7 @@ onMounted(async () => {
                   v-if="currentStep !== 1"
                   size="small"
                   color="secondary"
-                  variant="outlined"
+                  variant="tonal"
                   rounded="lg"
                   prepend-icon="mdi-chevron-left"
                   class="setup-wizard-btn"
@@ -226,7 +226,7 @@ onMounted(async () => {
   position: sticky;
   z-index: 2000;
   background-color: rgb(var(--v-theme-surface));
-  border-block-end: 1px solid var(--mp-border-subtle);
+  border-block-end: 1px solid var(--mp-hairline);
   inset-block-start: 0;
   padding-block: calc(13px + env(safe-area-inset-top, 0px)) 13px;
   padding-inline: 21px;
@@ -303,8 +303,13 @@ onMounted(async () => {
   font-size: 13px;
 }
 
+.setup-stepper {
+  border: none !important;
+  background: transparent;
+}
+
 .setup-stepper__header {
-  border-block-end: 1px solid var(--mp-border-subtle);
+  border-block-end: 1px solid var(--mp-hairline);
 }
 
 .setup-stepper__label {
@@ -321,7 +326,7 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   padding: 13px 21px;
-  border-block-start: 1px solid var(--mp-border-subtle);
+  border-block-start: 1px solid var(--mp-hairline);
   gap: 13px;
 }
 

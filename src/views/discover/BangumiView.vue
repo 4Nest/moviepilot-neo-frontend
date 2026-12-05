@@ -105,11 +105,11 @@ watch([mode, selectedWeekday, filterParams], () => {
       <div class="discover-filter-label">
         <VLabel>{{ t('bangumi.mode') }}</VLabel>
       </div>
-      <div class="discover-mode-switch" role="tablist" :aria-label="t('bangumi.mode')">
+      <div class="mp-pill-strip discover-mode-switch" role="tablist" :aria-label="t('bangumi.mode')">
         <button
           type="button"
-          class="discover-mode-btn"
-          :class="{ 'discover-mode-btn--active': mode === 'index' }"
+          class="mp-toggle-pill discover-mode-btn"
+          :class="{ 'is-active': mode === 'index' }"
           :aria-pressed="mode === 'index'"
           @click="mode = 'index'"
         >
@@ -117,8 +117,8 @@ watch([mode, selectedWeekday, filterParams], () => {
         </button>
         <button
           type="button"
-          class="discover-mode-btn"
-          :class="{ 'discover-mode-btn--active': mode === 'calendar' }"
+          class="mp-toggle-pill discover-mode-btn"
+          :class="{ 'is-active': mode === 'calendar' }"
           :aria-pressed="mode === 'calendar'"
           @click="mode = 'calendar'"
         >
@@ -246,47 +246,17 @@ watch([mode, selectedWeekday, filterParams], () => {
 }
 
 .discover-mode-switch {
-  display: inline-flex;
-  align-items: center;
   gap: 5px;
 }
 
 .discover-mode-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid transparent;
   border-radius: 6px;
-  background-color: transparent;
-  block-size: 26px;
-  color: rgba(var(--v-theme-on-surface), 0.72);
-  cursor: pointer;
   font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
   padding-inline: 10px;
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease;
-  white-space: nowrap;
 }
 
-.discover-mode-btn:hover {
-  background-color: rgba(var(--v-theme-on-surface), 0.05);
-  color: rgba(var(--v-theme-on-surface), 0.92);
-}
-
-.discover-mode-btn--active {
-  border-color: rgba(var(--v-theme-primary), 0.24);
-  background-color: rgba(var(--v-theme-primary), 0.14);
-  color: rgb(var(--v-theme-primary));
+.discover-mode-btn.is-active {
   font-weight: 600;
-}
-
-.discover-mode-btn--active:hover {
-  background-color: rgba(var(--v-theme-primary), 0.18);
-  color: rgb(var(--v-theme-primary));
 }
 
 .discover-filter-label {

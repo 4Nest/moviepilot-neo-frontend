@@ -149,7 +149,7 @@ onMounted(() => {
     </div>
 
     <!-- 快速预设 -->
-    <div class="setup-step-panel mb-3">
+    <div class="mp-section setup-step-panel">
       <div class="setup-panel-head">
         <div class="setup-panel-title">
           <VIcon icon="mdi-flash-outline" size="16" class="me-1" />
@@ -163,7 +163,7 @@ onMounted(() => {
           v-for="(preset, key) in presetConfigs"
           :key="key"
           type="button"
-          class="setup-preset-card"
+          class="mp-selectable-tile setup-preset-card"
           :class="{ 'is-selected': selectedPreset === key }"
           @click="selectPreset(key)"
         >
@@ -177,7 +177,7 @@ onMounted(() => {
     </div>
 
     <!-- 个性化选项 -->
-    <div class="setup-step-panel">
+    <div class="mp-section setup-step-panel setup-step-panel--divided">
       <div class="setup-panel-head">
         <div class="setup-panel-title">
           <VIcon icon="mdi-tune-variant" size="16" class="me-1" />
@@ -197,7 +197,6 @@ onMounted(() => {
                 color="primary"
                 density="compact"
                 inset
-                persistent-hint
                 @update:model-value="updateWizardData"
               />
             </div>
@@ -211,7 +210,6 @@ onMounted(() => {
                 color="primary"
                 density="compact"
                 inset
-                persistent-hint
                 @update:model-value="updateWizardData"
               />
             </div>
@@ -242,11 +240,9 @@ onMounted(() => {
   line-height: 1.45;
 }
 
-.setup-step-panel {
-  padding: 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
+.setup-step-panel--divided {
+  border-block-start: 1px solid var(--mp-hairline);
+  padding-block-start: 18px;
 }
 
 .setup-panel-head {
@@ -280,34 +276,16 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
   padding: 13px 12px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.02);
-  cursor: pointer;
   gap: 6px;
   text-align: center;
-  transition:
-    border-color 0.16s ease,
-    background-color 0.16s ease;
-}
-
-.setup-preset-card:hover {
-  border-color: var(--mp-border-hover);
-  background: rgba(var(--v-theme-on-surface), 0.04);
-}
-
-.setup-preset-card.is-selected {
-  border-color: rgba(var(--v-theme-primary), 0.65);
-  background: rgba(var(--v-theme-primary), 0.08);
 }
 
 .setup-preset-card__icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
-  background: rgba(var(--v-theme-on-surface), 0.045);
+  background: var(--mp-surface-recessed);
   block-size: 36px;
   color: rgba(var(--v-theme-on-surface), 0.78);
   inline-size: 36px;

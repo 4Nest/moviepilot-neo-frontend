@@ -5,6 +5,8 @@ import { useI18n } from '@/composables/useChineseText'
 interface Props {
   /** 弹窗标题。 */
   title: string
+  /** 当前激活的日志板块或插件标签（可选）。 */
+  scopeLabel?: string
 }
 
 defineProps<Props>()
@@ -25,6 +27,9 @@ const { t } = useI18n()
       <span class="logging-dialog-title__main">
         <VIcon icon="mdi-file-document" class="me-2 flex-shrink-0" />
         <span class="text-truncate">{{ title }}</span>
+        <VChip v-if="scopeLabel" size="x-small" color="primary" variant="tonal" class="logging-dialog-scope-chip ms-2">
+          {{ scopeLabel }}
+        </VChip>
       </span>
       <span class="logging-dialog-title__actions">
         <button

@@ -62,9 +62,60 @@ describe('AccountSettingSubscribe', () => {
       expect(mocks.apiPost).toHaveBeenCalledWith(
         'system/env',
         expect.objectContaining({
+          LOCAL_EXISTS_SEARCH: true,
           SUBSCRIBE_MODE: 'spider',
         }),
       )
     })
+  })
+
+  it('disables saving and shows an alert when loadSystemSettings fails to prevent overwriting system/env', async () => {
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'system/env') return Promise.reject({ response: { data: { message: '环境变量读取失败' } } })
+      if (url === 'site/') return Promise.resolve([])
+      return Promise.resolve({ success: true, data: { value: [] } })
+    })
+
+    await renderWithProviders(AccountSettingSubscribe)
+
+    expect(await screen.findByTestId('subscribe-setting-load-error')).toHaveTextContent('环境变量读取失败')
+    const saveButtons = screen.getAllByRole('button', { name: '保存' })
+    expect(saveButtons[0]).toBeDisabled()
+    await fireEvent.click(saveButtons[0])
+    expect(mocks.apiPost).not.toHaveBeenCalled()
+    consoleLog.mockRestore()
+  })
+
+  it('filters inactive/removed sites from selectedRssSites and surfaces backend save errors', async () => {
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'site/') {
+        return Promise.resolve([
+          { id: 1, name: '启用站', is_active: true },
+          { id: 2, name: '停用站', is_active: false },
+        ])
+      }
+      if (url === 'system/setting/RssSites') {
+        return Promise.resolve({ success: true, data: { value: [1, 2, 999] } })
+      }
+      if (url === 'system/env') return Promise.resolve({ success: true, data: { LOCAL_EXISTS_SEARCH: true } })
+      return Promise.resolve({ success: true, data: { value: [] } })
+    })
+    mocks.apiPost.mockImplementation((url: string) => {
+      if (url === 'system/env') return Promise.resolve({ success: false, message: '环境变量写入受限' })
+      return Promise.resolve({ success: true })
+    })
+
+    await renderWithProviders(AccountSettingSubscribe)
+
+    // 停用/移除站点已被过滤，计数显示 1 / 1 而非 3 / 1
+    expect(await screen.findByText('已选 1 / 1')).toBeInTheDocument()
+
+    const saveButtons = screen.getAllByRole('button', { name: '保存' })
+    await fireEvent.click(saveButtons[1])
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/RssSites', [1]))
+
+    await fireEvent.click(saveButtons[0])
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('环境变量写入受限'))
   })
 })

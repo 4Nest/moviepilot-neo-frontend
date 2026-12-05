@@ -4,8 +4,10 @@ import { defineComponent, h } from 'vue'
 import { renderWithProviders } from '@tests/support/render'
 import {
   clearStoredSearchSelection,
+  decodeSearchRuleGroupsParam,
   encodeSearchRuleGroupsParam,
   loadStoredSearchSelection,
+  normalizeSearchMediaType,
   saveStoredSearchSelection,
 } from '@/composables/useSearchSelection'
 
@@ -43,6 +45,7 @@ describe('useSearchSelection & SearchSiteDialog', () => {
             value: [
               { name: '电影优先', rule_string: '4K > 1080P', media_type: '电影' },
               { name: '剧集通用', rule_string: '1080P', media_type: '电视剧' },
+              { name: '全类型兜底', rule_string: 'WEB-DL', media_type: '' },
             ],
           },
         })
@@ -68,7 +71,7 @@ describe('useSearchSelection & SearchSiteDialog', () => {
     })
   })
 
-  it('encodes default, none, and custom rule group + single rule selections', () => {
+  it('encodes and decodes default, none, and custom rule group + single rule selections', () => {
     expect(encodeSearchRuleGroupsParam({ ruleMode: 'default', ruleGroups: ['电影优先'], customRules: ['BDRip'] })).toBe(
       undefined,
     )
@@ -77,9 +80,20 @@ describe('useSearchSelection & SearchSiteDialog', () => {
       '电影优先,rule:BDRip',
     )
     expect(encodeSearchRuleGroupsParam({ ruleMode: 'custom', ruleGroups: [], customRules: [] })).toBe(undefined)
+
+    expect(decodeSearchRuleGroupsParam('')).toEqual({ ruleMode: 'default', ruleGroups: [], customRules: [] })
+    expect(decodeSearchRuleGroupsParam('__none__')).toEqual({ ruleMode: 'none', ruleGroups: [], customRules: [] })
+    expect(decodeSearchRuleGroupsParam('电影优先,rule:BDRip')).toEqual({
+      ruleMode: 'custom',
+      ruleGroups: ['电影优先'],
+      customRules: ['BDRip'],
+    })
+    expect(normalizeSearchMediaType('movie')).toBe('电影')
+    expect(normalizeSearchMediaType('tv')).toBe('电视剧')
+    expect(normalizeSearchMediaType('')).toBe('')
   })
 
-  it('defaults to system rules and persists selected sites, rule groups, and single custom rules to localStorage', async () => {
+  it('applies temporary rule overrides for one search without polluting persisted defaults unless remembered', async () => {
     const onSearch = vi.fn()
     const { unmount } = await renderWithProviders(SearchSiteDialog, {
       global: { components: { VDialogCloseBtn: DialogCloseBtn } },
@@ -91,63 +105,105 @@ describe('useSearchSelection & SearchSiteDialog', () => {
       },
     })
 
-    // 切换到「过滤规则」页
-    const rulesTab = screen.getByRole('tab', { name: /过滤规则/ })
-    await fireEvent.click(rulesTab)
-
-    // 默认态展示系统默认规则组
-    await waitFor(() => {
-      expect(screen.getByText('电影优先')).toBeInTheDocument()
-    })
-
-    // 切换到「自定义」模式，同时勾选一个规则组和一条单条自定义规则
-    await fireEvent.click(screen.getByRole('button', { name: '自定义' }))
-    await waitFor(() => {
-      expect(screen.getByText('蓝光压制')).toBeInTheDocument()
-    })
-    await fireEvent.click(screen.getByText('剧集通用'))
-    await fireEvent.click(screen.getByText('蓝光压制'))
-
-    // 点击搜索，校验 emit 参数及 localStorage 持久化
+    // 在站点页快捷规则条一键切换到「不过滤」，不勾选「记住规则」
+    const quickNoFilter = screen.getAllByRole('button', { name: '不过滤' })[0]
+    await fireEvent.click(quickNoFilter)
     await fireEvent.click(screen.getByRole('button', { name: '搜索' }))
-    expect(onSearch).toHaveBeenCalledWith([1], '剧集通用,rule:BDRip')
+
+    expect(onSearch).toHaveBeenCalledWith([1], '__none__')
+    // 默认仅本次生效，不污染持久规则模式
     expect(loadStoredSearchSelection()).toEqual({
       sites: [1],
-      ruleMode: 'custom',
-      ruleGroups: ['剧集通用'],
-      customRules: ['BDRip'],
+      ruleMode: 'default',
+      ruleGroups: [],
+      customRules: [],
+      rememberRules: false,
     })
 
     unmount()
 
-    // 重新打开弹窗，应自动恢复上次选择的规则与站点
-    const onSearchAgain = vi.fn()
-    saveStoredSearchSelection({
-      sites: [2],
-      ruleMode: 'none',
-      ruleGroups: [],
-      customRules: [],
-    })
+    // 再次打开弹窗并勾选「记住规则」后持久化自定义规则
+    const onSearchRemember = vi.fn()
     await renderWithProviders(SearchSiteDialog, {
       global: { components: { VDialogCloseBtn: DialogCloseBtn } },
       props: {
         modelValue: true,
         sites: mockSites,
         selected: [1],
-        onSearch: onSearchAgain,
+        onSearch: onSearchRemember,
       },
     })
 
+    await fireEvent.click(screen.getByRole('tab', { name: /过滤规则/ }))
+    await fireEvent.click(screen.getByRole('button', { name: '自定义' }))
+    await waitFor(() => {
+      expect(screen.getByText('蓝光压制')).toBeInTheDocument()
+    })
+
+    // 一键载入默认规则 + 追加自定义单条规则，显示串行顺序编号 1 / 2
+    await fireEvent.click(screen.getByRole('button', { name: '载入默认规则' }))
+    await fireEvent.click(screen.getByText('蓝光压制'))
+
+    // 确认底部使用无框开关胶囊且无裸原生 checkbox 或重复的「（仅本次）」后缀
+    expect(document.querySelector('input[type="checkbox"]')).toBeNull()
+    expect(screen.queryByText(/（仅本次）/)).not.toBeInTheDocument()
+
+    const rememberSwitch = screen.getByRole('switch', { name: '记住规则' })
+    expect(rememberSwitch).toHaveAttribute('aria-checked', 'false')
+    await fireEvent.click(rememberSwitch)
+    expect(rememberSwitch).toHaveAttribute('aria-checked', 'true')
     await fireEvent.click(screen.getByRole('button', { name: '搜索' }))
-    expect(onSearchAgain).toHaveBeenCalledWith([2], '__none__')
+
+    expect(onSearchRemember).toHaveBeenCalledWith([1], '电影优先,rule:BDRip')
+    expect(loadStoredSearchSelection()).toEqual({
+      sites: [1],
+      ruleMode: 'custom',
+      ruleGroups: ['电影优先'],
+      customRules: ['BDRip'],
+      rememberRules: true,
+    })
   })
 
-  it('restores default sites and default rule mode when clicking restore default', async () => {
+  it('sorts applicable rule groups first and marks mismatched media_type groups when mediaType is provided', async () => {
+    const onSearch = vi.fn()
+    await renderWithProviders(SearchSiteDialog, {
+      global: { components: { VDialogCloseBtn: DialogCloseBtn } },
+      props: {
+        modelValue: true,
+        sites: mockSites,
+        selected: [1],
+        mediaType: '电视剧',
+        onSearch,
+      },
+    })
+
+    await waitFor(() => {
+      // 快捷规则条在搜电视剧时仅展示适用规则组，不混入纯电影规则组
+      expect(screen.getByRole('button', { name: '剧集通用' })).toBeInTheDocument()
+    })
+    expect(screen.queryByRole('button', { name: '电影优先' })).not.toBeInTheDocument()
+
+    // 切到自定义页可看到全部规则组，其中电影规则组被标注「仅电影」并柔化
+    await fireEvent.click(screen.getByRole('tab', { name: /过滤规则/ }))
+    await fireEvent.click(screen.getByRole('button', { name: '自定义' }))
+    await waitFor(() => {
+      expect(screen.getByText('仅电影')).toBeInTheDocument()
+    })
+
+    // 通过快捷规则条直接选中剧集通用并搜索
+    await fireEvent.click(screen.getByRole('tab', { name: /站点/ }))
+    await fireEvent.click(screen.getByRole('button', { name: '剧集通用' }))
+    await fireEvent.click(screen.getByRole('button', { name: '搜索' }))
+    expect(onSearch).toHaveBeenCalledWith([1], '剧集通用')
+  })
+
+  it('restores remembered selection and resets to defaults when clicking restore default', async () => {
     saveStoredSearchSelection({
       sites: [2],
       ruleMode: 'none',
       ruleGroups: [],
       customRules: [],
+      rememberRules: true,
     })
     const onSearch = vi.fn()
     await renderWithProviders(SearchSiteDialog, {

@@ -522,7 +522,7 @@ describe('MediaDetailView detail and actions', () => {
       { selected: number[]; sites: Site[] },
       { search: (sites: number[]) => void },
     ]
-    expect(props).toEqual({ selected: [91], sites: [site] })
+    expect(props).toEqual({ mediaType: '电影', selected: [91], sites: [site] })
 
     events.search([91])
     expect(mocks.routerPush).toHaveBeenCalledWith(
@@ -1088,9 +1088,13 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
     const { container } = await renderDetail({ episodeGroups: [group], media, type: '电视剧' })
     server.use(mediaNotExistsHandler([], 200, missingRequest))
 
-    await fireEvent.click(screen.getByRole('button', { name: /剪辑组 A/ }))
+    const groupButton = screen.getByRole('button', { name: /剪辑组 A/ })
+    await fireEvent.click(groupButton)
 
-    expect(await screen.findByText(/当前：剪辑组 A/)).toBeInTheDocument()
+    await waitFor(() => expect(groupButton).toHaveAttribute('aria-pressed', 'true'))
+    expect(groupButton).toHaveClass('mp-selectable-tile', 'is-selected')
+    expect(container.querySelector('.episode-group-current')).toBeNull()
+    expect(container.querySelector('.media-ratings')).toBeNull()
     await waitFor(() => expect(container.querySelector('.v-expansion-panel')).toBeInTheDocument())
     expect(
       within(container.querySelector('.v-expansion-panel') as HTMLElement).getByText('第 1 季'),
@@ -1124,15 +1128,18 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
       type: '电视剧',
     })
 
-    expect(await screen.findByText(/当前：后端默认组/)).toBeInTheDocument()
+    const backendGroupButton = await screen.findByRole('button', { name: /后端默认组/ })
+    await waitFor(() => expect(backendGroupButton).toHaveAttribute('aria-pressed', 'true'))
     await waitFor(() => expect(groupSeasonRequest).toHaveBeenCalledOnce())
     await waitFor(() => expect(container.querySelector('.v-expansion-panel')).toHaveTextContent('第 2 季'))
 
-    await fireEvent.click(
-      within(container.querySelector('.episode-group-selector') as HTMLElement).getByRole('button', { name: /^默认/ }),
+    const defaultGroupButton = within(container.querySelector('.episode-group-selector') as HTMLElement).getByRole(
+      'button',
+      { name: /^默认/ },
     )
+    await fireEvent.click(defaultGroupButton)
 
-    expect(await screen.findByText(/当前：默认/)).toBeInTheDocument()
+    await waitFor(() => expect(defaultGroupButton).toHaveAttribute('aria-pressed', 'true'))
     await waitFor(() => expect(container.querySelector('.v-expansion-panel')).toHaveTextContent('第 1 季'))
     await flushPromises()
   })
@@ -1168,7 +1175,7 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
     await flushPromises()
 
     expect(groupSeasonRequest).toHaveBeenCalledOnce()
-    expect(screen.getByText(/当前：稳定组/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /稳定组/ })).toHaveAttribute('aria-pressed', 'true')
     expect(container.querySelector('.v-expansion-panel')).toHaveTextContent('第 2 季')
   })
 
@@ -1244,7 +1251,7 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
     await staleResponseReturned.promise
     await flushPromises()
 
-    expect(screen.getByText(/当前：剪辑组 B/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /剪辑组 B/ })).toHaveAttribute('aria-pressed', 'true')
     expect(container.querySelector('.v-expansion-panel')).toHaveTextContent('第 2 季')
     expect(container.querySelector('.v-expansion-panel')).not.toHaveTextContent('第 3 季')
   })
@@ -1331,7 +1338,7 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
     await Promise.all([staleMissingReturned.promise, staleRemoteReturned.promise])
     await flushPromises()
 
-    expect(screen.getByText(/当前：剪辑组 B/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /剪辑组 B/ })).toHaveAttribute('aria-pressed', 'true')
     expect(container.querySelector('.v-expansion-panel')).toHaveTextContent('部分缺失')
     expect(currentSecondEpisode.closest('.episode-info')?.querySelector('.episode-exists-badge')).toBeInTheDocument()
     expect(
@@ -1376,14 +1383,16 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
       }),
     )
 
-    await fireEvent.click(screen.getByRole('button', { name: /剪辑组 A/ }))
-    await waitFor(() => expect(screen.getByText(/当前：剪辑组 A/)).toBeInTheDocument())
+    const groupAButton = screen.getByRole('button', { name: /剪辑组 A/ })
+    await fireEvent.click(groupAButton)
+    await waitFor(() => expect(groupAButton).toHaveAttribute('aria-pressed', 'true'))
     await waitFor(() => expect(container.querySelector('.v-expansion-panel-title')).toBeInTheDocument())
     await fireEvent.click(container.querySelector('.v-expansion-panel-title') as HTMLElement)
     await waitFor(() => expect(staleRequest).toHaveBeenCalledOnce())
 
-    await fireEvent.click(screen.getByRole('button', { name: /剪辑组 B/ }))
-    await waitFor(() => expect(screen.getByText(/当前：剪辑组 B/)).toBeInTheDocument())
+    const groupBButton = screen.getByRole('button', { name: /剪辑组 B/ })
+    await fireEvent.click(groupBButton)
+    await waitFor(() => expect(groupBButton).toHaveAttribute('aria-pressed', 'true'))
     await waitFor(() => expect(container.querySelector('.v-expansion-panel-title')).toBeInTheDocument())
     await fireEvent.click(container.querySelector('.v-expansion-panel-title') as HTMLElement)
     expect(await screen.findByRole('heading', { name: '1 - B 组第一集' })).toBeInTheDocument()

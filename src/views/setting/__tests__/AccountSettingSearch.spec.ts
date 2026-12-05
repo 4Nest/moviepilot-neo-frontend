@@ -42,7 +42,6 @@ describe('AccountSettingSearch', () => {
           success: true,
           data: {
             SEARCH_MULTIPLE_NAME: false,
-            DOWNLOAD_SUBTITLE: true,
             TORRENT_TAG: 'MOVIEPILOT',
           },
         })
@@ -56,7 +55,8 @@ describe('AccountSettingSearch', () => {
     const { container } = await renderWithProviders(AccountSettingSearch)
 
     expect(screen.queryByLabelText('远程搜索自动下载用户')).not.toBeInTheDocument()
-    expect(container.querySelectorAll('.mp-switch-card')).toHaveLength(2)
+    expect(screen.queryByLabelText('下载站点字幕')).not.toBeInTheDocument()
+    expect(container.querySelectorAll('.mp-switch-card')).toHaveLength(1)
     expect(container.querySelectorAll('.mp-card-footer')).toHaveLength(2)
     const pagesInput = (await screen.findByLabelText('搜索资源获取页数')) as HTMLInputElement
     await waitFor(() => expect(pagesInput.value).toBe('3'))

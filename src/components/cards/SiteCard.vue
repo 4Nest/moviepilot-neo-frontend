@@ -383,26 +383,27 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
             </div>
           </div>
 
-          <VAlert
+          <div
             v-if="cardProps.stats?.circuit_open"
-            color="error"
-            density="compact"
-            variant="tonal"
-            class="mb-2 text-caption"
+            class="mp-inline-note mp-inline-note--error site-card__circuit-note mb-2"
+            role="alert"
           >
-            <div class="font-weight-medium">{{ t('site.circuitOpen') }}</div>
-            <div v-if="cardProps.stats.circuit_until">
-              {{ t('site.circuitUntil', { time: cardProps.stats.circuit_until }) }}
+            <VIcon icon="mdi-alert-circle-outline" size="15" />
+            <div class="min-w-0 flex-1 text-caption">
+              <div class="font-weight-medium">{{ t('site.circuitOpen') }}</div>
+              <div v-if="cardProps.stats.circuit_until">
+                {{ t('site.circuitUntil', { time: cardProps.stats.circuit_until }) }}
+              </div>
+              <div v-if="cardProps.stats.last_error" class="text-truncate" :title="cardProps.stats.last_error">
+                {{ t('site.circuitLastError', { reason: cardProps.stats.last_error }) }}
+              </div>
             </div>
-            <div v-if="cardProps.stats.last_error" class="text-truncate" :title="cardProps.stats.last_error">
-              {{ t('site.circuitLastError', { reason: cardProps.stats.last_error }) }}
-            </div>
-          </VAlert>
+          </div>
 
           <!-- 公开 BT 标签占据剩余空间并在底部对齐，避免短行卡片覆盖站点地址。 -->
           <div v-if="cardProps.site?.public" class="site-card-public-summary flex flex-1 items-end">
             <VChip size="small" color="success" variant="tonal" prepend-icon="mdi-earth" class="site-card__public-chip">
-              公开 BT
+              {{ t('site.publicBt') }}
             </VChip>
           </div>
 
@@ -411,25 +412,25 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
             <div class="site-card__metrics border-t">
               <div class="site-card__transfer-row mb-1.5">
                 <div class="site-card__metric-text">
-                  <VIcon icon="mdi-arrow-up" size="13" color="info" class="mr-1 shrink-0" />
+                  <VIcon icon="mdi-arrow-up" size="13" color="success" class="mr-1 shrink-0" />
                   <span>{{ formatFileSize(cardProps.data?.upload || 0) }}</span>
                 </div>
                 <div class="flex-grow h-1 rounded bg-on-surface/8 relative overflow-hidden">
-                  <VProgressLinear :model-value="getUploadPercent" color="info" height="4" rounded="lg" />
+                  <VProgressLinear :model-value="getUploadPercent" color="success" height="4" rounded="lg" />
                 </div>
               </div>
 
               <div class="site-card__transfer-row">
                 <div class="site-card__metric-text">
-                  <VIcon icon="mdi-arrow-down" size="13" color="success" class="mr-1 shrink-0" />
+                  <VIcon icon="mdi-arrow-down" size="13" color="info" class="mr-1 shrink-0" />
                   <span>{{ formatFileSize(cardProps.data?.download || 0) }}</span>
                 </div>
                 <div class="flex-grow h-1 rounded bg-on-surface/8 relative overflow-hidden">
-                  <VProgressLinear :model-value="getDownloadPercent" color="warning" height="4" rounded="lg" />
+                  <VProgressLinear :model-value="getDownloadPercent" color="info" height="4" rounded="lg" />
                 </div>
               </div>
 
-              <div v-if="hasSecondaryMetrics" class="site-card__submetrics">
+              <div v-if="hasSecondaryMetrics" class="site-card__submetrics mp-well">
                 <div v-if="formattedRatio" class="site-card__submetric-item">
                   <VIcon icon="mdi-scale-balance" size="12" class="shrink-0" />
                   <span class="site-card__submetric-label">{{ t('dialog.siteUserData.ratio') }}</span>
@@ -444,27 +445,26 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
             </div>
           </div>
         </div>
-        <!-- 紧凑操作区：26x26 微圆角按钮组 -->
-        <VSheet v-if="!cardProps.sortable" class="site-card-actions absolute top-2 right-2 z-20 flex items-center">
+        <!-- 紧凑操作区：无框悬浮按钮组 -->
+        <VSheet
+          v-if="!cardProps.sortable"
+          class="site-card-actions mp-well absolute top-2 right-2 z-20 flex items-center"
+        >
           <VBtn
             icon
             variant="text"
             density="comfortable"
+            data-testid="site-test-btn"
             class="site-card__action-btn relative flex items-center justify-center"
             :disabled="testButtonDisable"
             :title="testButtonText"
             :aria-label="testButtonText"
             @click.stop="testSite"
           >
-            <div class="relative flex items-center justify-center w-full h-full">
-              <div
-                class="w-[14px] h-[14px] rounded-full shadow-[inset_0_0_0_1.5px_rgba(var(--v-theme-on-surface),0.12)] pulse-dot"
-                :class="statColor"
-              ></div>
-            </div>
+            <VIcon icon="mdi-lan-check" size="16" :color="statColor === 'secondary' ? undefined : statColor" />
             <div
               v-if="testButtonDisable"
-              class="absolute inset-0 flex flex-col items-center justify-center bg-surface/95 rounded-md shadow-sm animate-fade-in"
+              class="absolute inset-0 flex flex-col items-center justify-center bg-surface/95 rounded-md animate-fade-in"
             >
               <div class="relative w-4 h-4">
                 <div class="spinner-circle"></div>
@@ -539,7 +539,7 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
 
 .site-card {
   border: 1px solid var(--mp-border-card) !important;
-  border-radius: 12px !important;
+  border-radius: var(--app-surface-radius) !important;
   background-color: rgb(var(--v-theme-surface));
   min-block-size: 150px;
   transition:
@@ -558,9 +558,8 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
 
 .site-card__avatar {
   padding: 4px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 9px !important;
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--mp-tile-bg);
 }
 
 .site-card__avatar :deep(.v-img__img) {
@@ -585,9 +584,13 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
 }
 
 .site-card__metrics {
-  border-color: var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.08));
+  border-color: var(--mp-hairline);
   margin-block-start: 4px;
   padding-block-start: 8px;
+}
+
+.site-card__circuit-note {
+  padding: 6px 10px;
 }
 
 .site-card__transfer-row {
@@ -614,9 +617,7 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-block-start: 8px;
   padding: 5px 8px;
-  border: 1px solid var(--mp-border-subtle);
   border-radius: 7px;
-  background: rgba(var(--v-theme-on-surface), 0.03);
 }
 
 .site-card__submetric-item {
@@ -672,34 +673,6 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
   background-color: rgba(var(--v-theme-on-surface), 0.28);
 }
 
-/* 测试按钮状态圆点 */
-.pulse-dot::before {
-  position: absolute;
-  z-index: 1;
-  border-radius: 50%;
-  block-size: 56%;
-  content: '';
-  inline-size: 56%;
-  inset-block-start: 22%;
-  inset-inline-start: 22%;
-}
-
-.pulse-dot.error::before {
-  background-color: rgb(var(--v-theme-error));
-}
-
-.pulse-dot.warning::before {
-  background-color: rgb(var(--v-theme-warning));
-}
-
-.pulse-dot.success::before {
-  background-color: rgb(var(--v-theme-success));
-}
-
-.pulse-dot.secondary::before {
-  background-color: rgba(var(--v-theme-on-surface), 0.35);
-}
-
 /* 加载动画 */
 .spinner-circle {
   position: absolute;
@@ -726,18 +699,17 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
 }
 
 .site-card-actions {
-  border: 1px solid var(--mp-border-card);
+  border: 0;
   border-radius: 8px;
   background: rgb(var(--v-theme-surface));
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
   gap: 2px;
   opacity: 0;
   padding: 2px;
   transform: translateY(-0.2rem);
   transition:
-    opacity 0.16s ease,
-    transform 0.16s ease,
-    visibility 0.16s ease;
+    opacity 0.16s var(--mp-motion-ease-standard),
+    transform 0.16s var(--mp-motion-ease-standard),
+    visibility 0.16s var(--mp-motion-ease-standard);
   visibility: hidden;
 }
 
@@ -771,7 +743,7 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
 
 @media (width <= 600px) {
   .site-card {
-    border-radius: 10px !important;
+    border-radius: var(--app-surface-radius) !important;
     min-block-size: 0;
   }
 
@@ -817,9 +789,9 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
     inset: auto !important;
     justify-content: flex-end;
     border: 0;
-    border-block-start: 1px solid var(--mp-border-subtle);
+    border-block-start: 1px solid var(--mp-hairline);
     border-radius: 0;
-    background: rgba(var(--v-theme-on-surface), 0.03);
+    background: var(--mp-surface-recessed);
     box-shadow: none;
     gap: 6px;
     opacity: 1;
@@ -829,9 +801,9 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
   }
 
   .site-card__action-btn {
-    border: 1px solid var(--mp-border-subtle);
+    border: 0;
     border-radius: 7px !important;
-    background: rgb(var(--v-theme-surface));
+    background: var(--mp-tile-bg);
     block-size: 28px !important;
     inline-size: 28px !important;
     min-inline-size: 28px !important;

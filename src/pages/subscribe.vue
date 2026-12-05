@@ -337,7 +337,7 @@ registerHeaderTab({
       title: t('dialog.subscribeHistory.title', { type: subType }),
       label: t('dialog.subscribeHistory.title', { type: subType }),
       icon: 'mdi-history',
-      variant: 'outlined',
+      variant: 'tonal',
       testId: 'subscribe-history-btn',
       action: openSubscribeHistoryDialog,
       show: computed(() => showSubscribeHistoryAction.value),
@@ -346,7 +346,7 @@ registerHeaderTab({
       title: t('dialog.subscribeEdit.titleDefault'),
       label: t('dialog.subscribeEdit.titleDefault'),
       icon: 'mdi-clipboard-edit-outline',
-      variant: 'outlined',
+      variant: 'tonal',
       testId: 'subscribe-default-rule-btn',
       action: openDefaultRuleDialog,
       show: computed(() => showDefaultRuleAction.value),
@@ -406,7 +406,7 @@ onMounted(() => {
             v-if="
               route.path.startsWith(`/subscribe/${subType === '电影' ? 'movie' : 'tv'}`) && subscribeBatchState.enabled
             "
-            class="mp-page-action-bar"
+            class="mp-batch-bar mb-3"
           >
             <VChip size="small" color="primary" variant="tonal" rounded="lg" class="me-auto">
               {{
@@ -418,7 +418,7 @@ onMounted(() => {
             </VChip>
             <VBtn
               size="small"
-              variant="outlined"
+              variant="tonal"
               rounded="lg"
               :prepend-icon="
                 subscribeBatchState.allSelected ? 'mdi-checkbox-blank-outline' : 'mdi-checkbox-multiple-marked'
@@ -430,7 +430,7 @@ onMounted(() => {
             </VBtn>
             <VBtn
               size="small"
-              variant="outlined"
+              variant="tonal"
               rounded="lg"
               prepend-icon="mdi-play"
               :disabled="subscribeBatchState.selectedCount === 0 || Boolean(subscribeBatchState.operating)"
@@ -440,7 +440,7 @@ onMounted(() => {
             </VBtn>
             <VBtn
               size="small"
-              variant="outlined"
+              variant="tonal"
               rounded="lg"
               prepend-icon="mdi-pause"
               :disabled="subscribeBatchState.selectedCount === 0 || Boolean(subscribeBatchState.operating)"
@@ -450,7 +450,7 @@ onMounted(() => {
             </VBtn>
             <VBtn
               size="small"
-              variant="outlined"
+              variant="tonal"
               color="error"
               rounded="lg"
               prepend-icon="mdi-delete"
@@ -461,7 +461,7 @@ onMounted(() => {
             </VBtn>
             <VBtn
               size="small"
-              variant="outlined"
+              variant="text"
               rounded="lg"
               prepend-icon="mdi-close"
               :disabled="Boolean(subscribeBatchState.operating)"
@@ -510,9 +510,11 @@ onMounted(() => {
               :placeholder="t('subscribe.name')"
               prepend-inner-icon="mdi-magnify"
               density="compact"
-              variant="outlined"
+              variant="solo-filled"
+              flat
               hide-details
               clearable
+              class="mp-search-field"
             />
           </div>
           <VDivider class="mt-2" />
@@ -576,7 +578,7 @@ onMounted(() => {
 }
 
 @media (width <= 600px) {
-  .mp-page-action-bar {
+  .mp-batch-bar {
     gap: 6px;
     padding-block: 6px;
     padding-inline: 8px;

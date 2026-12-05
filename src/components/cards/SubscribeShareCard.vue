@@ -63,11 +63,15 @@ const yearSeasonTag = computed(() => [props.media?.year?.trim(), seasonTag.value
 // 媒体类型标识（剧集 / 电影）
 const mediaTypeBadge = computed(() => {
   const rawType = props.media?.type?.trim()
-  if (rawType === '电视剧' || rawType?.toLowerCase() === 'tv' || props.media?.season !== undefined) {
+  const lowerType = rawType?.toLowerCase()
+  if (rawType === '电视剧' || lowerType === 'tv') {
     return t('mediaType.tv')
   }
-  if (rawType === '电影' || rawType?.toLowerCase() === 'movie') {
+  if (rawType === '电影' || lowerType === 'movie') {
     return t('mediaType.movie')
+  }
+  if (props.media?.season !== undefined && props.media?.season !== null) {
+    return t('mediaType.tv')
   }
   return ''
 })

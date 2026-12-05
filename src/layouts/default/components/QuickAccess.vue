@@ -132,6 +132,9 @@ function handleIconError(plugin: Plugin) {
   pluginIconLoadError.value[plugin.id] = true
 }
 
+// 默认插件图标底色（随当前主题主色自适应）
+const DEFAULT_PLUGIN_ICON_BG = 'rgb(var(--v-theme-primary))'
+
 // 处理插件图标加载完成
 async function handleIconLoaded(src: string | undefined, plugin: Plugin) {
   if (!src) return
@@ -146,24 +149,24 @@ async function handleIconLoaded(src: string | undefined, plugin: Plugin) {
         const backgroundColor = await getDominantColor(img)
         pluginBackgroundColors.value[plugin.id] = backgroundColor
       } catch (error) {
-        // 如果提取失败，使用默认颜色
-        pluginBackgroundColors.value[plugin.id] = '#28A9E1'
+        // 如果提取失败，使用默认主题色
+        pluginBackgroundColors.value[plugin.id] = DEFAULT_PLUGIN_ICON_BG
       }
     }
     img.onerror = () => {
-      // 如果加载失败，使用默认颜色
-      pluginBackgroundColors.value[plugin.id] = '#28A9E1'
+      // 如果加载失败，使用默认主题色
+      pluginBackgroundColors.value[plugin.id] = DEFAULT_PLUGIN_ICON_BG
     }
     img.src = src
   } catch (error) {
-    // 如果提取失败，使用默认颜色
-    pluginBackgroundColors.value[plugin.id] = '#28A9E1'
+    // 如果提取失败，使用默认主题色
+    pluginBackgroundColors.value[plugin.id] = DEFAULT_PLUGIN_ICON_BG
   }
 }
 
 // 获取插件背景颜色
 function getPluginBackgroundColor(plugin: Plugin): string {
-  return pluginBackgroundColors.value[plugin.id] || '#28A9E1'
+  return pluginBackgroundColors.value[plugin.id] || DEFAULT_PLUGIN_ICON_BG
 }
 
 // 计算整个组件的transform（包含拖动偏移）

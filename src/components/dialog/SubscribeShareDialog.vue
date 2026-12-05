@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { useToast } from 'vue-toastification'
 import { requiredValidator } from '@/@validators'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
 import type { Subscribe, SubscribeShare } from '@/api/types'
 import { useDisplay } from 'vuetify'
 import { formatSeason } from '@/@core/utils/formatters'
@@ -25,36 +25,59 @@ const emit = defineEmits(['close'])
 const shareDoing = ref(false)
 const shareFormRef = ref()
 
-// 订阅编辑表单
+function buildInitialShareTitle(sub?: Subscribe): string {
+  const name = sub?.name?.trim() ?? ''
+  const seasonLabel =
+    sub?.season === null || sub?.season === undefined ? '' : formatSeason(sub.season.toString()).trim()
+  return [name, seasonLabel].filter(Boolean).join(' ')
+}
+
+function trimmedRequiredValidator(value: unknown): boolean | string {
+  return requiredValidator(typeof value === 'string' ? value.trim() : value)
+}
+
+// 订阅分享表单
 const shareForm = ref<SubscribeShare>({
   subscribe_id: props.sub?.id ?? 0,
-  share_title: `${props.sub?.name} ${formatSeason(
-    props.sub?.season === null || props.sub?.season === undefined ? '' : props.sub.season.toString(),
-  )}`,
+  share_title: buildInitialShareTitle(props.sub),
 })
 
 // 分享订阅
 async function doShare() {
   if (shareDoing.value) return
   const { valid } = (await shareFormRef.value?.validate()) || { valid: true }
-  if (!valid || !shareForm.value.share_title || !shareForm.value.share_comment || !shareForm.value.share_user) return
+  const shareTitle = shareForm.value.share_title?.trim() ?? ''
+  const shareComment = shareForm.value.share_comment?.trim() ?? ''
+  const shareUser = shareForm.value.share_user?.trim() ?? ''
+  if (!valid || !shareTitle || !shareComment || !shareUser) return
   try {
     shareDoing.value = true
-    const result: { [key: string]: any } = await api.post('subscribe/share', shareForm.value)
+    const payload: SubscribeShare = {
+      ...shareForm.value,
+      share_title: shareTitle,
+      share_comment: shareComment,
+      share_user: shareUser,
+    }
+    const result: { [key: string]: any } = await api.post('subscribe/share', payload)
     // 提示
     if (result.success) {
       $toast.success(t('dialog.subscribeShare.shareSuccess', { name: props.sub?.name }))
       // 通知父组件刷新
       emit('close')
     } else {
-      $toast.error(t('dialog.subscribeShare.shareFailed', { name: props.sub?.name, message: result.message }))
+      $toast.error(
+        t('dialog.subscribeShare.shareFailed', {
+          name: props.sub?.name,
+          message: result.message || t('subscribe.requestFailed'),
+        }),
+      )
     }
   } catch (e) {
     console.error(e)
     $toast.error(
       t('dialog.subscribeShare.shareFailed', {
         name: props.sub?.name,
-        message: t('subscribe.requestFailed'),
+        message: getApiErrorMessage(e) || t('subscribe.requestFailed'),
       }),
     )
   } finally {
@@ -93,7 +116,7 @@ const $toast = useToast()
                 v-model="shareForm.share_title"
                 readonly
                 :label="t('dialog.subscribeShare.title')"
-                :rules="[requiredValidator]"
+                :rules="[trimmedRequiredValidator]"
                 prepend-inner-icon="mdi-format-title"
               />
             </VCol>
@@ -101,7 +124,7 @@ const $toast = useToast()
               <VTextarea
                 v-model="shareForm.share_comment"
                 :label="t('dialog.subscribeShare.description')"
-                :rules="[requiredValidator]"
+                :rules="[trimmedRequiredValidator]"
                 :hint="t('dialog.subscribeShare.descriptionHint')"
                 rows="3"
                 auto-grow
@@ -112,7 +135,7 @@ const $toast = useToast()
               <VTextField
                 v-model="shareForm.share_user"
                 :label="t('dialog.subscribeShare.shareUser')"
-                :rules="[requiredValidator]"
+                :rules="[trimmedRequiredValidator]"
                 :hint="t('dialog.subscribeShare.shareUserHint')"
                 prepend-inner-icon="mdi-account-outline"
               />

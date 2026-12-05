@@ -976,19 +976,14 @@ describe('PluginCardListView market filtering and pagination', () => {
     await fireEvent.click(screen.getByText('插件名称'))
     await waitFor(() => expect(document.querySelector('[data-testid^="market-"]')).toHaveTextContent('market:Alpha'))
 
-    marketFilterButton.action()
-    await nextTick()
     const nameInput = screen.getByRole('textbox', { name: '名称' })
     await fireEvent.update(nameInput, 'needle')
     await fireEvent.keyUp(nameInput, { key: 'Enter' })
     await waitFor(() => expect(document.querySelectorAll('[data-testid^="market-"]')).toHaveLength(1))
     expect(screen.getByText('market:插件 05')).toBeInTheDocument()
 
-    marketFilterButton.action()
-    await nextTick()
-    const reopenedNameInput = screen.getByRole('textbox', { name: '名称' })
     const repository = screen.getByRole('group', { name: '仓库' })
-    await fireEvent.update(reopenedNameInput, '')
+    await fireEvent.update(nameInput, '')
     const author = screen.getByRole('group', { name: '作者' })
     await fireEvent.click(within(author).getByRole('button', { name: 'Alice' }))
     await waitFor(() => expect(document.querySelectorAll('[data-testid^="market-"]')).toHaveLength(13))
@@ -1003,6 +998,11 @@ describe('PluginCardListView market filtering and pagination', () => {
     await fireEvent.click(within(repository).getByRole('button', { name: '/tmp/plugins' }))
     await waitFor(() => expect(document.querySelectorAll('[data-testid^="market-"]')).toHaveLength(1))
     expect(screen.getByText('market:Zulu')).toBeInTheDocument()
+
+    // 再次点击筛选按钮可收起页内 .mp-well 筛选条
+    marketFilterButton.action()
+    await nextTick()
+    expect(screen.queryByRole('group', { name: '仓库' })).not.toBeInTheDocument()
     await waitForRequestsToFinish()
   })
 })

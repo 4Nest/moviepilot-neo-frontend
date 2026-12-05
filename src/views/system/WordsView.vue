@@ -40,6 +40,7 @@ const customization = ref('')
 const transferExcludeWords = ref('')
 const activeSection = ref<WordSectionKey>('identifiers')
 const expandedHelp = ref<string | null>(null)
+const syncFileHintExpanded = ref(false)
 const saving = ref(false)
 const showLineNumbers = ref(localStorage.getItem(WORDS_LINE_NUMBERS_STORAGE_KEY) === 'true')
 const showSyntaxHighlighting = ref(localStorage.getItem(WORDS_SYNTAX_HIGHLIGHTING_STORAGE_KEY) === 'true')
@@ -195,30 +196,11 @@ const activeTextPlaceholder = computed(() => {
   }
 })
 
-const activeTextHint = computed(() => {
-  switch (activeSection.value) {
-    case 'identifiers':
-      return t('setting.words.identifiersHint')
-    case 'releaseGroups':
-      return t('setting.words.releaseGroupsHint')
-    case 'customization':
-      return t('setting.words.customizationHint')
-    case 'excludeWords':
-      return t('setting.words.excludeWordsHint')
-    default:
-      return ''
-  }
-})
+const activeGuideTitle = computed(() => t('setting.words.formatTitle'))
 
-const activeGuideTitle = computed(() =>
-  activeSection.value === 'identifiers' ? t('setting.words.formatTitle') : t('setting.words.guideTitle'),
-)
+const activeGuideContent = computed(() => t('setting.words.formatContent'))
 
-const activeGuideContent = computed(() =>
-  activeSection.value === 'identifiers' ? t('setting.words.formatContent') : activeTextHint.value,
-)
-
-// 仅在提示内容能补充行内说明时展示折叠面板，避免捷径弹窗内重复出现相同文案。
+// 仅在自定义识别词页展示可折叠格式指南，避免重复展示简单说明。
 const shouldShowGuidePanel = computed(() => activeSection.value === 'identifiers')
 
 /** 统计多行词表中非空配置的数量。 */
@@ -239,15 +221,12 @@ function isSectionDirty(section: WordSectionKey) {
 }
 
 const activeSectionDirty = computed(() => isSectionDirty(activeSection.value))
-const activeSectionCount = computed(() => getSectionCount(activeSection.value))
-const totalConfiguredEntries = computed(() =>
-  wordSections.value.reduce((total, section) => total + getSectionCount(section.key), 0),
-)
 
 /** 切换当前正在编辑的词表分类，并收起帮助内容。 */
 function selectSection(section: WordSectionKey) {
   activeSection.value = section
   expandedHelp.value = null
+  syncFileHintExpanded.value = false
 }
 
 /** 查询一个多行词表配置，并同步其已保存快照。 */
@@ -415,6 +394,13 @@ function addSyncSource() {
   })
 }
 
+/** 切换同步源的单个词表启用状态。 */
+function toggleSyncTable(source: WordsSyncSource, tableId: string) {
+  const index = source.tables.indexOf(tableId)
+  if (index >= 0) source.tables.splice(index, 1)
+  else source.tables.push(tableId)
+}
+
 /** 删除同步源并保存。 */
 async function removeSyncSource(index: number) {
   if (savingSyncSources.value) return
@@ -424,7 +410,7 @@ async function removeSyncSource(index: number) {
     const confirmed = await createConfirm({
       type: 'warn',
       title: t('common.confirm'),
-      content: `确认删除远程同步源「${target.url.trim()}」及其已同步词条？`,
+      content: t('setting.words.syncDeleteConfirm', { url: target.url.trim() }),
     })
     if (!confirmed) return
   }
@@ -482,10 +468,6 @@ onMounted(() => {
 
 <template>
   <div class="words-view">
-    <header class="words-summary d-none d-md-flex">
-      <span>{{ t('setting.words.summary', { sections: wordSections.length, entries: totalConfiguredEntries }) }}</span>
-    </header>
-
     <div class="words-workspace">
       <nav class="words-sidebar d-none d-md-flex" :aria-label="t('setting.words.sectionListLabel')">
         <button
@@ -497,13 +479,12 @@ onMounted(() => {
           :aria-current="activeSection === section.key ? 'page' : undefined"
           @click="selectSection(section.key)"
         >
-          <VAvatar :color="section.color" variant="tonal" size="34" class="words-section-icon">
-            <VIcon :icon="section.icon" size="18" />
+          <VAvatar :color="section.color" variant="tonal" size="30" class="words-section-icon">
+            <VIcon :icon="section.icon" size="16" />
           </VAvatar>
 
           <span class="words-sidebar-copy">
             <strong>{{ section.title }}</strong>
-            <small>{{ section.description }}</small>
           </span>
 
           <span class="words-sidebar-state">
@@ -519,18 +500,9 @@ onMounted(() => {
                   : t('setting.words.entryCount', { count: getSectionCount(section.key) })
               }}
             </small>
-            <VIcon
-              :icon="isSectionDirty(section.key) ? 'mdi-circle-medium' : 'mdi-check'"
-              :color="isSectionDirty(section.key) ? 'warning' : 'success'"
-              size="15"
-            />
+            <VIcon v-if="isSectionDirty(section.key)" icon="mdi-circle-medium" color="warning" size="15" />
           </span>
         </button>
-
-        <div class="words-sidebar-hint">
-          <VIcon icon="mdi-information-outline" size="15" />
-          <span>{{ t('setting.words.switchHint') }}</span>
-        </div>
       </nav>
 
       <nav class="words-mobile-tabs d-md-none" :aria-label="t('setting.words.sectionListLabel')">
@@ -558,43 +530,37 @@ onMounted(() => {
             <p>{{ activeSectionDefinition.description }}</p>
           </div>
 
-          <div class="words-save-state" :class="{ 'words-save-state--dirty': activeSectionDirty }">
-            <VIcon :icon="activeSectionDirty ? 'mdi-circle-medium' : 'mdi-check-circle-outline'" size="14" />
-            <span>{{ activeSectionDirty ? t('setting.words.unsaved') : t('setting.words.saved') }}</span>
+          <div v-if="isTextSection" class="words-editor-header-right">
+            <div v-if="activeSection === 'identifiers'" class="words-editor-switches">
+              <VSwitch
+                v-model="showLineNumbers"
+                class="words-editor-switch"
+                color="primary"
+                density="compact"
+                hide-details
+                :label="t('setting.words.lineNumbers')"
+                :mobile-layout="false"
+              />
+              <VSwitch
+                v-model="showSyntaxHighlighting"
+                class="words-editor-switch"
+                color="primary"
+                density="compact"
+                hide-details
+                :label="t('setting.words.syntaxHighlighting')"
+                :mobile-layout="false"
+              />
+            </div>
+
+            <div class="words-save-state" :class="{ 'words-save-state--dirty': activeSectionDirty }">
+              <VIcon :icon="activeSectionDirty ? 'mdi-circle-medium' : 'mdi-check-circle-outline'" size="14" />
+              <span>{{ activeSectionDirty ? t('setting.words.unsaved') : t('setting.words.saved') }}</span>
+            </div>
           </div>
         </header>
 
         <div class="words-editor-scroll">
           <template v-if="isTextSection">
-            <div class="words-field-meta">
-              <strong>{{ t('setting.words.listLabel') }}</strong>
-              <div class="words-field-actions">
-                <span class="words-entry-badge">{{
-                  t('setting.words.entryCount', { count: activeSectionCount })
-                }}</span>
-                <VSwitch
-                  v-if="activeSection === 'identifiers'"
-                  v-model="showLineNumbers"
-                  class="words-editor-switch"
-                  color="primary"
-                  density="compact"
-                  hide-details
-                  :label="t('setting.words.lineNumbers')"
-                  :mobile-layout="false"
-                />
-                <VSwitch
-                  v-if="activeSection === 'identifiers'"
-                  v-model="showSyntaxHighlighting"
-                  class="words-editor-switch"
-                  color="primary"
-                  density="compact"
-                  hide-details
-                  :label="t('setting.words.syntaxHighlighting')"
-                  :mobile-layout="false"
-                />
-              </div>
-            </div>
-
             <VAceEditor
               v-if="activeSection === 'identifiers'"
               v-model:value="activeTextValue"
@@ -612,18 +578,14 @@ onMounted(() => {
               v-model="activeTextValue"
               class="words-textarea"
               :placeholder="activeTextPlaceholder"
-              variant="outlined"
-              rows="11"
+              variant="solo-filled"
+              flat
+              rows="12"
               hide-details
               spellcheck="false"
             />
 
-            <div class="words-inline-hint">
-              <VIcon icon="mdi-information-outline" size="15" />
-              <span>{{ activeTextHint }}</span>
-            </div>
-
-            <div v-if="syncedCountFor(activeSection as TextSectionKey) > 0" class="words-remote-block">
+            <div v-if="syncedCountFor(activeSection as TextSectionKey) > 0" class="words-remote-block mp-well">
               <div class="words-remote-header">
                 <VIcon icon="mdi-cloud-sync-outline" size="15" />
                 <span>
@@ -649,11 +611,12 @@ onMounted(() => {
           <template v-else>
             <div class="words-sync-panel">
               <div class="words-sync-toolbar">
-                <VBtn size="small" variant="outlined" prepend-icon="mdi-plus" @click="addSyncSource">
+                <VBtn size="small" height="32" variant="tonal" prepend-icon="mdi-plus" @click="addSyncSource">
                   {{ t('setting.words.syncAddSource') }}
                 </VBtn>
                 <VBtn
                   size="small"
+                  height="32"
                   color="primary"
                   variant="flat"
                   prepend-icon="mdi-sync"
@@ -665,18 +628,19 @@ onMounted(() => {
                 </VBtn>
               </div>
 
-              <div v-if="syncSources.length === 0" class="words-sync-empty">
-                <VIcon icon="mdi-cloud-sync-outline" size="28" />
+              <div v-if="syncSources.length === 0" class="mp-empty-hint words-sync-empty">
+                <VIcon icon="mdi-cloud-sync-outline" size="18" class="mp-empty-hint__icon" />
                 <span>{{ t('setting.words.syncNoSource') }}</span>
               </div>
 
-              <article v-for="(source, index) in syncSources" :key="index" class="words-sync-source">
+              <article v-for="(source, index) in syncSources" :key="index" class="words-sync-source mp-well">
                 <div class="words-sync-source-head">
                   <VTextField
                     v-model="source.url"
-                    class="words-sync-source-url"
+                    class="mp-search-field words-sync-source-url"
                     density="compact"
-                    variant="outlined"
+                    variant="solo-filled"
+                    flat
                     hide-details="auto"
                     :label="t('setting.words.syncUrl')"
                     :placeholder="t('setting.words.syncUrlPlaceholder')"
@@ -697,25 +661,24 @@ onMounted(() => {
                 </div>
 
                 <div class="words-sync-source-row">
-                  <div class="mp-switch-card words-sync-switch-card">
-                    <VSwitch
-                      v-model="source.enabled"
-                      class="words-sync-enabled"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      inset
-                      :mobile-layout="false"
-                      :label="t('setting.words.syncEnabled')"
-                    />
-                  </div>
+                  <VSwitch
+                    v-model="source.enabled"
+                    class="words-sync-enabled"
+                    color="primary"
+                    density="compact"
+                    hide-details
+                    inset
+                    :mobile-layout="false"
+                    :label="t('setting.words.syncEnabled')"
+                  />
                   <VTextField
                     v-model.number="source.interval_days"
-                    class="words-sync-interval"
+                    class="mp-search-field words-sync-interval"
                     type="number"
                     min="1"
                     density="compact"
-                    variant="outlined"
+                    variant="solo-filled"
+                    flat
                     hide-details
                     :mobile-layout="false"
                     :label="t('setting.words.syncIntervalDays')"
@@ -724,26 +687,25 @@ onMounted(() => {
 
                 <div class="words-sync-source-tables">
                   <span class="words-sync-tables-label">{{ t('setting.words.syncTables') }}</span>
-                  <VChip
-                    v-for="option in SYNC_TABLE_OPTIONS"
-                    :key="option.id"
-                    class="words-sync-table-chip"
-                    :class="{ 'words-sync-table-chip--active': source.tables.includes(option.id) }"
-                    variant="outlined"
-                    size="small"
-                    @click="
-                      source.tables.includes(option.id)
-                        ? source.tables.splice(source.tables.indexOf(option.id), 1)
-                        : source.tables.push(option.id)
-                    "
-                  >
-                    {{ wordSections.find(s => s.key === option.section)?.shortTitle }}
-                  </VChip>
+                  <div class="mp-pill-strip">
+                    <button
+                      v-for="option in SYNC_TABLE_OPTIONS"
+                      :key="option.id"
+                      type="button"
+                      class="mp-selectable-tile words-sync-table-tile"
+                      :class="{ 'is-selected': source.tables.includes(option.id) }"
+                      :aria-pressed="source.tables.includes(option.id)"
+                      @click="toggleSyncTable(source, option.id)"
+                    >
+                      {{ wordSections.find(s => s.key === option.section)?.shortTitle }}
+                    </button>
+                  </div>
                 </div>
 
                 <div class="words-sync-source-actions">
                   <VBtn
                     size="small"
+                    height="32"
                     variant="tonal"
                     prepend-icon="mdi-content-save"
                     :loading="savingSyncSources"
@@ -753,6 +715,7 @@ onMounted(() => {
                   </VBtn>
                   <VBtn
                     size="small"
+                    height="32"
                     color="primary"
                     variant="flat"
                     prepend-icon="mdi-sync"
@@ -768,9 +731,25 @@ onMounted(() => {
                 </div>
               </article>
 
-              <div class="words-inline-hint">
-                <VIcon icon="mdi-information-outline" size="15" />
-                <span>{{ t('setting.words.syncFileHint') }}</span>
+              <div class="words-sync-hint mp-well">
+                <button
+                  type="button"
+                  class="words-sync-hint__toggle"
+                  :aria-expanded="syncFileHintExpanded"
+                  @click="syncFileHintExpanded = !syncFileHintExpanded"
+                >
+                  <span class="words-sync-hint__summary">
+                    <VIcon icon="mdi-information-outline" size="15" />
+                    <span>{{ t('setting.words.syncFileHintShort') }}</span>
+                  </span>
+                  <span class="words-sync-hint__action">
+                    <span>{{ t('common.details') }}</span>
+                    <VIcon :icon="syncFileHintExpanded ? 'mdi-chevron-up' : 'mdi-chevron-down'" size="15" />
+                  </span>
+                </button>
+                <p v-if="syncFileHintExpanded" class="words-sync-hint__detail">
+                  {{ t('setting.words.syncFileHint') }}
+                </p>
               </div>
             </div>
           </template>
@@ -806,6 +785,7 @@ onMounted(() => {
           <div class="words-footer-actions">
             <VBtn
               size="small"
+              height="32"
               variant="text"
               :disabled="!activeSectionDirty || saving"
               prepend-icon="mdi-restore"
@@ -815,6 +795,7 @@ onMounted(() => {
             </VBtn>
             <VBtn
               size="small"
+              height="32"
               color="primary"
               variant="flat"
               :loading="saving"
@@ -835,11 +816,6 @@ onMounted(() => {
 
 .words-view {
   --words-surface-background: var(--app-grouped-list-background);
-  --words-surface-border: 1px solid var(--mp-border-card);
-  --words-surface-radius: 10px;
-  --words-separator-color: var(--mp-border-subtle);
-  --words-hover-background: var(--app-grouped-list-hover-background);
-  --words-active-background: var(--app-grouped-list-active-background);
 
   display: flex;
   min-block-size: 0;
@@ -847,34 +823,25 @@ onMounted(() => {
   background: transparent;
 }
 
-.words-summary {
-  align-items: center;
-  min-block-size: 34px;
-  padding: 6px 16px;
-  border-block-end: 1px solid var(--words-separator-color);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
 .words-workspace {
   display: grid;
   overflow: hidden;
   min-block-size: 30rem;
   block-size: min(40rem, calc(100dvh - 10rem));
-  border: var(--words-surface-border);
-  border-radius: var(--words-surface-radius);
+  border: none;
+  border-radius: 0;
   background: var(--words-surface-background);
-  grid-template-columns: 16.25rem minmax(0, 1fr);
+  grid-template-columns: 15.25rem minmax(0, 1fr);
 }
 
 .words-sidebar {
   display: flex;
   min-block-size: 0;
-  border-inline-end: 1px solid var(--words-separator-color);
+  border-inline-end: 1px solid var(--mp-hairline);
+  background: var(--mp-surface-recessed);
   flex-direction: column;
   gap: 4px;
-  padding: 8px;
+  padding: 10px 8px;
 }
 
 .words-sidebar-item {
@@ -885,31 +852,31 @@ onMounted(() => {
   background: transparent;
   color: inherit;
   cursor: pointer;
-  gap: 10px;
-  grid-template-columns: 34px minmax(0, 1fr) max-content;
-  padding: 9px 10px;
+  gap: 9px;
+  grid-template-columns: 30px minmax(0, 1fr) max-content;
+  padding: 8px 9px;
   text-align: start;
   transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard);
 }
 
 .words-sidebar-item:hover,
 .words-sidebar-item:focus-visible {
-  background: var(--words-hover-background);
+  background: var(--mp-tile-hover-bg);
   outline: none;
 }
 
 .words-sidebar-item--active {
-  border-color: var(--mp-border-subtle);
-  background: var(--words-active-background);
+  border-color: var(--mp-tile-selected-border);
+  background: var(--mp-tile-selected-bg);
   color: rgb(var(--v-theme-on-surface));
   font-weight: 600;
 }
 
 .words-section-icon {
   flex: 0 0 auto;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px !important;
 }
 
@@ -917,7 +884,6 @@ onMounted(() => {
   display: flex;
   min-inline-size: 0;
   flex-direction: column;
-  gap: 2px;
 }
 
 .words-sidebar-copy strong {
@@ -930,39 +896,17 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.words-sidebar-copy small {
-  display: -webkit-box;
-  overflow: hidden;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 11.5px;
-  line-height: 1.35;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
 .words-sidebar-state {
-  display: flex;
-  align-items: flex-end;
+  display: inline-flex;
+  align-items: center;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .words-sidebar-state small {
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.words-sidebar-hint {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-block-start: auto;
-  padding: 10px 8px 4px;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 11.5px;
-  line-height: 1.4;
 }
 
 .words-editor {
@@ -975,9 +919,10 @@ onMounted(() => {
 
 .words-editor-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 13px;
+  gap: 10px 14px;
   padding: 14px 18px 10px;
 }
 
@@ -994,10 +939,25 @@ onMounted(() => {
 }
 
 .words-editor-heading p {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 12px;
   line-height: 1.45;
+}
+
+.words-editor-header-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.words-editor-switches {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
 }
 
 .words-save-state,
@@ -1005,10 +965,10 @@ onMounted(() => {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 6px;
-  background-color: var(--mp-item-bg);
-  block-size: 22px;
+  background-color: rgba(var(--v-theme-success), 0.1);
+  block-size: 24px;
   color: rgb(var(--v-theme-success));
   font-size: 11.5px;
   font-weight: 600;
@@ -1019,8 +979,7 @@ onMounted(() => {
 
 .words-save-state--dirty,
 .words-footer-state--dirty {
-  border-color: rgba(var(--v-theme-warning), 0.32);
-  background-color: rgba(var(--v-theme-warning), 0.08);
+  background-color: rgba(var(--v-theme-warning), 0.12);
   color: rgb(var(--v-theme-warning));
 }
 
@@ -1029,61 +988,6 @@ onMounted(() => {
   min-block-size: 0;
   flex: 1 1 auto;
   padding: 0 18px 14px;
-}
-
-.words-field-meta {
-  display: flex;
-  min-block-size: 34px;
-  align-items: center;
-  justify-content: space-between;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 8px;
-  background: var(--mp-field-bg);
-  gap: 10px;
-  margin-block-end: 8px;
-  padding: 4px 10px;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12px;
-}
-
-.words-field-meta strong {
-  color: rgb(var(--v-theme-on-surface));
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.words-entry-badge {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 5px;
-  background-color: var(--mp-item-bg);
-  block-size: 20px;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  padding-inline: 7px;
-}
-
-.words-field-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-@media (width <= 599.98px) {
-  .words-field-meta {
-    flex-wrap: wrap;
-    gap: 6px 10px;
-  }
-
-  .words-field-actions {
-    justify-content: flex-start;
-    gap: 4px 10px;
-  }
 }
 
 .words-editor-switch {
@@ -1101,8 +1005,18 @@ onMounted(() => {
 }
 
 .words-textarea :deep(.v-field) {
+  border: 1px solid transparent;
   border-radius: 10px;
-  background: var(--mp-field-bg);
+  background: var(--mp-surface-recessed);
+  box-shadow: none;
+  transition:
+    border-color 0.16s var(--mp-motion-ease-standard),
+    background-color 0.16s var(--mp-motion-ease-standard);
+}
+
+.words-textarea :deep(.v-field--focused) {
+  border-color: rgba(var(--v-theme-primary), 0.55);
+  background: rgb(var(--v-theme-surface));
 }
 
 .words-text-editor {
@@ -1120,8 +1034,8 @@ onMounted(() => {
 
   overflow: hidden;
   min-block-size: 12rem;
-  block-size: 18.8rem;
-  border: 1px solid var(--mp-border-card);
+  block-size: 19.5rem;
+  border: 1px solid var(--mp-hairline);
   border-radius: 10px;
   contain: paint;
   overscroll-behavior: contain;
@@ -1188,9 +1102,9 @@ onMounted(() => {
 }
 
 .words-text-editor :deep(.ace_invalid.ace_word-list) {
-  color: #f44336 !important;
+  color: rgb(var(--v-theme-error)) !important;
   background-color: transparent !important;
-  text-decoration: underline wavy #f44336 !important;
+  text-decoration: underline wavy rgb(var(--v-theme-error)) !important;
   text-underline-offset: 0.12em;
 }
 
@@ -1210,22 +1124,9 @@ onMounted(() => {
   color: var(--words-token-operator);
 }
 
-.words-inline-hint {
-  display: flex;
-  align-items: flex-start;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  font-size: 12px;
-  gap: 6px;
-  line-height: 1.5;
-  margin-block-start: 8px;
-}
-
 .words-remote-block {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
   gap: 8px;
   margin-block-start: 10px;
   padding: 10px 13px;
@@ -1251,9 +1152,9 @@ onMounted(() => {
 .words-remote-lines {
   overflow: auto;
   max-block-size: 9rem;
-  border: 1px solid var(--mp-border-subtle);
+  border: none;
   border-radius: 8px;
-  background: var(--mp-item-bg);
+  background: var(--mp-tile-bg);
   font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
   font-size: 12px;
   line-height: 1.5;
@@ -1268,39 +1169,28 @@ onMounted(() => {
 .words-sync-panel {
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 12px;
   max-inline-size: 38rem;
-  padding: 4px 0;
+  padding: 2px 0;
 }
 
 .words-sync-toolbar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
 .words-sync-empty {
-  display: flex;
-  min-block-size: 7rem;
-  align-items: center;
   justify-content: center;
-  border: 1px dashed var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  flex-direction: column;
-  font-size: 12.5px;
-  gap: 8px;
+  min-block-size: 6rem;
 }
 
 .words-sync-source {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: var(--mp-field-bg);
   gap: 10px;
-  padding: 13px;
+  padding: 13px 14px;
 }
 
 .words-sync-source-head {
@@ -1315,25 +1205,23 @@ onMounted(() => {
 
 .words-icon-trigger {
   flex-shrink: 0;
-  border: 1px solid var(--mp-border-subtle);
-  border-radius: 7px !important;
-  background: var(--mp-item-bg);
-  block-size: 28px !important;
-  inline-size: 28px !important;
-  min-inline-size: 28px !important;
+  border: none;
+  border-radius: 8px !important;
+  background: transparent;
+  block-size: 32px !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
+}
+
+.words-icon-trigger:hover:not(:disabled) {
+  background: rgba(var(--v-theme-error), 0.1);
 }
 
 .words-sync-source-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-}
-
-.words-sync-switch-card {
-  flex: 0 0 auto;
-  min-block-size: 32px;
-  padding-block: 3px;
+  gap: 14px;
 }
 
 .words-sync-enabled {
@@ -1359,7 +1247,7 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .words-sync-tables-label {
@@ -1367,15 +1255,19 @@ onMounted(() => {
   font-size: 12px;
 }
 
-.words-sync-table-chip {
-  block-size: 22px;
-  cursor: pointer;
-  font-size: 11.5px;
+.words-sync-table-tile {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 7px;
+  block-size: 26px;
+  color: rgba(var(--v-theme-on-surface), 0.78);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding-inline: 10px;
 }
 
-.words-sync-table-chip--active {
-  border-color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.14);
+.words-sync-table-tile.is-selected {
   color: rgb(var(--v-theme-primary));
   font-weight: 600;
 }
@@ -1394,6 +1286,56 @@ onMounted(() => {
   white-space: nowrap;
 }
 
+.words-sync-hint {
+  overflow: hidden;
+}
+
+.words-sync-hint__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: none;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  cursor: pointer;
+  font-size: 12px;
+  gap: 10px;
+  inline-size: 100%;
+  padding: 9px 12px;
+  text-align: start;
+  transition: background-color 0.14s var(--mp-motion-ease-standard);
+}
+
+.words-sync-hint__toggle:hover {
+  background: var(--mp-tile-hover-bg);
+}
+
+.words-sync-hint__summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.words-sync-hint__action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: rgb(var(--v-theme-primary));
+  font-size: 11.5px;
+  font-weight: 500;
+  gap: 2px;
+}
+
+.words-sync-hint__detail {
+  margin: 0;
+  border-block-start: 1px solid var(--mp-hairline);
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 9px 12px 10px;
+}
+
 .words-help-panels {
   min-inline-size: 0;
   margin-block-start: 10px;
@@ -1401,9 +1343,9 @@ onMounted(() => {
 
 .words-help-panels :deep(.v-expansion-panel) {
   overflow: hidden;
-  border: 1px solid var(--mp-border-card);
+  border: none !important;
   border-radius: 10px !important;
-  background: var(--mp-field-bg);
+  background: var(--mp-surface-recessed);
 }
 
 .words-help-panels :deep(.v-expansion-panel-title) {
@@ -1436,7 +1378,7 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   min-block-size: 48px;
-  border-block-start: 1px solid var(--words-separator-color);
+  border-block-start: 1px solid var(--mp-hairline);
   background: var(--words-surface-background);
   gap: 10px;
   padding: 8px 18px;
@@ -1474,7 +1416,7 @@ onMounted(() => {
     display: flex;
     overflow-x: auto;
     flex: 0 0 auto;
-    border-block-end: 1px solid var(--words-separator-color);
+    border-block-end: 1px solid var(--mp-hairline);
     background: var(--words-surface-background);
     scrollbar-width: none;
   }
@@ -1555,17 +1497,6 @@ onMounted(() => {
 
   .words-editor-scroll {
     padding: 0 14px 14px;
-  }
-
-  .words-field-meta {
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .words-field-actions {
-    gap: 8px;
-    inline-size: 100%;
   }
 
   .words-textarea :deep(.v-field__input) {

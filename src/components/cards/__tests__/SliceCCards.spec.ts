@@ -43,11 +43,23 @@ describe('Slice C card components', () => {
     mocks.routerPush.mockReset()
   })
 
-  it('MediaInfoCard renders safely when context.meta_info is undefined', async () => {
+  it('MediaInfoCard renders safely when context.meta_info is undefined and displays applied words title via i18n', async () => {
     const partialContext = {} as Context
-    await renderWithProviders(MediaInfoCard, { props: { context: partialContext } })
+    const { rerender } = await renderWithProviders(MediaInfoCard, { props: { context: partialContext } })
 
-    expect(screen.getByText('识别失败，无法识别到有效信息！')).toBeInTheDocument()
+    expect(screen.getByText('识别失败，无法识别到有效信息')).toBeInTheDocument()
+
+    await rerender({
+      context: {
+        meta_info: {
+          name: '示例剧集',
+          org_string: 'raw-title',
+          apply_words: ['替换规则 A'],
+        },
+      } as Context,
+    })
+
+    expect(screen.getByText('识别词应用详情')).toBeInTheDocument()
   })
 
   it('FilterRuleCard binds rules via :model-value instead of mutating readonly props with v-model', async () => {

@@ -36,12 +36,12 @@ const formFields = computed(() => {
       <p class="setup-step-desc">{{ t('setupWizard.siteAuth.description') }}</p>
     </div>
 
-    <VAlert type="info" variant="tonal" density="compact" class="setup-step-alert mb-3">
-      <div class="setup-step-alert__title">{{ t('setupWizard.siteAuth.info') }}</div>
-      <div class="setup-step-alert__desc">{{ t('setupWizard.siteAuth.infoDesc') }}</div>
-    </VAlert>
+    <div class="mp-inline-note mp-inline-note--info mb-4">
+      <VIcon icon="mdi-information-outline" size="16" />
+      <span>{{ t('setupWizard.siteAuth.infoDesc') }}</span>
+    </div>
 
-    <div class="setup-step-panel">
+    <div class="mp-section setup-step-panel">
       <VForm @submit.prevent="() => {}">
         <VRow>
           <VCol cols="12">
@@ -55,7 +55,6 @@ const formFields = computed(() => {
               :hint="t('setupWizard.siteAuth.selectSiteHint')"
               :error="validationErrors.siteAuth.site"
               :error-messages="validationErrors.siteAuth.site ? [t('dialog.userAuth.selectSiteRequired')] : []"
-              persistent-hint
               prepend-inner-icon="mdi-web"
               clearable
             />
@@ -63,9 +62,10 @@ const formFields = computed(() => {
 
           <template v-if="wizardData.siteAuth.site">
             <VCol cols="12">
-              <VAlert type="warning" variant="tonal" density="compact" class="setup-step-alert">
-                <div class="setup-step-alert__desc">{{ t('setupWizard.siteAuth.submitHint') }}</div>
-              </VAlert>
+              <div class="mp-inline-note mp-inline-note--warning">
+                <VIcon icon="mdi-alert-outline" size="16" />
+                <span>{{ t('setupWizard.siteAuth.submitHint') }}</span>
+              </div>
             </VCol>
 
             <VCol v-for="param in formFields" :key="param.key" cols="12" md="6">
@@ -82,7 +82,6 @@ const formFields = computed(() => {
                     : []
                 "
                 clearable
-                persistent-hint
               />
             </VCol>
           </template>
@@ -110,23 +109,5 @@ const formFields = computed(() => {
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 12.5px;
   line-height: 1.45;
-}
-
-.setup-step-alert__title {
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.setup-step-alert__desc {
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-
-.setup-step-panel {
-  padding: 16px;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
 }
 </style>

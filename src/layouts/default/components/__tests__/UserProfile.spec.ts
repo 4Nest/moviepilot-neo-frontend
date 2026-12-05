@@ -92,11 +92,9 @@ describe('UserProfile.vue custom CSS singleton & cleanup', () => {
     await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(2))
     expect(document.querySelectorAll('#mp-user-custom-css')).toHaveLength(1)
 
-    // 打开菜单并保存新 CSS，即时更新 DOM
+    // 打开菜单并保存新 CSS，即时更新 DOM（附加样式已平铺在一级菜单，无需二级嵌套弹窗）
     const avatarEl = view2.container.querySelector('.user-profile-avatar') as HTMLElement
     await fireEvent.click(avatarEl)
-    const themeItem = await screen.findByText('主题')
-    await fireEvent.click(themeItem)
     const customCssItem = await screen.findByText('附加样式')
     await fireEvent.click(customCssItem)
 

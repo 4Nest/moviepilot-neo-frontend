@@ -3,7 +3,12 @@ import type { LocationQuery } from 'vue-router'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import SearchDiagnosticsPanel from '@/components/states/SearchDiagnosticsPanel.vue'
 import api from '@/api'
-import type { Context, RejectedSearchItem, SearchDiagnostics } from '@/api/types'
+import type { Context, FilterRuleGroup, RejectedSearchItem, SearchDiagnostics, Site } from '@/api/types'
+import {
+  SEARCH_RULE_NONE_TOKEN,
+  decodeSearchRuleGroupsParam,
+  normalizeSearchMediaType,
+} from '@/composables/useSearchSelection'
 import {
   hasRuleConfigurationError,
   normalizeRejectedSearchItems,
@@ -22,6 +27,7 @@ import { openSharedDialog } from '@/composables/useSharedDialog'
 import { markTorrentDownloaded } from '@/utils/torrentDownloadCache'
 
 const AddDownloadDialog = defineAsyncComponent(() => import('@/components/dialog/AddDownloadDialog.vue'))
+const SearchSiteDialog = defineAsyncComponent(() => import('@/components/dialog/SearchSiteDialog.vue'))
 
 // 国际化
 const { t } = useI18n()
@@ -58,6 +64,10 @@ const resourceSearchParamsStorageKey = 'MP_ResourceSearchParams'
 type TorrentViewType = 'card' | 'row'
 // 只有最新搜索可以提交结果和可重放参数，避免旧请求覆盖新查询。
 let activeSearchRequestId = 0
+// 最近一次搜索完整结束的时间戳；KeepAlive 返回时据此判断结果是否仍然新鲜，避免每次回到页面都重新请求全部站点。
+let lastSearchSettledAt = 0
+/** KeepAlive 返回页面时静默重搜的最小间隔，期间直接展示已有结果。 */
+const SILENT_REFRESH_MIN_INTERVAL_MS = 10 * 60 * 1000
 const searchDiagnostics = shallowRef<SearchDiagnostics | null>(null)
 const rejectedItems = shallowRef<RejectedSearchItem[]>([])
 const showRejected = ref(false)
@@ -238,9 +248,17 @@ function restoreSortPreference() {
 }
 restoreSortPreference()
 
+// 标题已存在时隐藏媒体 ID 前缀关键词（如 tmdb:xxxx），无标题或普通关键词搜索时照常展示
+const showKeywordSearchTag = computed(() => {
+  const normalizedKeyword = keyword.value.trim()
+  if (!normalizedKeyword) return false
+  if (title.value.trim() && /^[a-zA-Z]+:/.test(normalizedKeyword)) return false
+  return true
+})
+
 // 是否有搜索标签
 const hasSearchTags = computed(() => {
-  return !!(keyword.value || title.value || year.value || season.value)
+  return !!(showKeywordSearchTag.value || title.value || year.value || season.value)
 })
 
 // 是否启用筛选栏动画
@@ -631,6 +649,12 @@ function resetSearchResults() {
   applyFilter()
 }
 
+// 判断已有结果是否仍在新鲜期内；新鲜期内 KeepAlive 返回直接复用，不再向站点发起整轮搜索。
+function hasFreshSearchResults() {
+  if (!isRefreshed.value || rawDataList.value.length === 0 || lastSearchSettledAt === 0) return false
+  return Date.now() - lastSearchSettledAt < SILENT_REFRESH_MIN_INTERVAL_MS
+}
+
 // 判断当前页面是否已经完成过一次带关键词的空结果搜索，避免 keep-alive 返回时自动重搜。
 function hasLoadedEmptySearchResult() {
   return (
@@ -907,6 +931,13 @@ async function fetchData(options: { force?: boolean; params?: SearchParams; sile
         throw error
       }
       if (requestId !== activeSearchRequestId) return
+      if (results.length === 0) {
+        // 后台静默刷新只用于更新做种数等信息；站点限流或超时返回空列表时保留已有结果，
+        // 避免用户离开再回来后结果被清空。显式「重新搜索」仍会按新结果替换。
+        errorDescription.value = t('resource.noResourceFound')
+        lastSearchSettledAt = Date.now()
+        return
+      }
       errorDescription.value = t('resource.noResourceFound')
       searchDiagnostics.value = null
       resetRejectedResults()
@@ -931,6 +962,7 @@ async function fetchData(options: { force?: boolean; params?: SearchParams; sile
       }
       if (requestId !== activeSearchRequestId) return
       stopLoadingProgress()
+      lastSearchSettledAt = Date.now()
       // 搜索完成后移除地址栏参数，避免分享/刷新残留搜索条件
       if (Object.keys(route.query).length > 0) {
         await router.replace({ path: route.path, query: {} })
@@ -939,6 +971,7 @@ async function fetchData(options: { force?: boolean; params?: SearchParams; sile
     if (requestId !== activeSearchRequestId) return
     // 标记已刷新
     isRefreshed.value = true
+    lastSearchSettledAt = Date.now()
   } catch (error) {
     if (requestId !== activeSearchRequestId) return
     console.error(error)
@@ -965,6 +998,154 @@ async function refreshSearch() {
   } finally {
     isRefreshing.value = false
   }
+}
+
+// 搜索结果页规则微调与快捷重搜（按需懒加载，不在首屏增加多余请求）
+const ruleMenuOpen = ref(false)
+const quickRuleGroupsLoading = ref(false)
+const quickRuleGroupsLoaded = ref(false)
+const quickRuleGroups = ref<FilterRuleGroup[]>([])
+
+const researchBaseParams = computed<SearchParams | null>(() => {
+  if (hasSearchKeyword(activeSearchParams.value)) {
+    return activeSearchParams.value
+  }
+  if (lastSearchParams.value && hasSearchKeyword(lastSearchParams.value)) {
+    return lastSearchParams.value
+  }
+  return null
+})
+
+const currentRuleSelection = computed(() => decodeSearchRuleGroupsParam(researchBaseParams.value?.rule_groups))
+
+const currentRuleLabel = computed(() => {
+  const { ruleMode, ruleGroups, customRules } = currentRuleSelection.value
+  if (ruleMode === 'none') return t('resource.ruleStatusNone')
+  if (ruleMode === 'custom') {
+    const total = ruleGroups.length + customRules.length
+    if (total === 1 && ruleGroups.length === 1) {
+      return t('resource.ruleStatusCustomSingle', { name: ruleGroups[0] })
+    }
+    return t('resource.ruleStatusCustomCount', { count: total })
+  }
+  return t('resource.ruleStatusDefault')
+})
+
+const sortedQuickRuleGroups = computed(() => {
+  const targetType = normalizeSearchMediaType(researchBaseParams.value?.type)
+  if (!targetType) return quickRuleGroups.value
+  return [...quickRuleGroups.value].sort((a, b) => {
+    const rank = (group: FilterRuleGroup) => {
+      const groupType = normalizeSearchMediaType(group.media_type)
+      if (groupType === targetType) return 0
+      if (!groupType) return 1
+      return 2
+    }
+    return rank(a) - rank(b)
+  })
+})
+
+function isQuickRuleGroupMismatched(group: FilterRuleGroup): boolean {
+  const targetType = normalizeSearchMediaType(researchBaseParams.value?.type)
+  if (!targetType || !group.media_type) return false
+  return normalizeSearchMediaType(group.media_type) !== targetType
+}
+
+async function ensureQuickRuleGroupsLoaded() {
+  if (quickRuleGroupsLoaded.value || quickRuleGroupsLoading.value) return
+  quickRuleGroupsLoading.value = true
+  try {
+    const res = (await api.get('system/setting/public/UserFilterRuleGroups')) as {
+      data?: { value?: FilterRuleGroup[] }
+    }
+    const list = res?.data?.value
+    quickRuleGroups.value = Array.isArray(list) ? list.filter(item => Boolean(item?.name)) : []
+    quickRuleGroupsLoaded.value = true
+  } catch (error) {
+    console.warn('加载搜索规则组失败:', error)
+  } finally {
+    quickRuleGroupsLoading.value = false
+  }
+}
+
+watch(ruleMenuOpen, open => {
+  if (open) {
+    void ensureQuickRuleGroupsLoaded()
+  }
+})
+
+async function researchWithRuleOverride(nextRuleGroups: string) {
+  if (isRefreshing.value || progressActive.value) return
+  ruleMenuOpen.value = false
+  const baseParams = await resolveRefreshSearchParams()
+  if (!baseParams) return
+  isRefreshing.value = true
+  try {
+    await fetchData({
+      force: true,
+      params: {
+        ...baseParams,
+        rule_groups: nextRuleGroups,
+      },
+    })
+  } catch (error) {
+    console.error('切换规则重搜失败:', error)
+  } finally {
+    isRefreshing.value = false
+  }
+}
+
+async function openResourceSearchSettingDialog() {
+  ruleMenuOpen.value = false
+  const baseParams = await resolveRefreshSearchParams()
+  if (!baseParams) return
+  let activeSites: Site[] = []
+  let defaultSiteIds: number[] = []
+  try {
+    const [sitesRes, selectedRes] = await Promise.allSettled([
+      api.get('site/'),
+      api.get('system/setting/public/IndexerSites'),
+    ])
+    if (sitesRes.status === 'fulfilled' && Array.isArray(sitesRes.value)) {
+      activeSites = (sitesRes.value as Site[]).filter(site => site.is_active)
+    }
+    if (selectedRes.status === 'fulfilled') {
+      const val = (selectedRes.value as { data?: { value?: number[] } })?.data?.value
+      defaultSiteIds = Array.isArray(val) ? val : []
+    }
+  } catch (error) {
+    console.warn('加载站点设置失败:', error)
+  }
+
+  const parsedSites = baseParams.sites
+    ? baseParams.sites
+        .split(',')
+        .map(id => Number(id.trim()))
+        .filter(id => Number.isInteger(id))
+    : defaultSiteIds
+
+  openSharedDialog(
+    SearchSiteDialog,
+    {
+      sites: activeSites,
+      selected: parsedSites,
+      mediaType: baseParams.type,
+      initialRuleGroupsParam: baseParams.rule_groups,
+    },
+    {
+      search: (nextSites: number[], nextRuleGroups?: string) => {
+        void fetchData({
+          force: true,
+          params: {
+            ...baseParams,
+            sites: nextSites.join(','),
+            rule_groups: nextRuleGroups ?? '',
+          },
+        })
+      },
+    },
+    { closeOn: ['close', 'search'] },
+  )
 }
 
 // 计算当前显示的数据是否有数据
@@ -1002,6 +1183,7 @@ onMounted(async () => {
 useKeepAliveRefresh(async () => {
   if (progressActive.value || isRefreshing.value) return
   if (hasLoadedEmptySearchResult()) return
+  if (hasFreshSearchResults()) return
 
   const refreshParams = await resolveRefreshSearchParams()
   if (!refreshParams) return
@@ -1045,7 +1227,13 @@ onUnmounted(() => {
             <div class="progress-copy">
               <span class="progress-title">{{ progressText }}</span>
               <div v-if="hasSearchTags" class="progress-tags d-flex flex-wrap">
-                <VChip v-if="keyword" class="search-tag progress-tag" color="primary" size="small" variant="tonal">
+                <VChip
+                  v-if="showKeywordSearchTag"
+                  class="search-tag progress-tag"
+                  color="primary"
+                  size="small"
+                  variant="tonal"
+                >
                   {{ t('resource.keyword') }}: {{ keyword }}
                 </VChip>
                 <VChip v-if="title" class="search-tag progress-tag" color="primary" size="small" variant="tonal">
@@ -1101,7 +1289,8 @@ onUnmounted(() => {
           <template v-if="isBatchMode">
             <VBtn
               size="small"
-              variant="outlined"
+              variant="tonal"
+              color="secondary"
               rounded="lg"
               :prepend-icon="
                 isAllTorrentsSelected ? 'mdi-checkbox-multiple-marked' : 'mdi-checkbox-multiple-marked-outline'
@@ -1125,7 +1314,7 @@ onUnmounted(() => {
             </VBtn>
             <VBtn
               size="small"
-              variant="outlined"
+              variant="text"
               rounded="lg"
               prepend-icon="mdi-close"
               :aria-label="t('resource.exitBatchMode')"
@@ -1135,10 +1324,94 @@ onUnmounted(() => {
             </VBtn>
           </template>
           <template v-else>
+            <!-- 过滤规则微调与快捷重搜菜单 -->
+            <VMenu
+              v-if="researchBaseParams"
+              v-model="ruleMenuOpen"
+              location="bottom end"
+              :close-on-content-click="false"
+            >
+              <template #activator="{ props: menuProps }">
+                <VBtn
+                  v-bind="menuProps"
+                  size="small"
+                  variant="tonal"
+                  :color="
+                    currentRuleSelection.ruleMode === 'none'
+                      ? 'warning'
+                      : currentRuleSelection.ruleMode === 'custom'
+                        ? 'primary'
+                        : 'secondary'
+                  "
+                  rounded="lg"
+                  prepend-icon="mdi-filter-variant"
+                  append-icon="mdi-chevron-down"
+                  :disabled="isRefreshing || progressActive"
+                >
+                  {{ currentRuleLabel }}
+                </VBtn>
+              </template>
+              <VList density="compact" min-width="220" max-height="360" class="resource-rule-menu">
+                <VListItem
+                  prepend-icon="mdi-shield-check-outline"
+                  :active="currentRuleSelection.ruleMode === 'default'"
+                  @click="researchWithRuleOverride('')"
+                >
+                  <VListItemTitle>{{ t('resource.researchWithDefault') }}</VListItemTitle>
+                </VListItem>
+                <VListItem
+                  prepend-icon="mdi-filter-off-outline"
+                  :active="currentRuleSelection.ruleMode === 'none'"
+                  @click="researchWithRuleOverride(SEARCH_RULE_NONE_TOKEN)"
+                >
+                  <VListItemTitle>{{ t('resource.researchWithoutFilter') }}</VListItemTitle>
+                </VListItem>
+                <VDivider class="my-1" />
+                <VListSubheader class="text-caption">
+                  {{ t('resource.quickSwitchRuleGroup') }}
+                </VListSubheader>
+                <VListItem v-if="quickRuleGroupsLoading" disabled>
+                  <VListItemTitle class="text-caption text-medium-emphasis">
+                    {{ t('resource.loadingRuleGroups') }}
+                  </VListItemTitle>
+                </VListItem>
+                <template v-else-if="sortedQuickRuleGroups.length > 0">
+                  <VListItem
+                    v-for="group in sortedQuickRuleGroups"
+                    :key="group.name"
+                    :active="
+                      currentRuleSelection.ruleMode === 'custom' &&
+                      currentRuleSelection.ruleGroups.length === 1 &&
+                      currentRuleSelection.customRules.length === 0 &&
+                      currentRuleSelection.ruleGroups[0] === group.name
+                    "
+                    :class="{ 'resource-rule-menu__item--muted': isQuickRuleGroupMismatched(group) }"
+                    @click="researchWithRuleOverride(group.name)"
+                  >
+                    <VListItemTitle class="d-flex align-center justify-space-between gap-2">
+                      <span class="text-truncate">{{ group.name }}</span>
+                      <span v-if="group.media_type" class="text-caption text-medium-emphasis">
+                        {{ group.media_type }}
+                      </span>
+                    </VListItemTitle>
+                  </VListItem>
+                </template>
+                <VListItem v-else disabled>
+                  <VListItemTitle class="text-caption text-medium-emphasis">
+                    {{ t('resource.noRuleGroupsAvailable') }}
+                  </VListItemTitle>
+                </VListItem>
+                <VDivider class="my-1" />
+                <VListItem prepend-icon="mdi-tune-variant" @click="openResourceSearchSettingDialog">
+                  <VListItemTitle>{{ t('resource.customizeSitesAndRules') }}</VListItemTitle>
+                </VListItem>
+              </VList>
+            </VMenu>
             <VBtn
               v-if="visibleTorrentItems.length > 0"
               size="small"
-              variant="outlined"
+              variant="tonal"
+              color="secondary"
               rounded="lg"
               prepend-icon="mdi-checkbox-multiple-marked-outline"
               :aria-label="t('resource.batchSelect')"
@@ -1148,7 +1421,8 @@ onUnmounted(() => {
             </VBtn>
             <VBtn
               size="small"
-              variant="outlined"
+              variant="tonal"
+              color="secondary"
               rounded="lg"
               :prepend-icon="viewToggleIcon"
               :aria-label="t('resource.switchingView')"
@@ -1296,9 +1570,30 @@ onUnmounted(() => {
       class="resource-empty-state d-flex flex-column align-center justify-center py-6"
     >
       <NoDataFound :errorTitle="displayErrorTitle" :errorDescription="displayErrorDescription" />
-      <VBtn rounded="lg" size="small" color="primary" prepend-icon="mdi-home-outline" to="/">
-        {{ t('resource.backToHome') }}
-      </VBtn>
+      <div class="d-flex flex-wrap align-center justify-center gap-2">
+        <VBtn
+          v-if="researchBaseParams && currentRuleSelection.ruleMode !== 'none'"
+          rounded="lg"
+          size="small"
+          color="primary"
+          variant="flat"
+          prepend-icon="mdi-filter-off-outline"
+          :loading="isRefreshing"
+          @click="researchWithRuleOverride(SEARCH_RULE_NONE_TOKEN)"
+        >
+          {{ t('resource.researchWithoutFilter') }}
+        </VBtn>
+        <VBtn
+          rounded="lg"
+          size="small"
+          :color="researchBaseParams && currentRuleSelection.ruleMode !== 'none' ? 'secondary' : 'primary'"
+          :variant="researchBaseParams && currentRuleSelection.ruleMode !== 'none' ? 'tonal' : 'flat'"
+          prepend-icon="mdi-home-outline"
+          to="/"
+        >
+          {{ t('resource.backToHome') }}
+        </VBtn>
+      </div>
     </div>
 
     <!-- 初始加载状态 -->
@@ -1307,7 +1602,7 @@ onUnmounted(() => {
     <!-- 已过滤资源 -->
     <section
       v-if="showRejected && rejectedItems.length"
-      class="rejected-results my-6"
+      class="mp-well rejected-results my-6"
       :aria-label="t('resource.diagnostics.rejectedTitle')"
     >
       <div class="rejected-results__header d-flex align-center gap-2 mb-3">
@@ -1482,6 +1777,10 @@ onUnmounted(() => {
   min-inline-size: 28px !important;
 }
 
+.resource-rule-menu__item--muted {
+  opacity: 0.56;
+}
+
 .search-tag {
   max-inline-size: min(100%, 220px);
   font-size: 12px;
@@ -1493,9 +1792,6 @@ onUnmounted(() => {
 
 .rejected-results {
   padding: 12px 14px;
-  border: 1px dashed var(--mp-border-card, rgba(var(--v-theme-on-surface), 0.12));
-  border-radius: 10px;
-  background: rgba(var(--v-theme-on-surface), 0.015);
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
 }
 
@@ -1570,8 +1866,7 @@ onUnmounted(() => {
   }
 
   .resource-refresh-btn {
-    border: 1px solid var(--mp-border-subtle);
-    background: rgb(var(--v-theme-surface));
+    background: var(--mp-tile-bg);
   }
 
   :deep(.search-diagnostics) {

@@ -1033,13 +1033,15 @@ describe('TransferHistoryView', () => {
     const { container, router } = await renderHistory('/history?currentPage=1')
     expect(await screen.findByText('第一页甲')).toBeInTheDocument()
 
-    // 勾选当前页两项，验证工具栏显示已选与一键清空按钮，以及清空记录按钮为 tonal error 样式
+    // 勾选当前页两项，验证工具栏显示已选与一键清空按钮，以及清空记录已收纳至更多菜单
     await fireEvent.click(screen.getByRole('button', { name: '选择当前页' }))
     await nextTick()
     expect(screen.getByText('已选 2 项')).toBeInTheDocument()
-    const clearAllBtn = container.querySelector('.history-toolbar-clear-btn')
-    expect(clearAllBtn?.className).toContain('text-error')
-    expect(clearAllBtn?.className).toContain('v-btn--variant-tonal')
+    const moreBtn = container.querySelector('.history-toolbar-more-btn')
+    expect(moreBtn).not.toBeNull()
+    expect(moreBtn).toHaveAttribute('aria-label', '更多操作')
+    expect(container.querySelector('.history-toolbar-clear-btn')).toBeNull()
+    expect(screen.getByRole('button', { name: '清空记录' })).toBeInTheDocument()
 
     // 单条删除第一页甲成功后，立即从 selected 中剔除该项，仅剩 1 项
     const deleteButtons = screen.getAllByRole('button', { name: '删除' })
@@ -1396,11 +1398,13 @@ describe('TransferHistoryView', () => {
     expect(mocks.toastError).toHaveBeenCalledWith('复制路径失败')
   })
 
-  it('renders mobile STRM path row and copies without toggling path expansion', async () => {
+  it('collapses mobile STRM and cloud paths by default and copies after expansion without toggling collapse', async () => {
     mocks.desktop = false
     const strmPath = '/strm/电影/星际穿越 (2014)/星际穿越.strm'
+    const cloudPath = '/115/电影/星际穿越 (2014)/星际穿越.mkv'
     const histories = [
       createHistory(1, '移动 STRM 记录', {
+        cloud_path: cloudPath,
         strm_path: strmPath,
       }),
     ]
@@ -1413,12 +1417,22 @@ describe('TransferHistoryView', () => {
     expect(await screen.findByText('移动 STRM 记录')).toBeInTheDocument()
 
     const pathsBox = container.querySelector('.transfer-history-mobile-record__paths') as HTMLElement
+    expect(container.querySelector('.transfer-history-mobile-record__path-row--strm')).toBeNull()
+    expect(container.querySelector('.transfer-history-mobile-record__path-row--cloud')).toBeNull()
+    expect(container.querySelector('.transfer-history-mobile-record__extra-toggle')?.textContent).toContain('STRM')
+    expect(container.querySelector('.transfer-history-mobile-record__extra-toggle')?.textContent).toContain('云盘')
+
+    // 点击路径区展开附加路径
+    await fireEvent.click(pathsBox)
+    expect(pathsBox).toHaveClass('transfer-history-mobile-record__paths--expanded')
+
     const strmRow = container.querySelector('.transfer-history-mobile-record__path-row--strm')
     expect(strmRow).not.toBeNull()
     expect(strmRow?.querySelector('.transfer-history-mobile-record__storage--strm')?.textContent?.trim()).toBe('STRM')
     expect(strmRow?.querySelector('.transfer-history-mobile-record__path-file--strm')?.textContent).toBe(
       '星际穿越.strm',
     )
+    expect(container.querySelector('.transfer-history-mobile-record__path-row--cloud')).not.toBeNull()
 
     const copyBtn = strmRow?.querySelector('.transfer-history-mobile-record__copy-btn') as HTMLButtonElement
     expect(copyBtn).not.toBeNull()
@@ -1426,6 +1440,6 @@ describe('TransferHistoryView', () => {
     await flushPromises()
     expect(mocks.copyToClipboard).toHaveBeenCalledWith(strmPath)
     expect(mocks.toastSuccess).toHaveBeenCalledWith('已复制路径')
-    expect(pathsBox).not.toHaveClass('transfer-history-mobile-record__paths--expanded')
+    expect(pathsBox).toHaveClass('transfer-history-mobile-record__paths--expanded')
   })
 })
