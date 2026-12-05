@@ -542,7 +542,7 @@ function handleCardClick() {
 </script>
 
 <template>
-  <div>
+  <div class="h-full">
     <VHover>
       <template #default="hover">
         <!-- Hover 命中区域保持静止，避免卡片上浮后底边反复触发 mouseleave。 -->
@@ -569,7 +569,7 @@ function handleCardClick() {
               :ripple="display.smAndUp.value && !props.batchMode && !props.sortable"
             >
               <div
-                v-if="bestVersionBadge && imageLoaded && display.smAndUp.value"
+                v-if="bestVersionBadge && display.smAndUp.value"
                 class="best-version-badge"
                 :class="{ 'best-version-badge-full': bestVersionBadge.full }"
               >
@@ -596,10 +596,18 @@ function handleCardClick() {
                 </IconBtn>
               </div>
               <template #image v-if="display.smAndUp.value">
-                <VImg :src="backdropUrl || posterUrl" aspect-ratio="3/2" cover @load="imageLoadHandler" position="top">
+                <VImg
+                  :src="backdropUrl || posterUrl"
+                  class="w-full h-full"
+                  height="100%"
+                  cover
+                  @load="imageLoadHandler"
+                  @error="imageLoadHandler"
+                  position="top"
+                >
                   <template #placeholder>
                     <div class="w-full h-full">
-                      <VSkeletonLoader class="object-cover aspect-w-3 aspect-h-2" />
+                      <VSkeletonLoader class="w-full h-full object-cover" />
                     </div>
                   </template>
                   <template #default>
@@ -616,6 +624,7 @@ function handleCardClick() {
                     cover
                     position="top"
                     @load="imageLoadHandler"
+                    @error="imageLoadHandler"
                   >
                     <template #placeholder>
                       <VSkeletonLoader class="h-full w-full" />
@@ -728,7 +737,7 @@ function handleCardClick() {
                 <VCardText class="subscribe-card-desktop-head flex items-center">
                   <div
                     class="subscribe-card-poster flex-shrink-0 overflow-hidden relative"
-                    v-if="imageLoaded"
+                    v-if="posterUrl"
                     :class="{ 'cursor-move': props.sortable && display.mdAndUp.value }"
                   >
                     <VImg :src="posterUrl" aspect-ratio="2/3" cover>
@@ -788,7 +797,7 @@ function handleCardClick() {
                     <span>{{ lastUpdateText }}</span>
                   </div>
                 </VCardText>
-                <div class="w-full absolute bottom-0">
+                <div class="w-full absolute bottom-0 left-0 right-0">
                   <!--
                   分集洗版模式：底色保持深绿、buffer 段显示"已下载未洗版"为浅绿、model 段显示"已洗版完成"为亮绿，
                   形成两段语义；其余订阅维持原有单段进度条
@@ -854,7 +863,7 @@ function handleCardClick() {
 }
 
 .subscribe-card-desktop-head {
-  padding: 14px 16px 8px !important;
+  padding: 14px 40px 8px 16px !important;
 }
 
 .subscribe-card-poster {
@@ -1233,7 +1242,7 @@ function handleCardClick() {
   white-space: nowrap;
 }
 
-@media (width <= 600px) {
+@media (width <= 599.98px) {
   .subscribe-card {
     border: 1px solid var(--mp-border-card);
     border-radius: var(--app-surface-radius) !important;

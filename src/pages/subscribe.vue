@@ -2,6 +2,7 @@
 import SubscribeListView from '@/views/subscribe/SubscribeListView.vue'
 import { useI18n } from '@/composables/useChineseText'
 import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
+import { useTabWindowMotion } from '@/composables/useTabWindowMotion'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useUserStore } from '@/stores'
 import { getSubscribeMovieTabs, getSubscribeTvTabs } from '@/router/i18n-menu'
@@ -12,13 +13,23 @@ const { t } = useI18n()
 const route = useRoute()
 const userStore = useUserStore()
 
-// 非默认标签页和弹窗按需加载，避免进入订阅列表时同步下载分享/统计相关代码。
-const SubscribeShareView = defineAsyncComponent(() => import('@/views/subscribe/SubscribeShareView.vue'))
+// 非默认标签页和弹窗按需加载，并在空闲时预热分享视图以消除首次切签空白帧。
+const loadSubscribeShareView = () => import('@/views/subscribe/SubscribeShareView.vue')
+const SubscribeShareView = defineAsyncComponent(loadSubscribeShareView)
 const SubscribeEditDialog = defineAsyncComponent(() => import('@/components/dialog/SubscribeEditDialog.vue'))
 
 const subType = route.meta.subType?.toString()
+const ownerRoutePath = route.path || (subType === '电影' ? '/subscribe/movie' : '/subscribe/tv')
+const isPageActive = ref(true)
 const subId = ref((route.query.id as string) || '')
 const subscribeListViewRef = ref<InstanceType<typeof SubscribeListView> | null>(null)
+let lastSyncedTabQuery = route.query.tab
+let lastSyncedIdQuery = route.query.id
+
+// 仅当实例处于活跃态且当前路由归属本订阅页时才响应 query 变化，防止 KeepAlive 跨页串扰
+function isCurrentSubscribeRoute() {
+  return isPageActive.value && route.path === ownerRoutePath
+}
 
 // 订阅批量模式状态快照，来源于订阅列表组件。
 interface SubscribeBatchState {
@@ -57,6 +68,10 @@ function resolveValidSubscribeTab(candidate: unknown): string {
 
 const hasShareTab = computed(() => subscribeTabs.value.some(item => item.tab === 'share'))
 const activeTab = ref(resolveValidSubscribeTab(route.query.tab))
+const { windowMotionClasses } = useTabWindowMotion(
+  activeTab,
+  computed(() => subscribeTabs.value.map(item => item.tab)),
+)
 
 // 订阅过滤弹窗
 const filterSubscribeDialog = ref(false)
@@ -284,23 +299,35 @@ function toggleSubscribeSortMode() {
   subscribeSortMode.value = nextSortMode
 }
 
-watch(
-  () => route.query.tab,
-  nextQueryTab => {
-    activeTab.value = resolveValidSubscribeTab(nextQueryTab)
-  },
-)
+function syncRouteQuery() {
+  if (!isCurrentSubscribeRoute()) return
 
-watch(
-  () => route.query.id,
-  nextQueryId => {
-    const normalizedId = typeof nextQueryId === 'string' ? nextQueryId : ''
+  if (route.query.tab !== lastSyncedTabQuery) {
+    lastSyncedTabQuery = route.query.tab
+    activeTab.value = resolveValidSubscribeTab(route.query.tab)
+  }
+
+  if (route.query.id !== lastSyncedIdQuery) {
+    lastSyncedIdQuery = route.query.id
+    const normalizedId = typeof route.query.id === 'string' ? route.query.id : ''
     subId.value = normalizedId
     if (normalizedId && activeTab.value !== 'mysub') {
       activeTab.value = 'mysub'
     }
-  },
-)
+  }
+}
+
+watch(() => [route.path, route.query.tab, route.query.id], syncRouteQuery)
+
+onActivated(() => {
+  isPageActive.value = true
+  syncRouteQuery()
+})
+
+onDeactivated(() => {
+  isPageActive.value = false
+  filterSubscribeDialog.value = false
+})
 
 watch(subscribeTabs, () => {
   const validTab = resolveValidSubscribeTab(activeTab.value)
@@ -392,15 +419,35 @@ registerHeaderTab({
 })
 
 // 注册动态标签页
+let sharePreloadTimer: ReturnType<typeof setTimeout> | null = null
+
 onMounted(() => {
   activeTab.value = resolveValidSubscribeTab(activeTab.value)
+  if (hasShareTab.value) {
+    sharePreloadTimer = setTimeout(() => {
+      sharePreloadTimer = null
+      void loadSubscribeShareView().catch(() => {})
+    }, 180)
+  }
+})
+
+onUnmounted(() => {
+  if (sharePreloadTimer !== null) {
+    clearTimeout(sharePreloadTimer)
+    sharePreloadTimer = null
+  }
 })
 </script>
 
 <template>
   <div>
-    <VWindow v-model="activeTab" class="disable-tab-transition content-window" :touch="false">
-      <VWindowItem value="mysub">
+    <VWindow
+      v-model="activeTab"
+      class="disable-tab-transition content-window"
+      :class="windowMotionClasses"
+      :touch="false"
+    >
+      <VWindowItem value="mysub" :transition="false" :reverse-transition="false">
         <div>
           <div
             v-if="
@@ -475,11 +522,11 @@ onMounted(() => {
             ref="subscribeListViewRef"
             :type="subType"
             :subid="subId"
-            :keyword="subscribeFilter"
+            :keyword="subscribeFilter ?? ''"
             :status-filter="subscribeStatusFilter ?? ''"
             :sort-mode="subscribeSortMode"
             :sort-by="subscribeSortBy"
-            :active="activeTab === 'mysub'"
+            :active="isPageActive && activeTab === 'mysub'"
             @update:sort-mode="subscribeSortMode = $event"
             @update:sort-by="subscribeSortBy = $event"
             @batch-state-change="handleSubscribeBatchStateChange"
@@ -487,7 +534,7 @@ onMounted(() => {
         </div>
       </VWindowItem>
 
-      <VWindowItem v-if="hasShareTab" value="share">
+      <VWindowItem v-if="hasShareTab" value="share" :transition="false" :reverse-transition="false">
         <div>
           <SubscribeShareView />
         </div>
@@ -506,7 +553,7 @@ onMounted(() => {
           <!-- 名称搜索 -->
           <div class="pa-3">
             <VTextField
-              v-model="subscribeFilter"
+              :model-value="subscribeFilter"
               :placeholder="t('subscribe.name')"
               prepend-inner-icon="mdi-magnify"
               density="compact"
@@ -515,6 +562,7 @@ onMounted(() => {
               hide-details
               clearable
               class="mp-search-field"
+              @update:model-value="val => (subscribeFilter = val ?? '')"
             />
           </div>
           <VDivider class="mt-2" />

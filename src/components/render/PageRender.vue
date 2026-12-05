@@ -4,6 +4,8 @@ import api from '@/api'
 import { type PropType } from 'vue'
 import { RenderProps } from '@/api/types'
 import { openSharedDialog } from '@/composables/useSharedDialog'
+import { sanitizeHtml } from '@/utils/safeHtml'
+import { isSafeRenderComponent, sanitizeStaticRenderProps } from '@/utils/safeRender'
 
 const ProgressDialog = defineAsyncComponent(() => import('../dialog/ProgressDialog.vue'))
 
@@ -90,10 +92,26 @@ function normalizeSlotItems(slotContent: unknown): RenderProps[] {
   }
   return []
 }
+
+// 仅允许非危险标签参与渲染，防止通过 script/iframe/svg 等原生标签绕过 HTML 净化
+const isAllowedComponent = computed(() => isSafeRenderComponent(props.config?.component))
+const safeComponentName = computed(() =>
+  isAllowedComponent.value && typeof props.config?.component === 'string' ? props.config.component.trim() : undefined,
+)
+
+// 过滤危险 DOM 属性、事件与伪协议外链，防止通过 props 绕过 HTML 净化
+const sanitizedProps = computed(() => sanitizeStaticRenderProps(props.config?.props))
+
+const sanitizedHtml = computed(() => sanitizeHtml(props.config?.html))
 </script>
 
 <template>
-  <Component :is="config?.component" v-if="!config?.html" v-bind="config?.props" v-on="componentEvents">
+  <Component
+    :is="safeComponentName"
+    v-if="isAllowedComponent && !config?.html"
+    v-bind="sanitizedProps"
+    v-on="componentEvents"
+  >
     {{ config?.text }}
     <template v-for="(slotContent, slotName) in config?.slots || {}" :key="slotName" #[slotName]="slotProps">
       <slot :name="slotName" v-bind="slotProps || {}">
@@ -113,10 +131,10 @@ function normalizeSlotItems(slotContent: unknown): RenderProps[] {
     />
   </Component>
   <Component
-    :is="config?.component"
-    v-if="config?.html"
-    v-bind="config?.props"
-    v-html="config?.html"
+    :is="safeComponentName"
+    v-if="isAllowedComponent && config?.html"
+    v-bind="sanitizedProps"
+    v-html="sanitizedHtml"
     v-on="componentEvents"
   />
 </template>

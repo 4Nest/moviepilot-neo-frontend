@@ -343,9 +343,17 @@ async function nameTest() {
     }
   } catch (error) {
     console.error(error)
-    nameTestError.value = error instanceof Error ? error.message : t('nameTest.requestFailed')
+    if (previewSeq === transferPreviewRequestSeq) {
+      nameTestError.value = error instanceof Error ? error.message : t('nameTest.requestFailed')
+      nameTestText.value = nameTestResult.value ? t('nameTest.recognizeAgain') : t('nameTest.recognize')
+    }
   } finally {
-    nameTestLoading.value = false
+    if (previewSeq === transferPreviewRequestSeq) {
+      nameTestLoading.value = false
+      if (nameTestText.value === t('nameTest.recognizing')) {
+        nameTestText.value = nameTestResult.value ? t('nameTest.recognizeAgain') : t('nameTest.recognize')
+      }
+    }
   }
 }
 
@@ -364,7 +372,12 @@ async function saveCustomWords() {
   savingCustomWords.value = true
   try {
     const queryResult: { [key: string]: any } = await api.get('system/setting/CustomIdentifiers')
-    const existingLines: string[] = Array.isArray(queryResult?.data?.value) ? queryResult.data.value : []
+    // 严格校验查询成功且返回数组，防止异常响应退化为空数组并覆写清空原有全部识别词
+    if (queryResult?.success !== true || !Array.isArray(queryResult?.data?.value)) {
+      $toast.error(queryResult?.message || t('nameTest.saveWordsFailed'))
+      return
+    }
+    const existingLines: string[] = queryResult.data.value
     const appendLines = newLines.filter(line => !existingLines.includes(line))
 
     if (!appendLines.length) {
@@ -377,8 +390,8 @@ async function saveCustomWords() {
       ...appendLines,
     ])
 
-    if (saveResult.success) $toast.success(t('nameTest.saveWordsSuccess'))
-    else $toast.error(saveResult.message || t('nameTest.saveWordsFailed'))
+    if (saveResult?.success) $toast.success(t('nameTest.saveWordsSuccess'))
+    else $toast.error(saveResult?.message || t('nameTest.saveWordsFailed'))
   } catch (error) {
     console.error(error)
     $toast.error(t('nameTest.saveWordsFailed'))
@@ -400,9 +413,9 @@ async function saveCustomWords() {
             density="compact"
             variant="solo-filled"
             flat
-            hide-details="auto"
             :rules="[requiredValidator]"
             rows="2"
+            max-rows="4"
             auto-grow
             prepend-inner-icon="mdi-movie-open"
           />
@@ -413,8 +426,8 @@ async function saveCustomWords() {
             density="compact"
             variant="solo-filled"
             flat
-            hide-details="auto"
             rows="2"
+            max-rows="4"
             auto-grow
             prepend-inner-icon="mdi-subtitles"
           />
@@ -427,8 +440,8 @@ async function saveCustomWords() {
               density="compact"
               variant="solo-filled"
               flat
-              hide-details="auto"
               rows="2"
+              max-rows="4"
               auto-grow
               prepend-inner-icon="mdi-tag-text-outline"
             />
@@ -648,21 +661,26 @@ async function saveCustomWords() {
 
 .shortcut-workbench {
   display: grid;
+  flex: 1 1 auto;
   gap: 20px;
   grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
   padding-block-start: 4px;
+  block-size: 100%;
   inline-size: 100%;
+  min-block-size: 0;
   min-inline-size: 0;
 }
 
 .shortcut-panel {
+  min-block-size: 0;
   min-inline-size: 0;
+  overflow-y: auto;
 }
 
 .shortcut-form-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 4px;
 }
 
 .shortcut-form-stack :deep(.v-field) {
@@ -985,8 +1003,13 @@ async function saveCustomWords() {
 
 @media (width <= 760px) {
   .shortcut-workbench {
+    block-size: auto;
     gap: 16px;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shortcut-panel {
+    overflow-y: visible;
   }
 
   .hero-heading {

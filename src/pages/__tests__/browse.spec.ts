@@ -1,7 +1,7 @@
 import BrowsePage from '@/pages/browse.vue'
-import { screen } from '@testing-library/vue'
+import { fireEvent, screen } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
-import { defineComponent, h, type PropType } from 'vue'
+import { KeepAlive, defineComponent, h, ref, type PropType } from 'vue'
 import { describe, expect, it } from 'vitest'
 
 const MediaCardListViewStub = defineComponent({
@@ -96,7 +96,12 @@ describe('browse page', () => {
     expect(screen.queryByRole('region', { name: '媒体 browse 列表' })).not.toBeInTheDocument()
   })
 
-  it('reactively updates title/type on query change and unmounts scroll-to-top button outside /browse/', async () => {
+  it('snapshots initial route ownership across cross-route navigation and only mounts one scroll-to-top button for the active KeepAlive instance', async () => {
+    const ScrollTopStub = defineComponent({
+      name: 'VScrollToTopBtn',
+      template: '<button type="button" data-testid="browse-scroll-top">top</button>',
+    })
+
     const { router } = await renderWithProviders(BrowsePage, {
       initialRoute: { path: '/browse/tmdb/recommend', query: { title: '热门电影', type: 'movie' } },
       props: { paths: ['tmdb', 'recommend'] },
@@ -105,21 +110,65 @@ describe('browse page', () => {
           MediaCardListView: MediaCardListViewStub,
           PersonCardListView: PersonCardListViewStub,
           VPageContentTitle: PageContentTitleStub,
-          VScrollToTopBtn: defineComponent({
-            name: 'VScrollToTopBtn',
-            template: '<button type="button" data-testid="browse-scroll-top">top</button>',
-          }),
+          VScrollToTopBtn: ScrollTopStub,
         },
       },
     })
 
     expect(screen.getByRole('heading', { name: '热门电影' })).toBeInTheDocument()
-    expect(document.body.querySelector('[data-testid="browse-scroll-top"]')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '媒体 browse 列表' })).toHaveAttribute('data-api-path', 'tmdb/recommend')
+    expect(document.body.querySelectorAll('[data-testid="browse-scroll-top"]')).toHaveLength(1)
 
+    // 跨路由到 /browse/person/search?type=person 时，当前实例快照不应被篡改为人物列表，且隐藏返回顶部按钮
     await router.push({ path: '/browse/person/search', query: { title: '诺兰', type: 'person' } })
-    expect(await screen.findByRole('heading', { name: '演员: 诺兰' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '热门电影' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: '媒体 browse 列表' })).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '人物 browse 列表' })).not.toBeInTheDocument()
+    expect(projectedQuery('媒体 browse 查询')).toEqual({ title: '热门电影', type: 'movie' })
+    expect(document.body.querySelectorAll('[data-testid="browse-scroll-top"]')).toHaveLength(0)
+
+    // 返回归属路由后恢复显示返回顶部按钮
+    await router.push({ path: '/browse/tmdb/recommend', query: { title: '热门电影', type: 'movie' } })
+    expect(document.body.querySelectorAll('[data-testid="browse-scroll-top"]')).toHaveLength(1)
 
     await router.push({ path: '/dashboard' })
-    expect(document.body.querySelector('[data-testid="browse-scroll-top"]')).not.toBeInTheDocument()
+    expect(document.body.querySelectorAll('[data-testid="browse-scroll-top"]')).toHaveLength(0)
+  })
+
+  it('gates VScrollToTopBtn with KeepAlive activation state', async () => {
+    const ScrollTopStub = defineComponent({
+      name: 'VScrollToTopBtn',
+      template: '<button type="button" data-testid="browse-scroll-top-ka">top</button>',
+    })
+    const Harness = defineComponent({
+      setup() {
+        const active = ref(true)
+        return () =>
+          h('div', [
+            h('button', { type: 'button', onClick: () => (active.value = !active.value) }, '切换浏览激活'),
+            h(KeepAlive, null, {
+              default: () => (active.value ? h(BrowsePage, { paths: ['tmdb', 'popular'] }) : null),
+            }),
+          ])
+      },
+    })
+
+    await renderWithProviders(Harness, {
+      initialRoute: { path: '/browse/tmdb/popular', query: { title: '流行', type: 'movie' } },
+      global: {
+        stubs: {
+          MediaCardListView: MediaCardListViewStub,
+          PersonCardListView: PersonCardListViewStub,
+          VPageContentTitle: PageContentTitleStub,
+          VScrollToTopBtn: ScrollTopStub,
+        },
+      },
+    })
+
+    expect(document.body.querySelectorAll('[data-testid="browse-scroll-top-ka"]')).toHaveLength(1)
+    await fireEvent.click(screen.getByRole('button', { name: '切换浏览激活' }))
+    expect(document.body.querySelectorAll('[data-testid="browse-scroll-top-ka"]')).toHaveLength(0)
+    await fireEvent.click(screen.getByRole('button', { name: '切换浏览激活' }))
+    expect(document.body.querySelectorAll('[data-testid="browse-scroll-top-ka"]')).toHaveLength(1)
   })
 })

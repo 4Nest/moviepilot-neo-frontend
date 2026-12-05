@@ -29,11 +29,30 @@ export function useBackground() {
     const isConnected = ref(false)
     let connectTimer: ReturnType<typeof setTimeout> | null = null
     let isClosed = false
+    let isDeactivated = false
     const statusListenerId = `${listenerId}:status`
 
     manager.addStatusListener(statusListenerId, status => {
       isConnected.value = status === 'open'
     })
+
+    const scheduleConnect = () => {
+      if (isClosed || isDeactivated) return
+      if (connectTimer) {
+        clearTimeout(connectTimer)
+      }
+      const connectDelay = options?.connectDelay || 100
+      connectTimer = setTimeout(() => {
+        connectTimer = null
+        if (isClosed || isDeactivated) return
+
+        try {
+          manager.addMessageListener(listenerId, messageHandler)
+        } catch (error) {
+          console.error('SSE连接建立失败:', error)
+        }
+      }, connectDelay)
+    }
 
     const cleanup = () => {
       if (isClosed) return
@@ -53,17 +72,25 @@ export function useBackground() {
 
     onMounted(() => {
       // 延迟建立连接，确保组件完全挂载
-      const connectDelay = options?.connectDelay || 100
-      connectTimer = setTimeout(() => {
-        connectTimer = null
-        if (isClosed) return
+      scheduleConnect()
+    })
 
-        try {
-          manager.addMessageListener(listenerId, messageHandler)
-        } catch (error) {
-          console.error('SSE连接建立失败:', error)
-        }
-      }, connectDelay)
+    onDeactivated(() => {
+      isDeactivated = true
+      if (connectTimer) {
+        clearTimeout(connectTimer)
+        connectTimer = null
+      }
+      if (!isClosed) {
+        manager.removeMessageListener(listenerId)
+        isConnected.value = false
+      }
+    })
+
+    onActivated(() => {
+      if (!isDeactivated || isClosed) return
+      isDeactivated = false
+      scheduleConnect()
     })
 
     onUnmounted(cleanup)
@@ -146,11 +173,25 @@ export function useBackground() {
     const isConnected = ref(false)
     let connectTimer: ReturnType<typeof setTimeout> | null = null
     let isClosed = false
+    let isDeactivated = false
     const statusListenerId = `${listenerId}:status`
 
     manager.addStatusListener(statusListenerId, status => {
       isConnected.value = status === 'open'
     })
+
+    const scheduleDelayedConnect = () => {
+      if (isClosed || isDeactivated) return
+      if (connectTimer) {
+        clearTimeout(connectTimer)
+      }
+      connectTimer = setTimeout(() => {
+        connectTimer = null
+        if (isClosed || isDeactivated) return
+
+        manager.addMessageListener(listenerId, messageHandler)
+      }, delay)
+    }
 
     const cleanup = () => {
       if (isClosed) return
@@ -169,12 +210,25 @@ export function useBackground() {
     }
 
     onMounted(() => {
-      connectTimer = setTimeout(() => {
-        connectTimer = null
-        if (isClosed) return
+      scheduleDelayedConnect()
+    })
 
-        manager.addMessageListener(listenerId, messageHandler)
-      }, delay)
+    onDeactivated(() => {
+      isDeactivated = true
+      if (connectTimer) {
+        clearTimeout(connectTimer)
+        connectTimer = null
+      }
+      if (!isClosed) {
+        manager.removeMessageListener(listenerId)
+        isConnected.value = false
+      }
+    })
+
+    onActivated(() => {
+      if (!isDeactivated || isClosed) return
+      isDeactivated = false
+      scheduleDelayedConnect()
     })
 
     onUnmounted(cleanup)
@@ -378,13 +432,16 @@ export function useBackground() {
       }
     }
 
+    let stopConditionWatch: (() => void) | null = null
+
     onMounted(() => {
       if (condition.value) {
         startTimer()
       }
 
-      // 监听条件变化
-      watch(condition, (newValue: boolean) => {
+      // 显式记录 stop handle，确保组件卸载时彻底清理，避免生命周期钩子内注册的 watch 泄漏
+      stopConditionWatch?.()
+      stopConditionWatch = watch(condition, (newValue: boolean) => {
         if (newValue) {
           startTimer()
         } else {
@@ -408,6 +465,8 @@ export function useBackground() {
 
     onUnmounted(() => {
       isComponentActive.value = false
+      stopConditionWatch?.()
+      stopConditionWatch = null
       stopTimer()
     })
 

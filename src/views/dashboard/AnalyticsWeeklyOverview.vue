@@ -126,7 +126,11 @@ const options = controlledComputed(
 const series = ref([{ data: [0, 0, 0, 0, 0, 0, 0] }])
 
 // 总数
-const totalCount = computed(() => series.value[0].data.reduce((a, b) => a + b, 0))
+const totalCount = computed(() => {
+  const data = series.value[0]?.data
+  if (!Array.isArray(data)) return 0
+  return data.reduce((sum, item) => sum + (Number.isFinite(Number(item)) ? Number(item) : 0), 0)
+})
 const animatedTotalCount = useAnimatedDashboardNumber(totalCount, {
   delay: 100,
   duration: 850,
@@ -138,10 +142,13 @@ const animatedTotalCountText = computed(() => formatDashboardCount(animatedTotal
  */
 async function getWeeklyData() {
   try {
-    const res: number[] = await api.get('dashboard/transfer')
+    const res = await api.get('dashboard/transfer')
     // 使用nextTick确保DOM更新完成后再更新图表数据
     await nextTick()
-    series.value = [{ data: res }]
+    const normalized = Array.isArray(res)
+      ? res.map(item => (Number.isFinite(Number(item)) ? Number(item) : 0))
+      : [0, 0, 0, 0, 0, 0, 0]
+    series.value = [{ data: normalized }]
   } catch (e) {
     console.log(e)
   }

@@ -4,6 +4,7 @@ import { useConfirm } from '@/composables/useConfirm'
 import api from '@/api'
 import type { ApiResponse, Plugin, PluginRating } from '@/api/types'
 import { getLogoUrl } from '@/utils/imageUtils'
+import { openSafeExternalUrl, sanitizeHttpUrl } from '@/utils/safeUrl'
 import { usePluginCardAccent } from '@/composables/usePluginCardAccent'
 import { formatDownloadCount } from '@/@core/utils/formatters'
 import { useDisplay } from 'vuetify'
@@ -196,20 +197,20 @@ const iconPath: Ref<string> = computed(() => {
   return `./plugin_icon/${props.plugin?.plugin_icon}`
 })
 
-/** 解析插件作者头像地址，支持从 GitHub 用户主页及仓库地址提取 owner，空值时返回空字符串避免无效代理请求。 */
+/** 解析插件作者头像地址，支持从 GitHub 用户主页及仓库地址提取 owner，非法协议或空值时返回空字符串避免无效代理请求。 */
 function resolvePluginAuthorAvatarPath(authorUrl?: string): string {
-  const rawUrl = authorUrl?.trim()
-  if (!rawUrl) return ''
+  const safeUrl = sanitizeHttpUrl(authorUrl)
+  if (!safeUrl) return ''
 
-  let trimmedEnd = rawUrl.length
-  while (trimmedEnd > 0 && rawUrl[trimmedEnd - 1] === '/') {
+  let trimmedEnd = safeUrl.length
+  while (trimmedEnd > 0 && safeUrl[trimmedEnd - 1] === '/') {
     trimmedEnd -= 1
   }
-  let avatarUrl = `${rawUrl.slice(0, trimmedEnd)}.png`
+  let avatarUrl = `${safeUrl.slice(0, trimmedEnd)}.png`
   try {
-    const url = new URL(rawUrl)
+    const url = new URL(safeUrl)
     const hostname = url.hostname.toLowerCase()
-    if (['http:', 'https:'].includes(url.protocol) && (hostname === 'github.com' || hostname === 'www.github.com')) {
+    if (hostname === 'github.com' || hostname === 'www.github.com') {
       const owner = url.pathname
         .split('/')
         .filter(Boolean)[0]
@@ -218,11 +219,14 @@ function resolvePluginAuthorAvatarPath(authorUrl?: string): string {
       avatarUrl = `https://github.com/${owner}.png`
     }
   } catch {
-    // 非标准地址保持原有拼接方式
+    return ''
   }
 
   return `${import.meta.env.VITE_API_BASE_URL}system/img/1?imgurl=${encodeURIComponent(avatarUrl)}&cache=true`
 }
+
+// 经过 http(s): 白名单净化的作者主页链接
+const safeAuthorUrl = computed(() => sanitizeHttpUrl(props.plugin?.author_url))
 
 // 插件作者头像路径
 const authorPath: Ref<string> = computed(() => resolvePluginAuthorAvatarPath(props.plugin?.author_url))
@@ -352,13 +356,14 @@ function hasRemoteRepoUrl(plugin?: Plugin) {
   return Boolean(plugin?.repo_url && !plugin.repo_url.startsWith('local://'))
 }
 
-/** 优先解析插件仓库地址，本地插件或缺少仓库地址时回退到作者主页。 */
-function resolvePluginPageUrl(plugin?: Plugin) {
+/** 优先解析安全的 http(s) 插件仓库地址，本地插件或缺少/非法仓库地址时回退到安全的作者主页。 */
+function resolvePluginPageUrl(plugin?: Plugin): string {
   if (!plugin) return ''
 
-  const repoUrl = hasRemoteRepoUrl(plugin) ? normalizePluginRepoUrl(plugin.repo_url) : plugin.author_url
+  const safeRepoUrl = hasRemoteRepoUrl(plugin) ? sanitizeHttpUrl(normalizePluginRepoUrl(plugin.repo_url)) : null
+  if (safeRepoUrl) return safeRepoUrl
 
-  return repoUrl || plugin.author_url || ''
+  return sanitizeHttpUrl(plugin.author_url) || ''
 }
 
 /** 读取已安装插件的最新市场详情，并保留本地运行状态字段。 */
@@ -404,22 +409,21 @@ async function showPluginAbout() {
   )
 }
 
-/** 使用单插件查询返回的可信仓库打开主页，未绑定远程来源时直接回退到作者主页。 */
+/** 使用单插件查询返回的可信仓库打开主页，统一经过 http(s): 白名单校验与 noopener 防护。 */
 async function visitPluginPage() {
   const popup = window.open('about:blank', '_blank')
-  const pluginDetail = await fetchInstalledPluginDetail()
-
   if (popup) popup.opener = null
 
-  const repoUrl = resolvePluginPageUrl(pluginDetail)
+  const pluginDetail = await fetchInstalledPluginDetail()
+  const safeRepoUrl = sanitizeHttpUrl(resolvePluginPageUrl(pluginDetail))
 
-  if (repoUrl) {
+  if (safeRepoUrl) {
     if (popup) {
-      popup.location.replace(repoUrl)
+      popup.location.replace(safeRepoUrl)
       return
     }
 
-    window.open(repoUrl, '_blank')
+    openSafeExternalUrl(safeRepoUrl)
     return
   }
 
@@ -698,13 +702,14 @@ watch(
                       <VIcon v-if="!isAvatarLoaded || !authorPath" size="14" icon="mdi-github" />
                     </template>
                   </VImg>
-                  <span v-if="props.sortable" class="overflow-hidden text-ellipsis whitespace-nowrap">
+                  <span v-if="props.sortable || !safeAuthorUrl" class="overflow-hidden text-ellipsis whitespace-nowrap">
                     {{ props.plugin?.plugin_author }}
                   </span>
                   <a
                     v-else
-                    :href="props.plugin?.author_url"
+                    :href="safeAuthorUrl"
                     target="_blank"
+                    rel="noopener noreferrer"
                     @click.stop
                     class="overflow-hidden text-ellipsis whitespace-nowrap"
                   >

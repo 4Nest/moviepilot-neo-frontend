@@ -1,5 +1,4 @@
 import type { Context } from '@/api/types'
-import { cloneDeepWith } from 'lodash-es'
 import { useChineseText } from '@/composables/useChineseText'
 
 // 卡片视图的分组数据类型
@@ -79,6 +78,63 @@ export function useTorrentFilter() {
 
   // 筛选后的总数量
   const totalFilteredCount = ref(0)
+
+  // 缓存最近一次筛选结果，切换排序字段/方向时跳过全量选项计算与过滤
+  let cachedFilteredRows: GroupedItem[] = []
+  let cachedFilteredGroups: GroupedItem[][] = []
+
+  function toSafeNumber(value: unknown): number {
+    const num = Number(value)
+    return Number.isFinite(num) ? num : 0
+  }
+
+  function toSafeTimestamp(value: unknown): number {
+    if (typeof value === 'number') return Number.isFinite(value) ? value : 0
+    if (typeof value !== 'string') return 0
+    const trimmed = value.trim()
+    if (!trimmed) return 0
+    const parsed = Date.parse(trimmed)
+    if (Number.isFinite(parsed)) return parsed
+    const normalized = Date.parse(trimmed.replace(' ', 'T'))
+    return Number.isFinite(normalized) ? normalized : 0
+  }
+
+  function compareTorrents(a: Context, b: Context): number {
+    const sortOrder = sortType.value === 'asc' ? 1 : -1
+    const infoA = a.torrent_info
+    const infoB = b.torrent_info
+    let result = 0
+    switch (sortField.value) {
+      case 'site':
+        result = (infoA?.site_name || '').localeCompare(infoB?.site_name || '')
+        break
+      case 'size':
+        result = toSafeNumber(infoA?.size) - toSafeNumber(infoB?.size)
+        break
+      case 'seeder':
+        result = toSafeNumber(infoA?.seeders) - toSafeNumber(infoB?.seeders)
+        break
+      case 'publishTime':
+        result = toSafeTimestamp(infoA?.pubdate) - toSafeTimestamp(infoB?.pubdate)
+        break
+      case 'default':
+      default:
+        result = toSafeNumber(infoA?.pri_order) - toSafeNumber(infoB?.pri_order)
+        break
+    }
+    return result * sortOrder
+  }
+
+  function buildGroupedCard(group: GroupedItem[]): { card: SearchTorrent; indices: number[] } {
+    const sortedGroup = group.length > 1 ? [...group].sort((a, b) => compareTorrents(a.data, b.data)) : group
+    const primary = sortedGroup[0]
+    const rest = sortedGroup.slice(1).map(item => item.data)
+    const card: SearchTorrent = rest.length > 0 ? { ...primary.data, more: rest } : { ...primary.data }
+    return {
+      card,
+      indices: sortedGroup.map(item => item.originalIndex),
+    }
+  }
 
   // 各筛选维度从资源中取值的方式
   const dimensionValues: Record<string, (data: Context) => string | string[] | undefined> = {
@@ -196,6 +252,7 @@ export function useTorrentFilter() {
   function filterRowData(items: Context[] | undefined): Context[] {
     // 重置状态
     filteredIndices.value = []
+    cachedFilteredRows = []
 
     // 清空并重新初始化过滤选项
     for (const key in filterOptions) {
@@ -211,32 +268,29 @@ export function useTorrentFilter() {
     initOptions(items)
 
     // 筛选数据
-    let filteredData: Context[] = []
+    const matchedRows: GroupedItem[] = []
 
     items.forEach((data, index) => {
       if (matchesFilters(data)) {
-        filteredData.push(data)
-        filteredIndices.value.push(index)
+        matchedRows.push({ data, originalIndex: index })
       }
     })
 
-    totalFilteredCount.value = filteredData.length
+    cachedFilteredRows = matchedRows
+    totalFilteredCount.value = matchedRows.length
 
-    // 排序
-    filteredData = sortData(filteredData)
+    // 排序并同步原始索引
+    const sortedRows = [...matchedRows].sort((a, b) => compareTorrents(a.data, b.data))
+    filteredIndices.value = sortedRows.map(item => item.originalIndex)
 
-    // 确保季集选项排序
-    if (filterOptions.season.length > 0) {
-      sortSeasonOptions()
-    }
-
-    return filteredData
+    return sortedRows.map(item => item.data)
   }
 
   // 筛选卡片视图数据（分组）
   function filterCardData(items: Context[] | undefined): SearchTorrent[] {
     // 重置状态
     filteredIndices.value = []
+    cachedFilteredGroups = []
 
     // 清空并重新初始化过滤选项
     for (const key in filterOptions) {
@@ -257,107 +311,73 @@ export function useTorrentFilter() {
     items.forEach((item, index) => {
       const { torrent_info, meta_info } = item
       // group data
-      const key = `${meta_info.name}_${meta_info.resource_pix}_${meta_info.edition}_${meta_info.resource_team}_${meta_info.season_episode}_${torrent_info.size}`
+      const key = `${meta_info?.name}_${meta_info?.resource_pix}_${meta_info?.edition}_${meta_info?.resource_team}_${meta_info?.season_episode}_${torrent_info?.size}`
       const groupedItem = { data: item, originalIndex: index }
-      if (groupMap.has(key)) {
-        const group = groupMap.get(key)
-        group?.push(groupedItem)
+      const group = groupMap.get(key)
+      if (group) {
+        group.push(groupedItem)
       } else {
         groupMap.set(key, [groupedItem])
       }
     })
 
     // 筛选数据
-    const filteredData: SearchTorrent[] = []
+    const matchedGroups: GroupedItem[][] = []
     let matchCount = 0
-    // 每张分组卡片保留全部匹配资源的原始索引，供后续批量处理复用。
-    const groupIndicesMap = new Map<SearchTorrent, number[]>()
 
     groupMap.forEach(value => {
       if (value.length > 0) {
         const matchData = value.filter(item => matchesFilters(item.data))
         if (matchData.length > 0) {
           matchCount += matchData.length
-          const firstItem = matchData[0]
-          const firstData = cloneDeepWith(firstItem.data) as SearchTorrent
-          if (matchData.length > 1) firstData.more = matchData.slice(1).map(x => x.data)
-          filteredData.push(firstData)
-          groupIndicesMap.set(
-            firstData,
-            matchData.map(item => item.originalIndex),
-          )
+          matchedGroups.push(matchData)
         }
       }
     })
 
+    cachedFilteredGroups = matchedGroups
     totalFilteredCount.value = matchCount
 
-    // 排序数据
-    const sortedData = sortCardData(filteredData)
-
-    // 索引顺序跟随排序后的卡片分组，同时保留组内的原始资源顺序。
-    filteredIndices.value = sortedData.flatMap(item => groupIndicesMap.get(item) ?? [])
-
-    // 确保季集选项排序
-    if (filterOptions.season.length > 0) {
-      sortSeasonOptions()
-    }
-
-    return sortedData
+    return resortCardData()
   }
 
-  // 排序列表数据
+  // 纯排序列表数据（不修改原数组引用）
   function sortData(data: Context[]): Context[] {
-    const sortOrder = sortType.value === 'asc' ? 1 : -1
-
-    return data.sort((a, b) => {
-      let result = 0
-      switch (sortField.value) {
-        case 'site':
-          result = (a.torrent_info.site_name || '').localeCompare(b.torrent_info.site_name || '')
-          break
-        case 'size':
-          result = a.torrent_info.size - b.torrent_info.size
-          break
-        case 'seeder':
-          result = a.torrent_info.seeders - b.torrent_info.seeders
-          break
-        case 'publishTime':
-          result = new Date(a.torrent_info.pubdate || 0).getTime() - new Date(b.torrent_info.pubdate || 0).getTime()
-          break
-        case 'default':
-        default:
-          result = a.torrent_info.pri_order - b.torrent_info.pri_order
-          break
-      }
-      return result * sortOrder
-    })
+    return [...data].sort(compareTorrents)
   }
 
-  // 排序卡片数据
+  // 纯排序卡片数据：按当前排序规则重选每组主卡并对分组排序
   function sortCardData(data: SearchTorrent[]): SearchTorrent[] {
-    if (sortField.value === 'default') {
-      return data
-    }
-    const sortOrder = sortType.value === 'asc' ? 1 : -1
-    return data.sort((a, b) => {
-      let result = 0
-      switch (sortField.value) {
-        case 'site':
-          result = (a.torrent_info.site_name || '').localeCompare(b.torrent_info.site_name || '')
-          break
-        case 'size':
-          result = (Number(a.torrent_info.size) || 0) - (Number(b.torrent_info.size) || 0)
-          break
-        case 'seeder':
-          result = (Number(a.torrent_info.seeders) || 0) - (Number(b.torrent_info.seeders) || 0)
-          break
-        case 'publishTime':
-          result = new Date(a.torrent_info.pubdate || 0).getTime() - new Date(b.torrent_info.pubdate || 0).getTime()
-          break
-      }
-      return result * sortOrder
+    const regrouped = data.map(card => {
+      const { more, ...base } = card
+      const members: Context[] = Array.isArray(more) && more.length > 0 ? [base as Context, ...more] : [base as Context]
+      const sortedMembers = members.length > 1 ? [...members].sort(compareTorrents) : members
+      const [primary, ...rest] = sortedMembers
+      return (rest.length > 0 ? { ...primary, more: rest } : { ...primary }) as SearchTorrent
     })
+
+    return regrouped.sort(compareTorrents)
+  }
+
+  // 仅变更排序条件时重排已筛选列表（跳过选项重建和全量过滤）
+  function resortRowData(fallbackData?: Context[]): Context[] {
+    if (cachedFilteredRows.length > 0) {
+      const sortedRows = [...cachedFilteredRows].sort((a, b) => compareTorrents(a.data, b.data))
+      filteredIndices.value = sortedRows.map(item => item.originalIndex)
+      return sortedRows.map(item => item.data)
+    }
+    return fallbackData?.length ? sortData(fallbackData) : []
+  }
+
+  // 仅变更排序条件时重选组内主卡并重排分组（跳过选项重建和全量过滤）
+  function resortCardData(fallbackData?: SearchTorrent[]): SearchTorrent[] {
+    if (cachedFilteredGroups.length > 0) {
+      const builtGroups = cachedFilteredGroups.map(group => buildGroupedCard(group))
+      builtGroups.sort((a, b) => compareTorrents(a.card, b.card))
+      filteredIndices.value = builtGroups.flatMap(entry => entry.indices)
+      return builtGroups.map(entry => entry.card)
+    }
+    return fallbackData?.length ? sortCardData(fallbackData) : []
   }
 
   // 计算已选择的过滤条件数量
@@ -490,6 +510,10 @@ export function useTorrentFilter() {
     // 筛选方法
     filterRowData,
     filterCardData,
+    sortData,
+    sortCardData,
+    resortRowData,
+    resortCardData,
     // 操作方法
     removeFilter,
     clearAllFilters,

@@ -5,6 +5,7 @@ import { useDisplay } from 'vuetify'
 import type { AxiosRequestConfig, AxiosInstance } from 'axios'
 import { useI18n } from '@/composables/useChineseText'
 import { useAvailableHeight } from '@/composables/useAvailableHeight'
+import { isWindowsDrivePath, normalizeDirectoryPath } from './types'
 
 // 国际化
 const { t } = useI18n()
@@ -16,8 +17,8 @@ type TreeRow =
   | { type: 'loading'; key: string; path: string; level: number }
   | { type: 'directory'; key: string; dir: FileItem; level: number }
 
-// 计算列表可用高度
-const { availableHeight } = useAvailableHeight(58, 300)
+// 计算列表可用高度（与右侧子工具栏 + 列头 + 列表总高一致）
+const { availableHeight } = useAvailableHeight(106, 360)
 
 // 输入参数
 const props = defineProps({
@@ -53,15 +54,14 @@ const expandedFolders = ref<string[]>([])
 // 是否正在加载
 const loading = ref<{ [key: string]: boolean }>({})
 
-// 存储切换代次，防止前一个存储的慢请求写回当前树缓存
+// 存储切换代次与路径展开代次，防止慢请求写回或污染当前存储的树缓存
 let storageRequestSeed = 0
+let pathExpandSeed = 0
 
-// 规范化目录路径：根目录保持 `/`，其余目录统一以 `/` 开头并以 `/` 结尾
+// 规范化目录路径：根目录保持 `/`，兼容 Windows 盘符路径不强拼前导 `/`
 function normalizeDirPath(path?: string): string {
   if (!path || path === '/') return '/'
-  const normalized = path.replace(/\\/g, '/')
-  const withLeading = normalized.startsWith('/') ? normalized : `/${normalized}`
-  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`
+  return normalizeDirectoryPath(path) || '/'
 }
 
 function normalizeDirItem(item: FileItem): FileItem {
@@ -113,13 +113,14 @@ async function loadSubdirectories(rawPath: string) {
   if (loading.value[path] || treeCache.value[path]) return
 
   const requestSeed = storageRequestSeed
+  const targetStorage = props.storage
   // 标记为加载中
   loading.value[path] = true
 
   try {
     // 构建假的文件项以加载目录内容
     const fakeItem: FileItem = {
-      storage: props.storage,
+      storage: targetStorage,
       type: 'dir',
       name: path.split('/').filter(Boolean).pop() || '/',
       path,
@@ -135,7 +136,7 @@ async function loadSubdirectories(rawPath: string) {
     }
 
     const result = await props.axios?.request(config)
-    if (requestSeed !== storageRequestSeed) return
+    if (requestSeed !== storageRequestSeed || targetStorage !== props.storage) return
     if (result && Array.isArray(result)) {
       // 过滤出目录项并统一目录路径格式
       const dirs = result.filter(item => item.type === 'dir').map(normalizeDirItem)
@@ -147,7 +148,7 @@ async function loadSubdirectories(rawPath: string) {
     console.error('加载目录失败:', path, error)
   } finally {
     // 取消加载状态
-    if (requestSeed === storageRequestSeed) {
+    if (requestSeed === storageRequestSeed && targetStorage === props.storage) {
       loading.value[path] = false
     }
   }
@@ -164,6 +165,7 @@ watch(
   async (newStorage, oldStorage) => {
     if (!newStorage || newStorage === oldStorage) return
     storageRequestSeed++
+    pathExpandSeed++
     treeCache.value = {}
     expandedFolders.value = []
     loading.value = {}
@@ -176,19 +178,24 @@ watch(
   () => props.currentPath,
   async newPath => {
     if (!newPath) return
+    const seed = storageRequestSeed
+    const expandSeed = ++pathExpandSeed
+    const targetStorage = props.storage
     const normalizedPath = normalizeDirPath(newPath)
 
     // 如果当前路径不是根目录，自动展开父目录
     if (normalizedPath !== '/') {
       const parts = normalizedPath.split('/').filter(Boolean)
-      let currentPath = '/'
+      const isWinDrive = isWindowsDrivePath(normalizedPath)
+      let currentPath = isWinDrive ? '' : '/'
 
       // 确保根目录已加载
       if (!treeCache.value['/']) {
         await loadSubdirectories('/')
+        if (seed !== storageRequestSeed || expandSeed !== pathExpandSeed || targetStorage !== props.storage) return
       }
 
-      // 展开并加载到当前路径的所有父级目录（统一以 `/` 结尾）
+      // 展开并加载到当前路径的所有父级目录（统一以 `/` 结尾，兼容 Windows 盘符）
       const ancestorParts = parts.slice(0, -1)
       for (const part of ancestorParts) {
         currentPath += `${part}/`
@@ -201,6 +208,7 @@ watch(
         // 确保父级子目录已加载
         if (!treeCache.value[currentPath]) {
           await loadSubdirectories(currentPath)
+          if (seed !== storageRequestSeed || expandSeed !== pathExpandSeed || targetStorage !== props.storage) return
         }
       }
     }
@@ -214,6 +222,8 @@ watch(
   (newItems, oldItems) => {
     if (newItems) {
       if (oldItems === undefined && newItems.length === 0) return
+      // 若列表中携带与当前存储不一致的旧项（切存储过渡态），跳过避免串写新存储缓存
+      if (newItems.some(item => item.storage && item.storage !== props.storage)) return
       // 过滤出目录项并统一目录路径格式
       const dirs = newItems.filter(item => item.type === 'dir').map(normalizeDirItem)
 
@@ -288,7 +298,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <VCard class="file-navigator" v-if="!isMobile" :height="`${availableHeight}px`">
+  <aside v-if="!isMobile" class="file-navigator" :style="{ blockSize: `${availableHeight}px` }">
     <VVirtualScroll :items="visibleTreeRows" :item-height="32" class="tree-container">
       <template #default="{ item }">
         <div
@@ -352,7 +362,7 @@ onMounted(async () => {
         </div>
       </template>
     </VVirtualScroll>
-  </VCard>
+  </aside>
 </template>
 
 <style lang="scss" scoped>
@@ -361,12 +371,11 @@ onMounted(async () => {
   overflow: hidden;
   flex-direction: column;
   flex-shrink: 0;
-  border-radius: 0 !important;
-  background: rgba(var(--v-theme-on-surface), 0.015) !important;
+  border-inline-end: 1px solid var(--mp-hairline);
+  background: var(--mp-surface-recessed);
   block-size: 100%;
-  box-shadow: none !important;
   inline-size: 240px;
-  padding-block: 4px;
+  padding-block: 6px;
 }
 
 .tree-container {

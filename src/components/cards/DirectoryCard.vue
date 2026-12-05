@@ -133,19 +133,34 @@ const MonitorModeItems = computed(() => [
 // 整理方式下拉字典
 const transferTypeItems = ref<{ title: string; value: string }[]>([])
 
+// 整理方式请求代次令牌，防止快速切换存储时旧请求慢返回覆盖新下拉字典
+let transferTypeRequestSeed = 0
+let isUnmounted = false
+
 // 调用API查询支持的整理方式
 async function loadTransferTypeItems() {
-  // 参数不全时不查询
-  if (!props.directory.library_storage || !props.directory.storage) return
+  const requestSeed = ++transferTypeRequestSeed
+  const targetStorage = props.directory.storage
+  const targetLibraryStorage = props.directory.library_storage
+  // 参数不全时不查询并清空旧候选列表
+  if (!targetLibraryStorage || !targetStorage) {
+    transferTypeItems.value = []
+    return
+  }
   try {
-    // 下载器储存整理方法
-    const storage_res = await api.get(`storage/transtype/${props.directory.storage}`)
+    // 并行查询下载存储与媒体库存储支持的整理方法
+    const [storage_res, library_storage_res] = await Promise.all([
+      api.get(`storage/transtype/${encodeURIComponent(targetStorage)}`),
+      api.get(`storage/transtype/${encodeURIComponent(targetLibraryStorage)}`),
+    ])
+    if (isUnmounted || requestSeed !== transferTypeRequestSeed) return
     const storage_transtype = (storage_res as any)?.transtype
-    // 媒体库储存整理方法
-    const library_storage_res = await api.get(`storage/transtype/${props.directory.library_storage}`)
     const library_storage_transtype = (library_storage_res as any)?.transtype
     // 为空终止
-    if (!library_storage_transtype || !storage_transtype) return
+    if (!library_storage_transtype || !storage_transtype) {
+      transferTypeItems.value = []
+      return
+    }
     // 取交集
     const transtype: { [key: string]: string } = {}
     Object.keys(storage_transtype).forEach(key => {
@@ -165,7 +180,10 @@ async function loadTransferTypeItems() {
         !transferTypeItems.value.find(item => item.value === props.directory.transfer_type)
       ) {
         nextTick(() => {
-          props.directory.transfer_type = transferTypeItems.value[0].value
+          if (isUnmounted || requestSeed !== transferTypeRequestSeed) return
+          if (transferTypeItems.value.length > 0) {
+            props.directory.transfer_type = transferTypeItems.value[0].value
+          }
         })
       }
       // 如果整理方式下拉字典为空，清空整理方式
@@ -178,9 +196,15 @@ async function loadTransferTypeItems() {
       props.directory.transfer_type = ''
     }
   } catch (e) {
+    if (isUnmounted || requestSeed !== transferTypeRequestSeed) return
     console.log(e)
   }
 }
+
+onUnmounted(() => {
+  isUnmounted = true
+  transferTypeRequestSeed += 1
+})
 
 // 整理方式无数据提示
 const computedNoDataText = computed(() => {
@@ -391,7 +415,8 @@ watch(
             variant="solo-filled"
             flat
             density="compact"
-            hide-details
+            hide-details="auto"
+            :rules="[(v: string) => Boolean(v?.trim()) || t('common.nameRequired')]"
             :label="t('directory.alias')"
             class="directory-card__alias-input"
           />

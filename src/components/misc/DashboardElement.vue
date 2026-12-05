@@ -255,23 +255,31 @@ onUnmounted(() => {
     <!-- Vuetify 渲染模式 -->
     <template v-else-if="pluginRenderMode === 'vuetify'">
       <!-- 无边框 -->
-      <div v-if="props.config?.attrs.border === false">
+      <div v-if="props.config?.attrs?.border === false">
         <VCard>
           <VCardText class="p-0">
-            <DashboardRender v-for="(item, index) in props.config?.elements" :key="index" :config="item" />
+            <DashboardRender
+              v-for="(item, index) in Array.isArray(props.config?.elements) ? props.config.elements : []"
+              :key="index"
+              :config="item"
+            />
           </VCardText>
         </VCard>
       </div>
       <!-- 有边框 -->
       <VCard v-else>
-        <VCardItem v-if="props.config?.attrs.border !== false">
+        <VCardItem v-if="props.config?.attrs?.border !== false">
           <VCardTitle>
             {{ props.config?.attrs?.title ?? props.config?.name }}
           </VCardTitle>
           <VCardSubtitle v-if="props.config?.attrs?.subtitle"> {{ props.config?.attrs?.subtitle }}</VCardSubtitle>
         </VCardItem>
         <VCardText>
-          <DashboardRender v-for="(item, index) in props.config?.elements" :key="index" :config="item" />
+          <DashboardRender
+            v-for="(item, index) in Array.isArray(props.config?.elements) ? props.config.elements : []"
+            :key="index"
+            :config="item"
+          />
         </VCardText>
       </VCard>
     </template>

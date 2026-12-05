@@ -97,9 +97,16 @@ function getMobileSchedulerStatusText(scheduler: ScheduleInfo) {
   return getDisplayedSchedulerStatusText(scheduler)
 }
 
+/** 检查定时任务是否正在执行或已发起手动触发请求。 */
+function isJobRunning(id?: string) {
+  if (!id) return true
+  if (runningIds.has(id)) return true
+  return schedulerList.value.some(scheduler => scheduler.id === id && isScheduleRunning(scheduler))
+}
+
 /** 执行指定定时服务，并在短延迟后刷新列表。 */
 async function runCommand(id: string) {
-  if (!id || runningIds.has(id)) return
+  if (isJobRunning(id)) return
   runningIds.add(id)
   try {
     const res: { success?: boolean; message?: string } = await api.get('system/runscheduler', { params: { jobid: id } })
@@ -258,7 +265,7 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
                     class="service-icon-trigger"
                     aria-label="重试"
                     :loading="runningIds.has(history.job_id)"
-                    :disabled="runningIds.has(history.job_id)"
+                    :disabled="isJobRunning(history.job_id)"
                     @click="runCommand(history.job_id)"
                   >
                     <VIcon icon="mdi-refresh" size="15" />
@@ -364,7 +371,7 @@ useDataRefresh('scheduler-failed-history', loadFailedHistory, 10000, true)
               variant="tonal"
               color="primary"
               :loading="runningIds.has(history.job_id)"
-              :disabled="runningIds.has(history.job_id)"
+              :disabled="isJobRunning(history.job_id)"
               @click="runCommand(history.job_id)"
             >
               重试

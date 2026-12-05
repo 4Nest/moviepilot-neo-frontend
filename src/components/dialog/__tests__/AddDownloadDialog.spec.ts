@@ -528,7 +528,7 @@ describe('AddDownloadDialog submissions', () => {
     expect(screen.getByRole('button', { name: '开始下载' })).not.toBeDisabled()
   })
 
-  it('clears loading and progress after an HTTP failure without emitting done', async () => {
+  it('clears loading and progress after an HTTP failure, shows error toast, and emits error without emitting done', async () => {
     server.use(downloadHandler('download/add', { message: '服务异常', success: false }, 500))
     const user = userEvent.setup()
     const { events } = await renderDialog()
@@ -538,6 +538,8 @@ describe('AddDownloadDialog submissions', () => {
     await waitFor(() => expect(mocks.doneNProgress).toHaveBeenCalledOnce())
     expect(mocks.startNProgress).toHaveBeenCalledOnce()
     expect(events.done).not.toHaveBeenCalled()
+    expect(events.error).toHaveBeenCalledOnce()
+    expect(mocks.toastError).toHaveBeenCalledOnce()
     expect(screen.getByRole('button', { name: '开始下载' })).not.toBeDisabled()
   })
 
@@ -845,6 +847,18 @@ describe('AddDownloadDialog preset batch', () => {
     expect(bodies.map(body => body.torrent_in.title)).toEqual(['成功资源', '失败资源'])
     expect(events.done).toHaveBeenCalledWith([first])
     expect(mocks.toastError).toHaveBeenCalledWith('批量添加完成：成功 1 个，未添加 1 个 任务添加失败')
+  })
+
+  it('emits an array payload for a single-item torrents prop to keep the batch contract consistent', async () => {
+    server.use(downloadHandler('download/add', { data: { download_id: 'single-batch' }, success: true }))
+    const single = createTorrent({ title: '单条批量勾选种子' })
+    const user = userEvent.setup()
+    const { events } = await renderDialog({ torrents: [single] })
+
+    await user.click(screen.getByRole('button', { name: '开始下载' }))
+
+    await waitFor(() => expect(events.done).toHaveBeenCalledWith([single]))
+    expect(events.error).not.toHaveBeenCalled()
   })
 })
 

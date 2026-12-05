@@ -401,4 +401,39 @@ describe('FileBrowserView initialization', () => {
     const styleBlock = source.match(/\.file-browser-view\s*\{[\s\S]*?\}/)?.[0] ?? ''
     expect(styleBlock).not.toContain('overflow: hidden')
   })
+
+  it('builds breadcrumb stack for Windows drive paths without injecting a leading slash', async () => {
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'system/setting/public/Storages') {
+        return Promise.resolve({ success: true, data: { value: [{ name: '本地', type: 'local' }] } })
+      }
+      if (url === 'system/setting/public/Directories') {
+        return Promise.resolve({ success: true, data: { value: [] } })
+      }
+      return Promise.resolve({ success: true, data: { value: {} } })
+    })
+
+    const wrapper = mount(FileBrowserView, {
+      global: { stubs: { FileBrowser: FileBrowserStub } },
+    })
+    await flushPromises()
+
+    const browser = wrapper.findComponent(FileBrowserStub)
+    browser.vm.$emit('pathchanged', {
+      name: 'Movie.mkv',
+      path: 'C:\\Movies\\2025\\Movie.mkv',
+      storage: 'local',
+      type: 'file',
+    })
+    await flushPromises()
+
+    const stack = browser.props('itemstack') as Array<{ path: string; type: string }>
+    expect(stack.map(entry => entry.path)).toEqual([
+      '/',
+      'C:/',
+      'C:/Movies/',
+      'C:/Movies/2025/',
+      'C:/Movies/2025/Movie.mkv',
+    ])
+  })
 })

@@ -11,7 +11,18 @@ import type {
 import { useAuthStore } from '@/stores'
 import { addBackgroundTimer, removeBackgroundTimer } from '@/utils/backgroundManager'
 import { sseManagerSingleton, type SSEConnectionStatus, type SSEManager } from '@/utils/sseManager'
-import { computed, onMounted, onUnmounted, ref, shallowRef, unref, watch, type MaybeRef } from 'vue'
+import {
+  computed,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onUnmounted,
+  ref,
+  shallowRef,
+  unref,
+  watch,
+  type MaybeRef,
+} from 'vue'
 
 /** 单行旧版文本日志的结构化解析结果（供兼容模式与单元测试共用）。 */
 export type ParsedLog = {
@@ -1030,13 +1041,10 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
     return params
   }
 
-  /** 构造 `GET /api/v1/system/logging/stream` 批量 SSE 连接 URL（自动附带 token 与最新 `after_seq`）。 */
+  /** 构造 `GET /api/v1/system/logging/stream` 批量 SSE 连接 URL（走同源 HttpOnly Cookie 鉴权，绝不在 URL 暴露 JWT）。 */
   function buildScopedStreamUrl(): string {
     const base = normalizeApiBaseUrl()
     const params = new URLSearchParams()
-    if (authStore.token) {
-      params.set('token', authStore.token)
-    }
     params.set('scope', activeScope.value)
     if (selectedLevel.value !== 'ALL') {
       params.set('level', selectedLevel.value)
@@ -1082,7 +1090,13 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
 
   /** 安排带指数退避的 Scoped SSE 断点续传重连。 */
   function scheduleScopedReconnect() {
-    if (isUnmounted || isPaused.value || isPageHidden || mode.value !== 'scoped') {
+    if (isUnmounted || isDeactivated || isPaused.value || isPageHidden || mode.value !== 'scoped') {
+      return
+    }
+    if (!authStore.token) {
+      clearScopedStreamTimers()
+      closeScopedEventSource()
+      streamStatus.value = 'disconnected'
       return
     }
     if (scopedReconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
@@ -1106,7 +1120,7 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
 
   /** 建立批量 SSE 连接，携带最新 `after_seq` 无损续传（绝不清屏）。 */
   function openScopedStream() {
-    if (isUnmounted || isPaused.value || isPageHidden || mode.value !== 'scoped') {
+    if (isUnmounted || isDeactivated || isPaused.value || isPageHidden || mode.value !== 'scoped') {
       return
     }
     clearScopedStreamTimers()
@@ -1120,7 +1134,7 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
     streamStatus.value = scopedReconnectAttempts > 0 ? 'reconnecting' : 'connecting'
 
     try {
-      const source = new EventSource(url)
+      const source = new EventSource(url, { withCredentials: true })
       scopedEventSource = source
 
       source.onopen = () => {
@@ -1133,13 +1147,19 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
       source.addEventListener('batch', handleScopedBatchEvent)
       source.onmessage = handleScopedBatchEvent
 
-      source.onerror = () => {
+      source.onerror = event => {
         if (source !== scopedEventSource || isUnmounted) return
-        streamStatus.value = 'reconnecting'
-        if (source.readyState === EventSource.CLOSED) {
-          closeScopedEventSource()
-          scheduleScopedReconnect()
+        // 无论 readyState 为 CONNECTING(0) 还是 CLOSED(2)，都主动关闭旧实例，
+        // 防止浏览器绕过退避机制无限重连并用旧 after_seq 重复回放历史日志。
+        closeScopedEventSource()
+        const status = (event as { status?: number } | null)?.status
+        if (status === 401 || status === 403 || !authStore.token) {
+          clearScopedStreamTimers()
+          streamStatus.value = 'disconnected'
+          return
         }
+        streamStatus.value = 'reconnecting'
+        scheduleScopedReconnect()
       }
     } catch (error) {
       console.warn('建立多板块日志 SSE 失败:', error)
@@ -1353,6 +1373,38 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
     legacyUrl = ''
   }
 
+  /** 解析旧版降级模式当前目标日志文件 URL。 */
+  function buildLegacyStreamUrl(): string {
+    const explicitLogfile = unref(options.logfile)?.trim()
+    // 若用户显式切换了板块，则优先按 activeScope 映射对应日志文件，避免 legacy 切源失效
+    const logfile =
+      isFixedScopeMode.value && explicitLogfile ? explicitLogfile : resolveLogfileFromScope(activeScope.value)
+    return `${normalizeApiBaseUrl()}system/logging?logfile=${encodeURIComponent(logfile)}`
+  }
+
+  /** 按当前板块/logfile 建立或切换旧版单流 SSE 连接。 */
+  function connectLegacyStream(forceReconnect = false) {
+    if (isUnmounted || isDeactivated || mode.value !== 'legacy') return
+    const nextUrl = buildLegacyStreamUrl()
+    if (!forceReconnect && legacyManager && legacyUrl === nextUrl) {
+      return
+    }
+    closeLegacyStream()
+    resetLegacyLogs()
+    streamStatus.value = isPaused.value ? 'paused' : 'legacy'
+
+    legacyUrl = nextUrl
+    legacyManager = sseManagerSingleton.getIndependentManager(legacyUrl, `${instanceId}:legacy-msg`, {
+      backgroundCloseDelay: BACKGROUND_CLOSE_DELAY_MS,
+      reconnectDelay: 3000,
+      maxReconnectAttempts: 3,
+    })
+    legacyManager.addStatusListener(`${instanceId}:legacy-status`, handleLegacyStatus, false)
+    if (!isPaused.value) {
+      legacyManager.addMessageListener(`${instanceId}:legacy-msg`, handleLegacyMessage)
+    }
+  }
+
   /** 当后端返回 404 时无缝降级至原有 `/api/v1/system/logging?logfile=...` 单流模式。 */
   function activateLegacyMode() {
     if (isUnmounted || mode.value === 'legacy') return
@@ -1372,15 +1424,16 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
     hasMore.value = false
     nextCursor.value = null
 
-    const logfile = unref(options.logfile)?.trim() || resolveLogfileFromScope(activeScope.value)
-    legacyUrl = `${normalizeApiBaseUrl()}system/logging?logfile=${encodeURIComponent(logfile)}`
+    const explicitLogfile = unref(options.logfile)?.trim()
+    const initialLogfile = explicitLogfile || resolveLogfileFromScope(activeScope.value)
+    legacyUrl = `${normalizeApiBaseUrl()}system/logging?logfile=${encodeURIComponent(initialLogfile)}`
     legacyManager = sseManagerSingleton.getIndependentManager(legacyUrl, `${instanceId}:legacy-msg`, {
       backgroundCloseDelay: BACKGROUND_CLOSE_DELAY_MS,
       reconnectDelay: 3000,
       maxReconnectAttempts: 3,
     })
     legacyManager.addStatusListener(`${instanceId}:legacy-status`, handleLegacyStatus, false)
-    if (!isPaused.value) {
+    if (!isPaused.value && !isDeactivated) {
       legacyManager.addMessageListener(`${instanceId}:legacy-msg`, handleLegacyMessage)
     }
   }
@@ -1570,7 +1623,10 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
     }, SEARCH_DEBOUNCE_MS)
   })
 
-  // scoped 模式下，板块或后端支持的筛选条件变更时重新 query + 重建对应过滤 SSE
+  let isDeactivated = false
+
+  // scoped 模式下，板块或后端支持的筛选条件变更时重新 query + 重建对应过滤 SSE；
+  // legacy 模式下切换 activeScope 时同样重建对应日志文件的旧单流连接。
   watch(
     [
       activeScope,
@@ -1581,19 +1637,29 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
       activeSubscribeId,
       activeWorkflowId,
     ],
-    () => {
+    ([nextScope], [prevScope]) => {
+      if (mode.value === 'legacy') {
+        if (nextScope !== prevScope) {
+          connectLegacyStream(true)
+        }
+        return
+      }
       if (mode.value !== 'scoped') return
       void loadInitialAndConnect()
     },
   )
 
-  // 外部传入的 fixedScope 或 logfile 变更时同步切换板块
+  // 外部传入的 fixedScope 或 logfile 变更时同步切换板块（含 legacy 模式切流）
   watch(
     () => [unref(options.fixedScope), unref(options.logfile)] as const,
     () => {
       const target = resolvedInitialScope()
-      if (target !== activeScope.value) {
+      const scopeChanged = target !== activeScope.value
+      if (scopeChanged) {
         activeScope.value = target
+      }
+      if (mode.value === 'legacy') {
+        connectLegacyStream(true)
       }
     },
   )
@@ -1603,6 +1669,47 @@ export function useScopedLogs(options: UseScopedLogsOptions = {}) {
       document.addEventListener('visibilitychange', handleVisibilityChange)
     }
     void initialize()
+  })
+
+  onDeactivated(() => {
+    isDeactivated = true
+    clearScopedStreamTimers()
+    closeScopedEventSource()
+    removeBackgroundTimer(scopesTimerId)
+    if (legacyManager) {
+      legacyManager.removeMessageListener(`${instanceId}:legacy-msg`)
+    }
+  })
+
+  onActivated(() => {
+    if (!isDeactivated || isUnmounted) return
+    isDeactivated = false
+    if (mode.value === 'legacy') {
+      if (!isPaused.value) {
+        if (legacyManager) {
+          legacyManager.addMessageListener(`${instanceId}:legacy-msg`, handleLegacyMessage)
+        } else {
+          connectLegacyStream(true)
+        }
+      }
+      return
+    }
+    if (mode.value === 'scoped') {
+      if (!isFixedScopeMode.value) {
+        addBackgroundTimer(
+          scopesTimerId,
+          () => {
+            void refreshScopes().catch(() => {})
+          },
+          SCOPES_REFRESH_INTERVAL_MS,
+          { runInBackground: false, skipInitialRun: true },
+        )
+      }
+      if (!isPaused.value && !isPageHidden && streamStatus.value !== 'error') {
+        scopedReconnectAttempts = 0
+        openScopedStream()
+      }
+    }
   })
 
   onUnmounted(() => {

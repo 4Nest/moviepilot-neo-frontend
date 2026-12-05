@@ -41,10 +41,32 @@ const selectedBestVersionRuleGroup = ref<string[]>([])
 const savingSubscribeSetting = ref(false)
 const savingRssSites = ref(false)
 
-// 加载状态守卫：基础系统设置未成功加载时禁用保存，防止用默认假值覆盖 system/env
+// 加载状态守卫：基础系统设置、规则组或订阅站点未成功加载时禁止保存，防止用默认假值或空数组覆盖配置
 const systemSettingsLoaded = ref(false)
 const systemSettingsLoadError = ref('')
+const subscribeRulesLoaded = ref(false)
+const rssSitesLoaded = ref(false)
 const autoFillSettingRef = ref<InstanceType<typeof SubscribeAutoFillSetting> | null>(null)
+
+// 已保存快照，用于脏态跳过静默刷新
+const savedSubscribeSnapshot = ref('')
+
+function computeSubscribeSnapshot() {
+  return JSON.stringify({
+    systemSettings: SystemSettings.value,
+    selectedFilterRuleGroup: selectedFilterRuleGroup.value,
+    selectedBestVersionRuleGroup: selectedBestVersionRuleGroup.value,
+    selectedRssSites: selectedRssSites.value,
+  })
+}
+
+function markSubscribeClean() {
+  savedSubscribeSnapshot.value = computeSubscribeSnapshot()
+}
+
+const isSubscribeDirty = computed(
+  () => Boolean(savedSubscribeSnapshot.value) && computeSubscribeSnapshot() !== savedSubscribeSnapshot.value,
+)
 
 // 订阅模式选择项
 const subscribeModeItems = [
@@ -108,9 +130,15 @@ async function querySelectedRssSites() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/RssSites')
 
-    selectedRssSites.value = Array.isArray(result.data?.value) ? result.data.value : []
-    sanitizeSelectedRssSites()
+    if (result && result.success !== false && 'data' in result) {
+      selectedRssSites.value = Array.isArray(result.data?.value) ? result.data.value : []
+      sanitizeSelectedRssSites()
+      rssSitesLoaded.value = true
+    } else {
+      rssSitesLoaded.value = false
+    }
   } catch (error) {
+    rssSitesLoaded.value = false
     console.log(error)
   }
 }
@@ -127,18 +155,23 @@ function toggleRssSite(siteId: number) {
 // 保存用户选中的订阅站点
 async function saveSelectedRssSites() {
   if (savingRssSites.value) return
+  if (!rssSitesLoaded.value) {
+    $toast.error('订阅站点配置尚未加载成功，请刷新后重试')
+    return
+  }
   savingRssSites.value = true
   try {
     sanitizeSelectedRssSites()
     const rssSitesPayload = Array.isArray(selectedRssSites.value) ? selectedRssSites.value : []
     const result1: { [key: string]: any } = await api.post('system/setting/RssSites', rssSitesPayload)
 
-    if (result1.success) {
+    if (result1?.success) {
+      markSubscribeClean()
       $toast.success(t('setting.subscribe.saveSuccess'))
       invalidateSubscribeFormOptionsCache('sites')
       void autoFillSettingRef.value?.loadOptions?.()
     } else {
-      $toast.error(result1.message || t('setting.subscribe.saveFailed'))
+      $toast.error(result1?.message || t('setting.subscribe.saveFailed'))
     }
   } catch (error) {
     console.log(error)
@@ -195,25 +228,42 @@ async function saveSystemSetting(value: { [key: string]: any }): Promise<{ succe
 
 // 查询订阅设置
 async function querySubscribeRules() {
+  let subLoaded = false
+  let bestLoaded = false
   try {
     // 查询订阅规则组
     const result1: { [key: string]: any } = await api.get('system/setting/SubscribeFilterRuleGroups')
-    if (result1.success) {
+    if (result1?.success) {
       selectedFilterRuleGroup.value = Array.isArray(result1.data?.value) ? result1.data.value : []
-    }
-    // 查询洗版规则组
-    const result2: { [key: string]: any } = await api.get('system/setting/BestVersionFilterRuleGroups')
-    if (result2.success) {
-      selectedBestVersionRuleGroup.value = Array.isArray(result2.data?.value) ? result2.data.value : []
+      subLoaded = true
     }
   } catch (error) {
     console.log(error)
   }
+
+  try {
+    // 查询洗版规则组
+    const result2: { [key: string]: any } = await api.get('system/setting/BestVersionFilterRuleGroups')
+    if (result2?.success) {
+      selectedBestVersionRuleGroup.value = Array.isArray(result2.data?.value) ? result2.data.value : []
+      bestLoaded = true
+    }
+  } catch (error) {
+    console.log(error)
+  }
+
+  subscribeRulesLoaded.value = subLoaded && bestLoaded
 }
 
 // 保存订阅设置
 async function saveSubscribeSetting() {
-  if (savingSubscribeSetting.value || !systemSettingsLoaded.value || systemSettingsLoadError.value) return
+  if (
+    savingSubscribeSetting.value ||
+    !systemSettingsLoaded.value ||
+    !subscribeRulesLoaded.value ||
+    systemSettingsLoadError.value
+  )
+    return
   savingSubscribeSetting.value = true
   try {
     const filterGroupPayload = Array.isArray(selectedFilterRuleGroup.value) ? selectedFilterRuleGroup.value : []
@@ -234,6 +284,7 @@ async function saveSubscribeSetting() {
     const result3 = await saveSystemSetting(SystemSettings.value.Basic)
 
     if (result1?.success && result2?.success && result3.success) {
+      markSubscribeClean()
       $toast.success(t('setting.subscribe.settingsSaveSuccess'))
     } else {
       const errorDetail =
@@ -259,6 +310,7 @@ async function loadPageData() {
     querySubscribeRules(),
     loadSystemSettings(),
   ])
+  markSubscribeClean()
 }
 
 onMounted(() => {
@@ -272,6 +324,7 @@ useSilentSettingRefresh(
   },
   {
     active: computed(() => props.active),
+    isDirty: isSubscribeDirty,
   },
 )
 </script>
@@ -299,11 +352,24 @@ useSilentSettingRefresh(
         >
           {{ systemSettingsLoadError }}
         </VAlert>
-        <VForm>
+        <VForm
+          autocomplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore="true"
+          data-form-type="other"
+          @submit.prevent="() => {}"
+        >
           <VRow>
             <VCol cols="12" md="6">
               <VSelect
                 v-model="SystemSettings.Basic.SUBSCRIBE_MODE"
+                name="mp-subscribe-setting-mode"
+                autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 :items="subscribeModeItems"
                 :label="t('setting.subscribe.mode')"
                 :hint="t('setting.subscribe.modeHint')"
@@ -313,6 +379,12 @@ useSilentSettingRefresh(
             <VCol cols="12" md="6">
               <VSelect
                 v-model="SystemSettings.Basic.SUBSCRIBE_RSS_INTERVAL"
+                name="mp-subscribe-setting-rss-interval"
+                autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 :items="rssIntervalItems"
                 :label="t('setting.subscribe.rssInterval')"
                 :hint="t('setting.subscribe.rssIntervalHint')"
@@ -322,6 +394,12 @@ useSilentSettingRefresh(
             <VCol cols="12" md="6">
               <VAutocomplete
                 v-model="selectedFilterRuleGroup"
+                name="mp-subscribe-setting-filter-groups"
+                autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 :items="filterRuleGroupOptions"
                 chips
                 multiple
@@ -334,6 +412,12 @@ useSilentSettingRefresh(
             <VCol cols="12" md="6">
               <VAutocomplete
                 v-model="selectedBestVersionRuleGroup"
+                name="mp-subscribe-setting-best-version-groups"
+                autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 :items="filterRuleGroupOptions"
                 chips
                 multiple
@@ -360,6 +444,12 @@ useSilentSettingRefresh(
             <VCol v-if="SystemSettings.Basic.SUBSCRIBE_SEARCH" cols="12" md="6">
               <VSelect
                 v-model="SystemSettings.Basic.SUBSCRIBE_SEARCH_INTERVAL"
+                name="mp-subscribe-setting-search-interval"
+                autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-bwignore="true"
+                data-form-type="other"
                 :items="subscribeSearchIntervalItems"
                 :label="t('setting.subscribe.searchInterval')"
                 :hint="t('setting.subscribe.searchIntervalHint')"
@@ -390,7 +480,12 @@ useSilentSettingRefresh(
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingSubscribeSetting"
-            :disabled="savingSubscribeSetting || !systemSettingsLoaded || Boolean(systemSettingsLoadError)"
+            :disabled="
+              savingSubscribeSetting ||
+              !systemSettingsLoaded ||
+              !subscribeRulesLoaded ||
+              Boolean(systemSettingsLoadError)
+            "
             class="px-4"
             @click="saveSubscribeSetting"
           >
@@ -453,7 +548,7 @@ useSilentSettingRefresh(
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingRssSites"
-            :disabled="savingRssSites"
+            :disabled="savingRssSites || !rssSitesLoaded"
             class="px-4"
             @click="saveSelectedRssSites"
           >

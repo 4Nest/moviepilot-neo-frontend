@@ -519,4 +519,34 @@ describe('TransferQueueDialog', () => {
     expect(await screen.findByText('没有正在整理的任务')).toBeInTheDocument()
     expect(mocks.apiGet).toHaveBeenCalledTimes(2)
   })
+
+  it('prevents concurrent duplicate DELETE requests for the same task and stops SSE streams when polling fails', async () => {
+    vi.useFakeTimers()
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    const pendingDelete = createDeferred<unknown>()
+    mocks.apiGet
+      .mockResolvedValueOnce(createQueue('防并发任务', '/downloads/locked.mkv'))
+      .mockRejectedValueOnce(new Error('poll failed'))
+    mocks.apiDelete.mockReturnValue(pendingDelete.promise)
+
+    await renderDialog()
+    await flushPromises()
+    expect(mocks.progressControllers).toHaveLength(1)
+
+    const cancelBtn = screen.getByRole('button', { name: '取消任务' })
+    await user.click(cancelBtn)
+    await user.click(cancelBtn)
+    expect(mocks.apiDelete).toHaveBeenCalledOnce()
+    expect(cancelBtn).toBeDisabled()
+
+    // 下一次轮询失败时应立即停止已有 SSE 连接并展示错误态
+    await vi.advanceTimersByTimeAsync(3000)
+    await flushPromises()
+    expect(mocks.progressControllers[0].stop).toHaveBeenCalled()
+    expect(screen.getByText('服务器连接失败')).toBeInTheDocument()
+
+    pendingDelete.resolve(undefined)
+    await flushPromises()
+    vi.useRealTimers()
+  })
 })

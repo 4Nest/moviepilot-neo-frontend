@@ -46,6 +46,7 @@ const isBatchTesting = ref(false)
 
 const okCount = computed(() => targets.value.filter(item => item.status === 'OK').length)
 const failCount = computed(() => targets.value.filter(item => item.status === 'Fail').length)
+const hasRunningTarget = computed(() => targets.value.some(item => item.btndisable))
 
 async function loadTargets() {
   // 测试项由后端下发，前端只负责展示，避免再把可测试目标和校验规则留在客户端。
@@ -67,9 +68,10 @@ async function loadTargets() {
 }
 
 // 调用API测试网络连接
-async function netTest(index: number) {
+async function netTest(index: number, options: { fromBatch?: boolean } = {}) {
   const target = targets.value[index]
-  if (!target) return
+  if (!target || target.btndisable) return
+  if (!options.fromBatch && isBatchTesting.value) return
 
   // 页面切换时需要主动中止请求，否则自动轮询中的旧请求会回写已卸载页面状态。
   const abortController = new AbortController()
@@ -80,6 +82,7 @@ async function netTest(index: number) {
 
     target.btndisable = true
     target.status = 'Doing'
+    target.time = ''
     target.message = t('netTest.testing')
 
     const result: { [key: string]: any } = await api.get('system/nettest', {
@@ -89,18 +92,20 @@ async function netTest(index: number) {
       signal,
     })
 
-    if (result.success) {
+    if (result?.success) {
       target.status = 'OK'
       target.message = t('netTest.normal')
+      target.time = result.data?.time ?? ''
     } else {
       target.status = 'Fail'
-      target.message = result.message
+      target.message = result?.message || t('netTest.notTested')
+      target.time = ''
     }
-    target.time = result.data?.time
     target.btndisable = false
   } catch (error) {
     if (!isUnmounting.value) {
       target.status = 'Fail'
+      target.time = ''
       target.message = error instanceof Error ? error.message : t('netTest.notTested')
       target.btndisable = false
     }
@@ -109,13 +114,13 @@ async function netTest(index: number) {
   }
 }
 
-/** 逐个串行测试全部目标，避免同时触发过多外部请求。 */
+/** 逐个串行测试全部目标，避免同时触发过多外部请求；与单行手动测试互斥。 */
 async function runAllNetTests() {
-  if (isBatchTesting.value) return
+  if (isBatchTesting.value || hasRunningTarget.value) return
   isBatchTesting.value = true
   try {
     for (let i = 0; !isUnmounting.value && i < targets.value.length; i++) {
-      await netTest(i)
+      await netTest(i, { fromBatch: true })
     }
   } finally {
     if (!isUnmounting.value) {
@@ -166,7 +171,7 @@ onBeforeUnmount(() => {
         variant="flat"
         prepend-icon="mdi-refresh"
         :loading="isBatchTesting"
-        :disabled="targets.length === 0"
+        :disabled="targets.length === 0 || isBatchTesting || hasRunningTarget"
         @click="runAllNetTests"
       >
         重新测试
@@ -205,7 +210,7 @@ onBeforeUnmount(() => {
           size="small"
           variant="text"
           class="nettest-icon-trigger"
-          :disabled="target.btndisable"
+          :disabled="target.btndisable || isBatchTesting"
           :aria-label="target.name"
           @click="netTest(index)"
         >

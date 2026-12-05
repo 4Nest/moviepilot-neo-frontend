@@ -1,9 +1,12 @@
 <script lang="ts" setup>
+import { markRaw, shallowReactive, type Component } from 'vue'
 import { useRoute } from 'vue-router'
+import { useToast } from 'vue-toastification'
 import router from '@/router'
 import { getSettingTabs } from '@/router/i18n-menu'
 import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
 import { useShortcutTools } from '@/composables/useShortcutTools'
+import { useTabWindowMotion } from '@/composables/useTabWindowMotion'
 import {
   readThemeCustomizerSettings,
   THEME_CUSTOMIZER_CHANGE_EVENT,
@@ -13,16 +16,73 @@ import { nativeChromeActive } from '@/native/layout'
 
 const { t } = useI18n()
 const route = useRoute()
+const $toast = useToast()
 const { visibleShortcuts, openShortcutDialog } = useShortcutTools()
 
-// 按标签页懒加载子视图，避免初次进入设定页时下载全部面板体积
-const AccountSettingSystem = defineAsyncComponent(() => import('@/views/setting/AccountSettingSystem.vue'))
-const AccountSettingDirectory = defineAsyncComponent(() => import('@/views/setting/AccountSettingDirectory.vue'))
-const AccountSettingSite = defineAsyncComponent(() => import('@/views/setting/AccountSettingSite.vue'))
-const AccountSettingRule = defineAsyncComponent(() => import('@/views/setting/AccountSettingRule.vue'))
-const AccountSettingSearch = defineAsyncComponent(() => import('@/views/setting/AccountSettingSearch.vue'))
-const AccountSettingSubscribe = defineAsyncComponent(() => import('@/views/setting/AccountSettingSubscribe.vue'))
-const AccountSettingNotification = defineAsyncComponent(() => import('@/views/setting/AccountSettingNotification.vue'))
+type SettingTabKey = 'system' | 'directory' | 'site' | 'rule' | 'search' | 'subscribe' | 'notification'
+
+const TAB_ORDER: readonly SettingTabKey[] = [
+  'system',
+  'directory',
+  'site',
+  'rule',
+  'search',
+  'subscribe',
+  'notification',
+]
+const VALID_TABS = new Set<string>(TAB_ORDER)
+
+function isValidSettingTab(tab: unknown): tab is SettingTabKey {
+  return typeof tab === 'string' && VALID_TABS.has(tab)
+}
+
+// 按需分包加载 7 大设定面板，同时保留预热缓存以消除首次切标签时的高度塌陷与空白闪烁
+const tabComponentLoaders: Record<SettingTabKey, () => Promise<{ default: Component }>> = {
+  system: () => import('@/views/setting/AccountSettingSystem.vue'),
+  directory: () => import('@/views/setting/AccountSettingDirectory.vue'),
+  site: () => import('@/views/setting/AccountSettingSite.vue'),
+  rule: () => import('@/views/setting/AccountSettingRule.vue'),
+  search: () => import('@/views/setting/AccountSettingSearch.vue'),
+  subscribe: () => import('@/views/setting/AccountSettingSubscribe.vue'),
+  notification: () => import('@/views/setting/AccountSettingNotification.vue'),
+}
+
+const resolvedTabComponents = shallowReactive<Partial<Record<SettingTabKey, Component>>>({})
+const inflightTabLoads = new Map<SettingTabKey, Promise<Component | null>>()
+const loadErrorTab = ref<SettingTabKey | null>(null)
+const retryingLoad = ref(false)
+
+function ensureTabModuleLoaded(tab: SettingTabKey): Promise<Component | null> {
+  const existingComponent = resolvedTabComponents[tab]
+  if (existingComponent) return Promise.resolve(existingComponent)
+
+  const existingPromise = inflightTabLoads.get(tab)
+  if (existingPromise) return existingPromise
+
+  const loadPromise = tabComponentLoaders[tab]()
+    .then(mod => {
+      const comp = markRaw(mod.default)
+      resolvedTabComponents[tab] = comp
+      if (loadErrorTab.value === tab) {
+        loadErrorTab.value = null
+      }
+      return comp
+    })
+    .catch(error => {
+      inflightTabLoads.delete(tab)
+      console.error(`加载设置面板失败 (${tab}):`, error)
+      return null
+    })
+
+  inflightTabLoads.set(tab, loadPromise)
+  return loadPromise
+}
+
+function preloadTab(tab: string) {
+  if (isValidSettingTab(tab)) {
+    void ensureTabModuleLoaded(tab)
+  }
+}
 
 interface SettingSectionAnchor {
   id: string
@@ -50,14 +110,64 @@ interface QuickJumpResult {
   action: () => void
 }
 
-const VALID_TABS = new Set(['system', 'directory', 'site', 'rule', 'search', 'subscribe', 'notification'])
+const ownerRoutePath = route.path || '/setting'
+const isPageActive = ref(true)
 
-const initialQueryTab = typeof route.query.tab === 'string' && VALID_TABS.has(route.query.tab) ? route.query.tab : ''
-const activeTab = ref(initialQueryTab || 'system')
-const visitedTabs = ref(new Set<string>([activeTab.value]))
+function isCurrentSettingRoute() {
+  return isPageActive.value && route.path === ownerRoutePath
+}
+
+const initialQueryTab: SettingTabKey = isValidSettingTab(route.query.tab) ? route.query.tab : 'system'
+// selectedTab 立刻响应顶栏按钮选中态，activeTab 等目标子面板模块就绪后再切入，彻底杜绝空白帧
+const selectedTab = ref<string>(initialQueryTab)
+const activeTab = ref<string>(initialQueryTab)
+const visitedTabs = ref(new Set<string>([initialQueryTab]))
 const searchQuery = ref('')
 const searchFocused = ref(false)
 const themeLayout = ref(readThemeCustomizerSettings().layout)
+const { windowMotionClasses } = useTabWindowMotion(activeTab, TAB_ORDER)
+
+let lastRequestedTab: SettingTabKey = initialQueryTab
+let tabSwitchSeq = 0
+let idlePreloadTimer: ReturnType<typeof setTimeout> | null = null
+let idlePreloadHandle: number | null = null
+let searchBlurTimer: ReturnType<typeof setTimeout> | null = null
+let pulseDelayTimer: ReturnType<typeof setTimeout> | null = null
+let pulseClearTimer: ReturnType<typeof setTimeout> | null = null
+let pulsedElement: HTMLElement | null = null
+let isUnmounted = false
+
+function clearSearchBlurTimer() {
+  if (searchBlurTimer !== null) {
+    clearTimeout(searchBlurTimer)
+    searchBlurTimer = null
+  }
+}
+
+function clearPulseTimers() {
+  if (pulseDelayTimer !== null) {
+    clearTimeout(pulseDelayTimer)
+    pulseDelayTimer = null
+  }
+  if (pulseClearTimer !== null) {
+    clearTimeout(pulseClearTimer)
+    pulseClearTimer = null
+  }
+  if (pulsedElement) {
+    pulsedElement.classList.remove('mp-setting-card--pulse')
+    pulsedElement = null
+  }
+}
+
+async function loadInitialTab(tab: SettingTabKey) {
+  const loaded = await ensureTabModuleLoaded(tab)
+  if (isUnmounted || loaded || lastRequestedTab !== tab || resolvedTabComponents[tab]) return
+  loadErrorTab.value = tab
+  $toast.error('设置面板加载失败，请点击重试')
+}
+
+// 尽早拉起首屏目标设置面板模块，并在首屏分包失败时给出可见降级与重试入口
+void loadInitialTab(initialQueryTab)
 
 const systemViewRef = ref<{ openAdvancedTab?: (tab?: string) => void } | null>(null)
 
@@ -73,7 +183,7 @@ const headerTabItems = computed(() =>
 const { registerHeaderTab } = useDynamicHeaderTab()
 registerHeaderTab({
   items: headerTabItems,
-  modelValue: activeTab,
+  modelValue: selectedTab,
 })
 
 const settingNavItems = computed<SettingNavItem[]>(() => [
@@ -455,43 +565,152 @@ function markTabVisited(tab: string) {
   visitedTabs.value = nextTabs
 }
 
-function selectTab(tab: string) {
-  if (!VALID_TABS.has(tab)) return
-  activeTab.value = tab
+function commitActiveTab(tab: SettingTabKey, preserveScroll = false) {
   markTabVisited(tab)
-  if (route.path === '/setting' && route.query.tab !== tab) {
-    router.replace({ path: '/setting', query: { ...route.query, tab } })
+  loadErrorTab.value = null
+  const changed = activeTab.value !== tab
+  if (changed) {
+    activeTab.value = tab
+  }
+  // 顶栏吸顶时若当前页面已向下滚动，在切入新面板同帧归位顶部，避免异步路由回调晚一帧甩顶；后台缓存态禁止误滚他页
+  if (changed && !preserveScroll && isCurrentSettingRoute() && typeof window !== 'undefined' && window.scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: 'auto' })
   }
 }
 
+async function selectTab(tab: string, options: { preserveScroll?: boolean; syncUrl?: boolean } = {}) {
+  if (!isValidSettingTab(tab)) return
+
+  const preserveScroll = options.preserveScroll === true
+  const syncUrl = options.syncUrl !== false
+
+  lastRequestedTab = tab
+  selectedTab.value = tab
+
+  if (syncUrl && isCurrentSettingRoute() && route.query.tab !== tab) {
+    router.replace({ path: ownerRoutePath, query: { ...route.query, tab } })
+  }
+
+  const requestSeq = ++tabSwitchSeq
+
+  // 模块已预热就绪时同步切入，0ms 响应且零高度塌陷
+  if (resolvedTabComponents[tab]) {
+    commitActiveTab(tab, preserveScroll)
+    return
+  }
+
+  // 首次极速点击尚未预热完成的标签时，保留旧面板可见直到目标模块就绪再切入
+  const loaded = await ensureTabModuleLoaded(tab)
+  if (isUnmounted || requestSeq !== tabSwitchSeq || lastRequestedTab !== tab) return
+
+  if (!loaded) {
+    const fallbackTab = isValidSettingTab(activeTab.value) ? activeTab.value : null
+    if (fallbackTab && resolvedTabComponents[fallbackTab]) {
+      // 当前已有可见面板时回退选中态与 URL，避免页签与内容区错位
+      lastRequestedTab = fallbackTab
+      selectedTab.value = fallbackTab
+      if (syncUrl && isCurrentSettingRoute() && route.query.tab !== fallbackTab) {
+        router.replace({ path: ownerRoutePath, query: { ...route.query, tab: fallbackTab } })
+      }
+      $toast.error('设置面板加载失败，请稍后重试')
+    } else {
+      activeTab.value = tab
+      loadErrorTab.value = tab
+      $toast.error('设置面板加载失败，请点击重试')
+    }
+    return
+  }
+
+  commitActiveTab(tab, preserveScroll)
+}
+
+async function retryLoadFailedTab() {
+  const targetTab = loadErrorTab.value ?? (isValidSettingTab(activeTab.value) ? activeTab.value : 'system')
+  if (retryingLoad.value) return
+  retryingLoad.value = true
+  try {
+    const loaded = await ensureTabModuleLoaded(targetTab)
+    if (isUnmounted) return
+    if (loaded) {
+      lastRequestedTab = targetTab
+      selectedTab.value = targetTab
+      commitActiveTab(targetTab, true)
+    } else {
+      loadErrorTab.value = targetTab
+      $toast.error('设置面板加载失败，请稍后重试')
+    }
+  } finally {
+    retryingLoad.value = false
+  }
+}
+
+function scheduleBackgroundTabPreload() {
+  const runPreload = () => {
+    idlePreloadTimer = null
+    idlePreloadHandle = null
+    for (const tab of TAB_ORDER) {
+      if (!resolvedTabComponents[tab]) {
+        void ensureTabModuleLoaded(tab)
+      }
+    }
+    // 顺手预热设置子面板拖拽组件块，避免目录/下载器/规则卡片首次展开时二次跳变
+    void import('vuedraggable').catch(() => {})
+  }
+
+  if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+    idlePreloadHandle = (
+      window as Window & { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }
+    ).requestIdleCallback(runPreload, { timeout: 600 })
+    return
+  }
+
+  idlePreloadTimer = setTimeout(runPreload, 120)
+}
+
 async function scrollAndPulseElement(elementId: string) {
+  clearPulseTimers()
   await nextTick()
+  if (isUnmounted || !isCurrentSettingRoute()) return
   // 留出一帧等待异步子组件完成首次挂载
-  await new Promise(resolve => setTimeout(resolve, 60))
+  await new Promise<void>(resolve => {
+    pulseDelayTimer = setTimeout(() => {
+      pulseDelayTimer = null
+      resolve()
+    }, 60)
+  })
+  if (isUnmounted || !isCurrentSettingRoute()) return
   const target = document.getElementById(elementId)
   if (!target) return
   target.scrollIntoView({ behavior: 'smooth', block: 'start' })
   target.classList.remove('mp-setting-card--pulse')
   void target.offsetWidth
   target.classList.add('mp-setting-card--pulse')
-  setTimeout(() => {
+  pulsedElement = target
+  pulseClearTimer = setTimeout(() => {
     target.classList.remove('mp-setting-card--pulse')
+    if (pulsedElement === target) {
+      pulsedElement = null
+    }
+    pulseClearTimer = null
   }, 1400)
 }
 
 async function jumpToSection(tab: string, sectionId: string) {
+  clearSearchBlurTimer()
   searchQuery.value = ''
   searchFocused.value = false
-  selectTab(tab)
+  await selectTab(tab, { preserveScroll: true })
   await scrollAndPulseElement(sectionId)
 }
 
 async function jumpToAdvancedTab(advancedTab: string) {
+  clearSearchBlurTimer()
   searchQuery.value = ''
   searchFocused.value = false
-  selectTab('system')
+  await selectTab('system', { preserveScroll: true })
   await nextTick()
   for (let attempt = 0; attempt < 10; attempt++) {
+    if (isUnmounted || !isCurrentSettingRoute()) return
     if (systemViewRef.value?.openAdvancedTab) {
       systemViewRef.value.openAdvancedTab(advancedTab)
       return
@@ -506,8 +725,15 @@ function handleSearchEnter() {
   }
 }
 
+function handleSearchFocus() {
+  clearSearchBlurTimer()
+  searchFocused.value = true
+}
+
 function handleSearchBlur() {
-  setTimeout(() => {
+  clearSearchBlurTimer()
+  searchBlurTimer = setTimeout(() => {
+    searchBlurTimer = null
     searchFocused.value = false
   }, 160)
 }
@@ -515,27 +741,65 @@ function handleSearchBlur() {
 watch(
   () => route.query.tab,
   queryTab => {
-    if (typeof queryTab === 'string' && VALID_TABS.has(queryTab) && queryTab !== activeTab.value) {
-      activeTab.value = queryTab
-      markTabVisited(queryTab)
+    // KeepAlive 后台缓存实例不响应其他路由的同名 ?tab=，避免悄悄切换面板或强行滚顶当前页
+    if (!isCurrentSettingRoute()) return
+    if (isValidSettingTab(queryTab) && queryTab !== lastRequestedTab) {
+      void selectTab(queryTab, { syncUrl: false })
     }
   },
 )
+
+watch(selectedTab, tab => {
+  if (isValidSettingTab(tab) && tab !== lastRequestedTab) {
+    void selectTab(tab)
+  }
+})
 
 watch(activeTab, tab => {
   markTabVisited(tab)
 })
 
+onActivated(() => {
+  isPageActive.value = true
+  if (isCurrentSettingRoute() && isValidSettingTab(route.query.tab) && route.query.tab !== lastRequestedTab) {
+    void selectTab(route.query.tab, { syncUrl: false })
+  }
+})
+
+onDeactivated(() => {
+  isPageActive.value = false
+  clearSearchBlurTimer()
+  clearPulseTimers()
+  searchFocused.value = false
+})
+
 onMounted(() => {
   window.addEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeLayoutChange)
-  if (!activeTab.value || !VALID_TABS.has(activeTab.value)) {
+  if (!isValidSettingTab(activeTab.value)) {
+    selectedTab.value = 'system'
     activeTab.value = 'system'
+    lastRequestedTab = 'system'
   }
   markTabVisited(activeTab.value)
+  if (isValidSettingTab(activeTab.value)) {
+    void loadInitialTab(activeTab.value)
+  }
+  scheduleBackgroundTabPreload()
 })
 
 onUnmounted(() => {
+  isUnmounted = true
   window.removeEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeLayoutChange)
+  clearSearchBlurTimer()
+  clearPulseTimers()
+  if (idlePreloadTimer !== null) {
+    clearTimeout(idlePreloadTimer)
+    idlePreloadTimer = null
+  }
+  if (idlePreloadHandle !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+    ;(window as Window & { cancelIdleCallback: (handle: number) => void }).cancelIdleCallback(idlePreloadHandle)
+    idlePreloadHandle = null
+  }
 })
 </script>
 
@@ -549,9 +813,11 @@ onUnmounted(() => {
           :key="item.tab"
           type="button"
           class="settings-topbar__tab"
-          :class="{ 'is-active': activeTab === item.tab }"
+          :class="{ 'is-active': selectedTab === item.tab }"
           :title="item.shortHint"
-          :aria-current="activeTab === item.tab ? 'page' : undefined"
+          :aria-current="selectedTab === item.tab ? 'page' : undefined"
+          @mouseenter="preloadTab(item.tab)"
+          @focus="preloadTab(item.tab)"
           @click="selectTab(item.tab)"
         >
           <span class="settings-topbar__tab-icon" :class="`settings-topbar__tab-icon--${item.accent}`">
@@ -571,7 +837,7 @@ onUnmounted(() => {
             class="settings-search-input"
             placeholder="搜索设置项..."
             aria-label="快速查找设置项"
-            @focus="searchFocused = true"
+            @focus="handleSearchFocus"
             @blur="handleSearchBlur"
             @keydown.enter.prevent="handleSearchEnter"
           />
@@ -615,28 +881,76 @@ onUnmounted(() => {
 
     <!-- 主配置舞台 -->
     <div class="settings-main">
+      <!-- 首屏或当前面板分包加载失败时的可见降级与重试入口 -->
+      <div
+        v-if="loadErrorTab === activeTab && !resolvedTabComponents[activeTab as SettingTabKey]"
+        class="settings-load-error"
+        data-testid="setting-tab-load-error"
+        role="alert"
+      >
+        <VIcon icon="mdi-alert-circle-outline" size="28" color="error" />
+        <div class="settings-load-error__title">设置面板加载失败</div>
+        <div class="settings-load-error__desc">无法加载当前设置分包，请检查网络或刷新后重试。</div>
+        <VBtn color="primary" variant="tonal" size="small" :loading="retryingLoad" @click="retryLoadFailedTab">
+          {{ t('common.retry') }}
+        </VBtn>
+      </div>
       <!-- 按需懒挂载的 7 大设置面板 -->
-      <VWindow v-model="activeTab" class="settings-content-window disable-tab-transition" :touch="false">
-        <VWindowItem value="system">
-          <AccountSettingSystem v-if="visitedTabs.has('system')" ref="systemViewRef" :active="activeTab === 'system'" />
+      <VWindow
+        v-model="activeTab"
+        class="settings-content-window disable-tab-transition"
+        :class="windowMotionClasses"
+        :touch="false"
+      >
+        <VWindowItem value="system" :transition="false" :reverse-transition="false">
+          <component
+            :is="resolvedTabComponents.system"
+            v-if="visitedTabs.has('system') && resolvedTabComponents.system"
+            ref="systemViewRef"
+            :active="activeTab === 'system'"
+          />
         </VWindowItem>
-        <VWindowItem value="directory">
-          <AccountSettingDirectory v-if="visitedTabs.has('directory')" :active="activeTab === 'directory'" />
+        <VWindowItem value="directory" :transition="false" :reverse-transition="false">
+          <component
+            :is="resolvedTabComponents.directory"
+            v-if="visitedTabs.has('directory') && resolvedTabComponents.directory"
+            :active="activeTab === 'directory'"
+          />
         </VWindowItem>
-        <VWindowItem value="site">
-          <AccountSettingSite v-if="visitedTabs.has('site')" :active="activeTab === 'site'" />
+        <VWindowItem value="site" :transition="false" :reverse-transition="false">
+          <component
+            :is="resolvedTabComponents.site"
+            v-if="visitedTabs.has('site') && resolvedTabComponents.site"
+            :active="activeTab === 'site'"
+          />
         </VWindowItem>
-        <VWindowItem value="rule">
-          <AccountSettingRule v-if="visitedTabs.has('rule')" :active="activeTab === 'rule'" />
+        <VWindowItem value="rule" :transition="false" :reverse-transition="false">
+          <component
+            :is="resolvedTabComponents.rule"
+            v-if="visitedTabs.has('rule') && resolvedTabComponents.rule"
+            :active="activeTab === 'rule'"
+          />
         </VWindowItem>
-        <VWindowItem value="search">
-          <AccountSettingSearch v-if="visitedTabs.has('search')" :active="activeTab === 'search'" />
+        <VWindowItem value="search" :transition="false" :reverse-transition="false">
+          <component
+            :is="resolvedTabComponents.search"
+            v-if="visitedTabs.has('search') && resolvedTabComponents.search"
+            :active="activeTab === 'search'"
+          />
         </VWindowItem>
-        <VWindowItem value="subscribe">
-          <AccountSettingSubscribe v-if="visitedTabs.has('subscribe')" :active="activeTab === 'subscribe'" />
+        <VWindowItem value="subscribe" :transition="false" :reverse-transition="false">
+          <component
+            :is="resolvedTabComponents.subscribe"
+            v-if="visitedTabs.has('subscribe') && resolvedTabComponents.subscribe"
+            :active="activeTab === 'subscribe'"
+          />
         </VWindowItem>
-        <VWindowItem value="notification">
-          <AccountSettingNotification v-if="visitedTabs.has('notification')" :active="activeTab === 'notification'" />
+        <VWindowItem value="notification" :transition="false" :reverse-transition="false">
+          <component
+            :is="resolvedTabComponents.notification"
+            v-if="visitedTabs.has('notification') && resolvedTabComponents.notification"
+            :active="activeTab === 'notification'"
+          />
         </VWindowItem>
       </VWindow>
     </div>
@@ -652,11 +966,36 @@ onUnmounted(() => {
   min-inline-size: 0;
 }
 
+.settings-load-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px;
+  border: 1px solid var(--mp-border-card);
+  border-radius: 12px;
+  background-color: rgb(var(--v-theme-surface));
+  gap: 8px;
+  text-align: center;
+}
+
+.settings-load-error__title {
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.settings-load-error__desc {
+  color: rgba(var(--v-theme-on-surface), 0.68);
+  font-size: 13px;
+  margin-block-end: 6px;
+}
+
 /* ===== 顶部一体导航栏 ===== */
 .settings-topbar {
   position: sticky;
   z-index: 30;
-  inset-block-start: calc(var(--layout-navbar-block-size, 64px) + 6px);
+  inset-block-start: calc(var(--layout-navbar-block-size, 64px) + 10px);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -665,7 +1004,7 @@ onUnmounted(() => {
   border: 1px solid var(--mp-border-card);
   border-radius: 12px;
   background-color: rgb(var(--v-theme-surface));
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--app-surface-shadow);
   gap: 8px 12px;
   min-inline-size: 0;
 }
@@ -731,6 +1070,7 @@ onUnmounted(() => {
   &.is-active {
     border-color: var(--mp-tile-selected-border);
     background: var(--mp-tile-selected-bg);
+    box-shadow: var(--mp-tab-active-shadow);
 
     .settings-topbar__tab-title {
       color: rgb(var(--v-theme-primary));

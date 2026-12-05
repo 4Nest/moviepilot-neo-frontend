@@ -251,4 +251,29 @@ describe('DashboardElement plugin host', () => {
     expect(await screen.findByText('无法渲染插件仪表盘部件: 未知渲染模式或配置错误')).toBeInTheDocument()
     expect(mocks.loadRemoteComponent).not.toHaveBeenCalled()
   })
+
+  it('guards against missing attrs in Vuetify plugin render mode without throwing (P1-16)', async () => {
+    const DashboardRenderStub = defineComponent({
+      name: 'DashboardRender',
+      props: { config: { type: Object as PropType<Record<string, unknown>>, required: true } },
+      setup: props => () => h('div', { 'data-testid': 'dashboard-render' }, String(props.config.component)),
+    })
+
+    await renderWithProviders(DashboardElement, {
+      props: {
+        config: {
+          cols: { lg: 6 },
+          elements: [{ component: 'VChip' }],
+          id: 'NoAttrsPlugin',
+          key: 'main',
+          name: '无属性插件卡片',
+          render_mode: 'vuetify',
+        } as unknown as DashboardItem,
+      },
+      global: { stubs: { DashboardRender: DashboardRenderStub } },
+    })
+
+    expect(await screen.findByText('无属性插件卡片')).toBeInTheDocument()
+    expect(screen.getByTestId('dashboard-render')).toHaveTextContent('VChip')
+  })
 })

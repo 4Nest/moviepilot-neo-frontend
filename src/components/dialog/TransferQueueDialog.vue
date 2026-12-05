@@ -4,7 +4,7 @@ import CryptoJS from 'crypto-js'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
 import { useToast } from 'vue-toastification'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import { formatFileSize } from '@/@core/utils/formatters'
 import api from '@/api'
 import type { FileItem, MediaInfo, TransferQueue } from '@/api/types'
@@ -173,9 +173,11 @@ function getMediaTitle(media?: MediaInfo, season?: number) {
 }
 
 // 获取适配全局图片设置的媒体海报地址。
+const { fallbackImage } = useFallbackImage()
+
 function getPosterUrl(media?: MediaInfo) {
   const posterPath = media?.poster_path
-  if (!posterPath) return noImage
+  if (!posterPath) return fallbackImage.value
 
   const posterUrl = posterPath.startsWith('/')
     ? `https://${globalSettings.TMDB_IMAGE_DOMAIN}/t/p/w500${posterPath}`
@@ -209,6 +211,17 @@ function getTaskProgress(task: TransferTask) {
   return getFileProgress(task.fileitem.path).value
 }
 
+// 正在移除中的队列任务路径集合，防止并发重复提交同一删除请求
+const removingTaskPaths = ref<Set<string>>(new Set())
+
+function getTaskLockKey(fileitem: FileItem) {
+  return `${fileitem.storage ?? ''}|${fileitem.path ?? fileitem.name ?? ''}`
+}
+
+function isRemovingTask(fileitem: FileItem) {
+  return removingTaskPaths.value.has(getTaskLockKey(fileitem))
+}
+
 // 调用API获取队列信息。
 async function get_transfer_queue() {
   const requestId = ++nextQueueRequestId
@@ -219,7 +232,7 @@ async function get_transfer_queue() {
 
     latestCommittedQueueRequestId = requestId
     queueLoadFailed.value = false
-    dataList.value = queue
+    dataList.value = Array.isArray(queue) ? queue : []
     if (dataList.value.length > 0) {
       if (!activeTab.value || activeTasks.value.length === 0) activeTab.value = mediaTaskGroups.value[0].key
 
@@ -232,12 +245,21 @@ async function get_transfer_queue() {
 
     latestCommittedQueueRequestId = requestId
     queueLoadFailed.value = true
+    progressActive.value = false
+    stopAllFileProgress()
     console.error(error)
   }
 }
 
-// 移除队列任务。
+// 移除队列任务（按任务键加并发锁，避免连点重复发送 DELETE 请求）。
 async function remove_queue_task(fileitem: FileItem) {
+  const lockKey = getTaskLockKey(fileitem)
+  if (removingTaskPaths.value.has(lockKey)) return
+
+  const nextRemoving = new Set(removingTaskPaths.value)
+  nextRemoving.add(lockKey)
+  removingTaskPaths.value = nextRemoving
+
   try {
     await api.delete('transfer/queue', { data: fileitem })
     if (!isMounted) return
@@ -248,6 +270,10 @@ async function remove_queue_task(fileitem: FileItem) {
 
     console.error(error)
     toast.error(t('common.serverConnectionFailed'))
+  } finally {
+    const released = new Set(removingTaskPaths.value)
+    released.delete(lockKey)
+    removingTaskPaths.value = released
   }
 }
 
@@ -301,8 +327,8 @@ watch(
   dataList,
   newDataList => {
     const currentRunningFiles = new Set<string>()
-    newDataList.forEach(item => {
-      item.tasks.forEach(task => {
+    ;(Array.isArray(newDataList) ? newDataList : []).forEach(item => {
+      ;(item.tasks ?? []).forEach(task => {
         if (task.state === 'running') currentRunningFiles.add(task.fileitem.path)
       })
     })
@@ -530,7 +556,8 @@ onUnmounted(() => {
                   size="small"
                   icon="mdi-close-circle-outline"
                   :aria-label="t('dialog.transferQueue.cancelTask')"
-                  :disabled="task.state === 'completed'"
+                  :loading="isRemovingTask(task.fileitem)"
+                  :disabled="task.state === 'completed' || isRemovingTask(task.fileitem)"
                   @click="remove_queue_task(task.fileitem)"
                 />
               </div>

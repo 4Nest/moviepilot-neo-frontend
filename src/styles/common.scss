@@ -62,7 +62,38 @@ html.quick-access-scroll-locked body {
   }
 }
 
-// 全局外观 token：Antigravity IDE 工作台实色表面、1px 细描边与圆角规范。
+// 桌面端预留稳定滚动条槽位，消除长短页面切换时的横向跳动闪屏。
+@media (width >= 960px) {
+  html {
+    scrollbar-gutter: stable;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .layout-wrapper.layout-nav-type-vertical .layout-navbar .navbar-content-container,
+  .layout-wrapper.layout-nav-type-vertical .layout-page-content {
+    transition: none !important;
+  }
+}
+
+// 浏览器原生表面主题化：文本选区、输入光标、焦点环与数据对齐数字。
+::selection {
+  background-color: rgba(var(--v-theme-primary), 0.24);
+  color: inherit;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  caret-color: rgb(var(--v-theme-primary));
+}
+
+:is(a, button, summary, [tabindex]):focus-visible {
+  outline: 2px solid rgba(var(--v-theme-primary), 0.62);
+  outline-offset: 2px;
+}
+
+// 全局外观 token：Quiet Workbench 四层实色色阶、克制物理景深、1px 细描边与居中工作台宽度。
 html {
   --app-vuetify-rounded-0: #{map.get(vuetify-settings.$rounded, 0)};
   --app-vuetify-rounded-sm: #{map.get(vuetify-settings.$rounded, 'sm')};
@@ -75,30 +106,46 @@ html {
     --app-elevation-#{$level}: #{app-vuetify-elevation($level)};
   }
 
-  --mp-shell-bg: #16171d;
-  --mp-canvas-bg: #1d1f27;
-  --mp-elevated-bg: #282b37;
-  --mp-border-subtle: rgba(255, 255, 255, 0.06);
-  --mp-border-card: rgba(255, 255, 255, 0.075);
-  --mp-border-hover: rgba(255, 255, 255, 0.14);
-  --mp-overlay-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
-  --mp-tab-groove-bg: rgba(255, 255, 255, 0.035);
-  --mp-tab-active-bg: #2a2d39;
-  --mp-tab-active-border: rgba(255, 255, 255, 0.08);
-  --mp-tab-active-shadow: none;
-  --mp-item-bg: rgba(255, 255, 255, 0.03);
-  --mp-item-active-bg: rgba(255, 255, 255, 0.055);
-  --mp-surface-recessed: rgba(255, 255, 255, 0.028);
-  --mp-hairline: rgba(255, 255, 255, 0.055);
-  --mp-tile-bg: rgba(255, 255, 255, 0.032);
-  --mp-tile-hover-bg: rgba(255, 255, 255, 0.062);
-  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.11);
-  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.36);
+  --mp-page-max-width-focused: 1440px;
+  --mp-page-max-width-default: 1440px;
+  --mp-page-max-width-wide: 1440px;
+  --mp-page-max-width: var(--mp-page-max-width-default);
+  --mp-page-inline-padding: clamp(20px, 2.2vw, 32px);
+
+  --mp-shell-bg: #12141a;
+  --mp-canvas-bg: #171921;
+  --mp-elevated-bg: #262a37;
+  --mp-border-subtle: rgba(255, 255, 255, 0.075);
+  --mp-border-card: rgba(255, 255, 255, 0.095);
+  --mp-border-hover: rgba(255, 255, 255, 0.165);
+  --mp-overlay-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 42px -6px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.34);
+  --mp-navbar-scrolled-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.05);
+  --mp-tab-groove-bg: rgba(0, 0, 0, 0.26);
+  --mp-tab-active-bg: #2a2f3e;
+  --mp-tab-active-border: rgba(255, 255, 255, 0.11);
+  --mp-tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.34);
+  --mp-item-bg: rgba(255, 255, 255, 0.036);
+  --mp-item-active-bg: rgba(255, 255, 255, 0.068);
+  --mp-surface-recessed: rgba(255, 255, 255, 0.032);
+  --mp-hairline: rgba(255, 255, 255, 0.065);
+  --mp-tile-bg: rgba(255, 255, 255, 0.038);
+  --mp-tile-hover-bg: rgba(255, 255, 255, 0.072);
+  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.13);
+  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.4);
   --mp-nav-pill-active-bg: rgba(255, 255, 255, 0.085);
-  --mp-nav-pill-active-border: rgba(255, 255, 255, 0.06);
-  --mp-switch-off-bg: #383d4d;
-  --mp-field-bg: rgba(0, 0, 0, 0.14);
-  --mp-field-hover-bg: rgba(0, 0, 0, 0.2);
+  --mp-nav-pill-active-border: rgba(255, 255, 255, 0.09);
+  --mp-nav-pill-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --mp-switch-off-bg: #363b4c;
+  --mp-field-bg: rgba(9, 11, 16, 0.32);
+  --mp-field-hover-bg: rgba(9, 11, 16, 0.44);
+  --mp-field-inset-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+  --mp-primary-btn-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.28),
+    0 4px 12px -2px rgba(var(--v-theme-primary), 0.32);
+  --mp-primary-btn-hover-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 2px 4px rgba(0, 0, 0, 0.32),
+    0 8px 18px -4px rgba(var(--v-theme-primary), 0.4);
 
   --app-theme-surface-radius: 12px;
   --app-surface-radius: var(--app-theme-surface-radius);
@@ -106,22 +153,24 @@ html {
   --app-control-radius: 8px;
   --app-overlay-radius: 14px;
   --app-surface-border-width: 1px;
-  --app-surface-border-opacity: 0.075;
+  --app-surface-border-opacity: 0.095;
   --app-surface-border: var(--app-surface-border-width) solid var(--mp-border-card);
   --app-card-light-border-width: var(--app-surface-border-width);
   --app-card-light-border-opacity: var(--app-surface-border-opacity);
   --app-card-light-border: var(--app-card-light-border-width) solid var(--mp-border-card);
   --app-overlay-border: 1px solid var(--mp-border-hover);
-  --app-card-rest-shadow: none;
-  --app-card-hover-shadow: none;
-  --app-fab-shadow: none;
-  --app-fab-shadow-strong: none;
-  --app-fab-shadow-hover: none;
-  --app-fab-shadow-strong-hover: none;
-  --app-fab-shadow-active: none;
+  --app-card-rest-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 2px 6px rgba(0, 0, 0, 0.24), 0 10px 24px -6px rgba(0, 0, 0, 0.22);
+  --app-card-hover-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.085), 0 4px 10px rgba(0, 0, 0, 0.28), 0 14px 30px -6px rgba(0, 0, 0, 0.28);
+  --app-fab-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px -2px rgba(0, 0, 0, 0.36);
+  --app-fab-shadow-strong: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px -3px rgba(0, 0, 0, 0.42);
+  --app-fab-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 20px -4px rgba(0, 0, 0, 0.46);
+  --app-fab-shadow-strong-hover: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 10px 24px -4px rgba(0, 0, 0, 0.5);
+  --app-fab-shadow-active: 0 2px 6px rgba(0, 0, 0, 0.3);
   --app-overlay-shadow: var(--mp-overlay-shadow);
-  --app-surface-shadow: none;
-  --app-surface-hover-shadow: none;
+  --app-surface-shadow: var(--app-card-rest-shadow);
+  --app-surface-hover-shadow: var(--app-card-hover-shadow);
   --app-grouped-list-background: rgb(var(--v-theme-surface));
   --app-grouped-list-border: var(--app-surface-border);
   --app-grouped-list-radius: var(--app-theme-surface-radius);
@@ -148,60 +197,99 @@ html {
 
 html[data-theme='dark'],
 .v-theme--dark {
-  --mp-shell-bg: #16171d;
-  --mp-canvas-bg: #1d1f27;
-  --mp-elevated-bg: #282b37;
-  --mp-border-subtle: rgba(255, 255, 255, 0.06);
-  --mp-border-card: rgba(255, 255, 255, 0.075);
-  --mp-border-hover: rgba(255, 255, 255, 0.14);
-  --mp-overlay-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
-  --mp-tab-groove-bg: rgba(255, 255, 255, 0.035);
-  --mp-tab-active-bg: #2a2d39;
-  --mp-tab-active-border: rgba(255, 255, 255, 0.08);
-  --mp-tab-active-shadow: none;
-  --mp-item-bg: rgba(255, 255, 255, 0.03);
-  --mp-item-active-bg: rgba(255, 255, 255, 0.055);
-  --mp-surface-recessed: rgba(255, 255, 255, 0.028);
-  --mp-hairline: rgba(255, 255, 255, 0.055);
-  --mp-tile-bg: rgba(255, 255, 255, 0.032);
-  --mp-tile-hover-bg: rgba(255, 255, 255, 0.062);
-  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.11);
-  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.36);
+  --mp-shell-bg: #12141a;
+  --mp-canvas-bg: #171921;
+  --mp-elevated-bg: #262a37;
+  --mp-border-subtle: rgba(255, 255, 255, 0.075);
+  --mp-border-card: rgba(255, 255, 255, 0.095);
+  --mp-border-hover: rgba(255, 255, 255, 0.165);
+  --mp-overlay-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 42px -6px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.34);
+  --mp-navbar-scrolled-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.05);
+  --mp-tab-groove-bg: rgba(0, 0, 0, 0.26);
+  --mp-tab-active-bg: #2a2f3e;
+  --mp-tab-active-border: rgba(255, 255, 255, 0.11);
+  --mp-tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.34);
+  --mp-item-bg: rgba(255, 255, 255, 0.036);
+  --mp-item-active-bg: rgba(255, 255, 255, 0.068);
+  --mp-surface-recessed: rgba(255, 255, 255, 0.032);
+  --mp-hairline: rgba(255, 255, 255, 0.065);
+  --mp-tile-bg: rgba(255, 255, 255, 0.038);
+  --mp-tile-hover-bg: rgba(255, 255, 255, 0.072);
+  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.13);
+  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.4);
   --mp-nav-pill-active-bg: rgba(255, 255, 255, 0.085);
-  --mp-nav-pill-active-border: rgba(255, 255, 255, 0.06);
-  --mp-switch-off-bg: #383d4d;
-  --mp-field-bg: rgba(0, 0, 0, 0.14);
-  --mp-field-hover-bg: rgba(0, 0, 0, 0.2);
-  --app-surface-border-opacity: 0.075;
+  --mp-nav-pill-active-border: rgba(255, 255, 255, 0.09);
+  --mp-nav-pill-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.22);
+  --mp-switch-off-bg: #363b4c;
+  --mp-field-bg: rgba(9, 11, 16, 0.32);
+  --mp-field-hover-bg: rgba(9, 11, 16, 0.44);
+  --mp-field-inset-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
+  --mp-primary-btn-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.28),
+    0 4px 12px -2px rgba(var(--v-theme-primary), 0.32);
+  --mp-primary-btn-hover-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 2px 4px rgba(0, 0, 0, 0.32),
+    0 8px 18px -4px rgba(var(--v-theme-primary), 0.4);
+  --app-surface-border-opacity: 0.095;
+  --app-card-rest-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 2px 6px rgba(0, 0, 0, 0.24), 0 10px 24px -6px rgba(0, 0, 0, 0.22);
+  --app-card-hover-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.085), 0 4px 10px rgba(0, 0, 0, 0.28), 0 14px 30px -6px rgba(0, 0, 0, 0.28);
+  --app-surface-shadow: var(--app-card-rest-shadow);
+  --app-surface-hover-shadow: var(--app-card-hover-shadow);
+  --app-fab-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px -2px rgba(0, 0, 0, 0.36);
+  --app-fab-shadow-strong: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px -3px rgba(0, 0, 0, 0.42);
+  --app-fab-shadow-hover: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 20px -4px rgba(0, 0, 0, 0.46);
+  --app-fab-shadow-strong-hover: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 10px 24px -4px rgba(0, 0, 0, 0.5);
+  --app-fab-shadow-active: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
 html[data-theme='light'],
 .v-theme--light {
-  --mp-shell-bg: #f1f2f6;
-  --mp-canvas-bg: #fafafc;
+  --mp-shell-bg: #eceef4;
+  --mp-canvas-bg: #f3f4f8;
   --mp-elevated-bg: #ffffff;
-  --mp-border-subtle: rgba(15, 23, 42, 0.07);
-  --mp-border-card: rgba(15, 23, 42, 0.085);
-  --mp-border-hover: rgba(15, 23, 42, 0.16);
-  --mp-overlay-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
-  --mp-tab-groove-bg: rgba(15, 23, 42, 0.045);
+  --mp-border-subtle: rgba(15, 23, 42, 0.08);
+  --mp-border-card: rgba(15, 23, 42, 0.095);
+  --mp-border-hover: rgba(15, 23, 42, 0.175);
+  --mp-overlay-shadow: 0 14px 36px -6px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+  --mp-navbar-scrolled-shadow: 0 6px 20px -6px rgba(15, 23, 42, 0.1), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --mp-tab-groove-bg: rgba(15, 23, 42, 0.055);
   --mp-tab-active-bg: #ffffff;
-  --mp-tab-active-border: rgba(15, 23, 42, 0.08);
-  --mp-tab-active-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --mp-item-bg: rgba(15, 23, 42, 0.025);
-  --mp-item-active-bg: rgba(15, 23, 42, 0.05);
-  --mp-surface-recessed: rgba(15, 23, 42, 0.028);
-  --mp-hairline: rgba(15, 23, 42, 0.065);
-  --mp-tile-bg: rgba(15, 23, 42, 0.03);
-  --mp-tile-hover-bg: rgba(15, 23, 42, 0.058);
-  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.09);
-  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.32);
-  --mp-nav-pill-active-bg: rgba(15, 23, 42, 0.07);
-  --mp-nav-pill-active-border: rgba(15, 23, 42, 0.06);
-  --mp-switch-off-bg: #cbd2e0;
-  --mp-field-bg: #f8f9fc;
-  --mp-field-hover-bg: #f3f5fa;
-  --app-surface-border-opacity: 0.085;
+  --mp-tab-active-border: rgba(15, 23, 42, 0.09);
+  --mp-tab-active-shadow: 0 1px 2px rgba(15, 23, 42, 0.09), 0 2px 6px -1px rgba(15, 23, 42, 0.05);
+  --mp-item-bg: rgba(15, 23, 42, 0.03);
+  --mp-item-active-bg: rgba(15, 23, 42, 0.06);
+  --mp-surface-recessed: rgba(15, 23, 42, 0.035);
+  --mp-hairline: rgba(15, 23, 42, 0.075);
+  --mp-tile-bg: rgba(15, 23, 42, 0.035);
+  --mp-tile-hover-bg: rgba(15, 23, 42, 0.068);
+  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.1);
+  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.36);
+  --mp-nav-pill-active-bg: #ffffff;
+  --mp-nav-pill-active-border: rgba(15, 23, 42, 0.085);
+  --mp-nav-pill-active-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 2px 6px -1px rgba(15, 23, 42, 0.04);
+  --mp-switch-off-bg: #c6cddc;
+  --mp-field-bg: #f6f7fb;
+  --mp-field-hover-bg: #eff1f7;
+  --mp-field-inset-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.045);
+  --mp-primary-btn-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(15, 23, 42, 0.1),
+    0 4px 12px -2px rgba(var(--v-theme-primary), 0.34);
+  --mp-primary-btn-hover-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 2px 4px rgba(15, 23, 42, 0.12),
+    0 8px 18px -4px rgba(var(--v-theme-primary), 0.42);
+  --app-surface-border-opacity: 0.095;
+  --app-card-rest-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px -2px rgba(15, 23, 42, 0.045);
+  --app-card-hover-shadow: 0 2px 4px rgba(15, 23, 42, 0.06), 0 8px 20px -4px rgba(15, 23, 42, 0.08);
+  --app-surface-shadow: var(--app-card-rest-shadow);
+  --app-surface-hover-shadow: var(--app-card-hover-shadow);
+  --app-fab-shadow: 0 2px 6px rgba(15, 23, 42, 0.1), 0 6px 14px -3px rgba(15, 23, 42, 0.08);
+  --app-fab-shadow-strong: 0 3px 8px rgba(15, 23, 42, 0.12), 0 8px 20px -4px rgba(var(--v-theme-primary), 0.3);
+  --app-fab-shadow-hover: 0 4px 10px rgba(15, 23, 42, 0.14), 0 10px 22px -4px rgba(15, 23, 42, 0.12);
+  --app-fab-shadow-strong-hover: 0 4px 12px rgba(15, 23, 42, 0.16), 0 12px 26px -4px rgba(var(--v-theme-primary), 0.38);
+  --app-fab-shadow-active: 0 1px 3px rgba(15, 23, 42, 0.12);
 }
 
 html[data-theme-skin='bordered'] {
@@ -301,7 +389,7 @@ html[data-theme-radius='extra'] {
 
 .v-list {
   border-radius: var(--app-surface-radius) !important;
-  box-shadow: var(--app-surface-shadow) !important;
+  box-shadow: none !important;
   transition:
     border-radius 0.2s ease,
     box-shadow 0.2s ease;
@@ -574,6 +662,7 @@ input.mp-search-field {
 }
 
 // 统一无框空状态提示条（替代多处重复的虚线边框空态盒）
+// 短暂延迟柔和显影，避免本地快接口返回真实卡片前先闪现一帧“暂未添加”空态
 .mp-empty-hint {
   display: flex;
   align-items: center;
@@ -581,10 +670,27 @@ input.mp-search-field {
   padding: 12px 14px;
   border: none;
   border-radius: 10px;
+  animation: mp-empty-hint-reveal 160ms var(--mp-motion-ease-standard) 120ms backwards;
   background-color: var(--mp-surface-recessed);
   color: rgba(var(--v-theme-on-surface), 0.58);
   font-size: 12.5px;
   line-height: 1.45;
+}
+
+@keyframes mp-empty-hint-reveal {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-empty-hint {
+    animation: none;
+  }
 }
 
 .mp-empty-hint__icon {
@@ -787,14 +893,13 @@ input.mp-search-field {
 }
 
 @media (hover: hover) {
-  .app-surface:hover,
-  .v-card:hover,
-  .v-list:hover,
+  .app-surface:not(.app-surface-static, .mp-setting-card):hover,
+  .v-card:not(.app-surface-static, .mp-setting-card, .login-card):hover,
   .v-expansion-panel:hover {
     box-shadow: var(--app-surface-hover-shadow) !important;
   }
 
-  .v-card:not(.app-surface-borderless, .app-surface-static):hover {
+  .v-card:not(.app-surface-borderless, .app-surface-static, .mp-setting-card, .login-card):hover {
     border-color: var(--mp-border-hover);
   }
 }
@@ -854,6 +959,7 @@ input.mp-search-field {
 
 .v-field--variant-outlined:not(.v-field--disabled, :where(.app-responsive-input *)) {
   background-color: var(--mp-field-bg);
+  box-shadow: var(--mp-field-inset-shadow);
   transition:
     background-color 0.16s ease,
     border-radius 0.2s ease,
@@ -861,15 +967,16 @@ input.mp-search-field {
 }
 
 .v-field--variant-outlined:not(.v-field--focused, .v-field--error) .v-field__outline {
-  --v-field-border-opacity: 0.14;
+  --v-field-border-opacity: 0.16;
   opacity: 1;
 }
 
 .v-field--variant-outlined.v-field--focused:not(:where(.app-responsive-input *)) {
-  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.14);
+  background-color: rgb(var(--v-theme-surface));
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.16);
 
   &.v-field--error {
-    box-shadow: 0 0 0 2px rgba(var(--v-theme-error), 0.14);
+    box-shadow: 0 0 0 3px rgba(var(--v-theme-error), 0.16);
   }
 }
 
@@ -1046,6 +1153,10 @@ input.mp-search-field {
     > .v-col:not(:has(> .app-responsive-input)),
     > [class*='v-col-']:not(:has(> .app-responsive-input)) {
       padding: 6px;
+
+      &:has(> .mp-stable-details) {
+        padding-block-end: 0;
+      }
     }
 
     & + .v-row:not(.v-row--no-gutters, .no-gutters) {
@@ -1059,6 +1170,10 @@ input.mp-search-field {
     > .v-col:not(:has(> .app-responsive-input)),
     > [class*='v-col-']:not(:has(> .app-responsive-input)) {
       padding: 5px;
+
+      &:has(> .mp-stable-details) {
+        padding-block-end: 0;
+      }
     }
 
     & + .v-row:not(.v-row--no-gutters, .no-gutters) {
@@ -1073,6 +1188,31 @@ input.mp-search-field {
     .v-messages {
       font-size: 11.5px;
       line-height: 1.35;
+    }
+  }
+
+  // 全站聚焦提示输入项固定底部提示槽位高度，失焦占位与聚焦 details 同帧互补，杜绝引发表单与弹窗上下跳动。
+  .v-input.mp-stable-details:not(.app-responsive-input__native, :where(.app-responsive-input *)) {
+    &:not(:has(> .v-input__details)) {
+      padding-block-end: 18px;
+    }
+
+    &:not(.v-input--error) > .v-input__details {
+      overflow: hidden;
+      block-size: 18px;
+      min-block-size: 18px;
+      padding-block: 2px 0 !important;
+
+      .v-messages {
+        min-block-size: 16px;
+        line-height: 16px;
+      }
+
+      .v-messages__message {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
     }
   }
 }
@@ -1698,8 +1838,33 @@ input.mp-search-field {
 }
 
 .v-btn:not(.v-btn--variant-plain, .v-btn--variant-text, .v-btn--flat, .theme-horizontal-nav__item) {
-  box-shadow: var(--app-surface-shadow) !important;
-  transition: box-shadow 0.2s ease;
+  box-shadow: none !important;
+  transition:
+    box-shadow 0.16s var(--mp-motion-ease-standard),
+    transform 0.14s var(--mp-motion-ease-standard);
+}
+
+// 实心主动作按钮（每屏/每卡唯一主提交按钮）保留细腻上缘微高光与柔和偏移投影，建立明确视觉锚点。
+.v-btn.bg-primary:is(.v-btn--variant-flat, .v-btn--variant-elevated):not(
+    .v-btn--disabled,
+    .v-btn--icon,
+    .theme-horizontal-nav__item
+  ) {
+  box-shadow: var(--mp-primary-btn-shadow) !important;
+  transition:
+    box-shadow 0.16s var(--mp-motion-ease-standard),
+    filter 0.16s var(--mp-motion-ease-standard),
+    transform 0.14s var(--mp-motion-ease-standard);
+
+  &:hover {
+    box-shadow: var(--mp-primary-btn-hover-shadow) !important;
+    filter: brightness(1.04);
+  }
+
+  &:active {
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22) !important;
+    transform: translateY(0.5px);
+  }
 }
 
 .v-btn:not(.v-btn--rounded, .v-btn--flat, .v-btn--icon, [class^='rounded-'], [class*=' rounded-']) {
@@ -1749,7 +1914,7 @@ input.mp-search-field {
 
 .v-btn-group:not(.v-btn-group--variant-plain, .v-btn-group--variant-text) {
   border-radius: var(--app-control-radius);
-  box-shadow: var(--app-surface-shadow) !important;
+  box-shadow: none !important;
   transition:
     box-shadow 0.2s ease,
     border-radius 0.2s ease;
@@ -1762,7 +1927,7 @@ input.mp-search-field {
     .app-surface-static,
     .v-alert,
     .v-avatar,
-    .v-btn,
+    .v-btn:not(.bg-primary.v-btn--variant-flat, .bg-primary.v-btn--variant-elevated, .login-submit, .mfa-step__submit),
     .v-btn-group,
     .v-card,
     .v-chip,
@@ -1787,7 +1952,7 @@ input.mp-search-field {
     .app-surface-static,
     .v-alert,
     .v-avatar,
-    .v-btn,
+    .v-btn:not(.bg-primary.v-btn--variant-flat, .bg-primary.v-btn--variant-elevated, .login-submit, .mfa-step__submit),
     .v-btn-group,
     .v-card,
     .v-chip,
@@ -1812,7 +1977,7 @@ input.mp-search-field {
     .app-surface-static,
     .v-alert,
     .v-avatar,
-    .v-btn,
+    .v-btn:not(.bg-primary.v-btn--variant-flat, .bg-primary.v-btn--variant-elevated, .login-submit, .mfa-step__submit),
     .v-btn-group,
     .v-card,
     .v-chip,
@@ -1838,7 +2003,7 @@ input.mp-search-field {
     .app-surface-static,
     .v-alert,
     .v-avatar,
-    .v-btn,
+    .v-btn:not(.bg-primary.v-btn--variant-flat, .bg-primary.v-btn--variant-elevated, .login-submit, .mfa-step__submit),
     .v-btn-group,
     .v-card,
     .v-chip,
@@ -1864,7 +2029,7 @@ input.mp-search-field {
     .app-surface-static,
     .v-alert,
     .v-avatar,
-    .v-btn,
+    .v-btn:not(.bg-primary.v-btn--variant-flat, .bg-primary.v-btn--variant-elevated, .login-submit, .mfa-step__submit),
     .v-btn-group,
     .v-card,
     .v-chip,
@@ -2851,7 +3016,7 @@ input.mp-search-field {
   }
 }
 
-@media (max-width: 599.98px) {
+@media (width <= 600px) {
   .mp-tabbed-dialog {
     > .mp-dialog-header {
       padding-block: 14px 10px !important;
@@ -2859,7 +3024,8 @@ input.mp-search-field {
     }
 
     > .mp-dialog-footer {
-      padding: 12px 18px !important;
+      padding-block: 12px calc(12px + env(safe-area-inset-bottom)) !important;
+      padding-inline: 18px !important;
     }
   }
 
@@ -2937,6 +3103,16 @@ input.mp-search-field {
   .v-tab--selected .mp-tab-badge {
     background-color: rgba(var(--v-theme-primary), 0.22);
     color: color-mix(in srgb, rgb(var(--v-theme-primary)) 78%, white 22%);
+  }
+
+  // 消除暗色下 Vuetify 实心禁用主按钮默认的 46% 浅色叠层，降低视觉权重使其明显弱于可点击次级按钮
+  .v-btn.bg-primary.v-btn--disabled:is(.v-btn--variant-flat, .v-btn--variant-elevated) {
+    box-shadow: none !important;
+    opacity: 0.3 !important;
+
+    .v-btn__overlay {
+      opacity: 0 !important;
+    }
   }
 }
 
@@ -3378,6 +3554,7 @@ html[data-theme='dark'] .app-pull-indicator {
     block-size: 44px;
     color: rgba(var(--v-theme-on-surface), 0.88);
     font-size: 13px;
+    font-variant-numeric: tabular-nums;
     padding-block: 8px;
     padding-inline: 16px !important;
   }
@@ -3388,6 +3565,29 @@ html[data-theme='dark'] .app-pull-indicator {
 
   > tbody > tr:hover > td {
     background-color: rgba(var(--v-theme-on-surface), 0.022);
+  }
+}
+
+// VDataTable / VDataTableVirtual 空态行、加载行与虚拟滚动占位行保护：
+// 屏蔽无意义底边框与 hover 灰带，防止虚拟占位行被内边距撑高或在空态下方划出割裂横线
+.v-data-table > .v-table__wrapper > table > tbody {
+  > tr.v-data-table-rows-no-data > td,
+  > tr.v-data-table-rows-loading > td {
+    border-block-end: 0 !important;
+  }
+
+  > tr:not([class]) > td[style*='height: 0'] {
+    padding: 0 !important;
+    border: 0 !important;
+    pointer-events: none;
+  }
+}
+
+.v-data-table.v-table--hover > .v-table__wrapper > table > tbody {
+  > tr.v-data-table-rows-no-data:hover > td::after,
+  > tr.v-data-table-rows-loading:hover > td::after,
+  > tr:not([class]):has(> td[style*='height']):hover > td::after {
+    content: none !important;
   }
 }
 
@@ -3589,7 +3789,7 @@ html[data-theme='dark'] .app-pull-indicator {
   border: 1px solid var(--mp-border-card) !important;
   border-radius: 12px !important;
   background: rgb(var(--v-theme-surface));
-  box-shadow: none !important;
+  box-shadow: var(--app-surface-shadow) !important;
   scroll-margin-block-start: 84px;
 
   > .v-card-item {

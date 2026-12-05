@@ -14,7 +14,11 @@ $header: '.layout-navbar';
   .layout-navbar {
     background-color: var(--mp-canvas-bg);
     border-block-end: 1px solid var(--mp-border-subtle);
-    box-shadow: none;
+  }
+
+  &.window-scrolled .layout-navbar {
+    border-block-end-color: var(--mp-border-card);
+    box-shadow: var(--mp-navbar-scrolled-shadow);
   }
 
   #{$header} {

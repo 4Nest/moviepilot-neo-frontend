@@ -23,11 +23,13 @@ const systemInfo = ref<DashboardSystemInfo | null>(null)
 const runtimeSyncedAt = ref(Date.now())
 const runtimeNow = ref(Date.now())
 let runtimeTimer: ReturnType<typeof setInterval> | null = null
+let aboutDialogController: ReturnType<typeof openSharedDialog> | null = null
 
 const displayedRuntime = computed(() => {
-  if (!systemInfo.value) return 0
+  const baseRuntime = Number(systemInfo.value?.runtime)
+  if (!systemInfo.value || !Number.isFinite(baseRuntime)) return 0
 
-  return systemInfo.value.runtime + Math.floor((runtimeNow.value - runtimeSyncedAt.value) / 1000)
+  return Math.max(0, baseRuntime + Math.floor((runtimeNow.value - runtimeSyncedAt.value) / 1000))
 })
 
 /** 查询系统摘要并重新校准本地运行时间。 */
@@ -35,9 +37,14 @@ async function loadSystemInfo() {
   if (!props.allowRefresh) return
 
   try {
-    systemInfo.value = await api.get('dashboard/system')
-    runtimeSyncedAt.value = Date.now()
-    runtimeNow.value = runtimeSyncedAt.value
+    const res = await api.get('dashboard/system')
+    if (res && typeof res === 'object' && !Array.isArray(res)) {
+      systemInfo.value = res as unknown as DashboardSystemInfo
+      runtimeSyncedAt.value = Date.now()
+      runtimeNow.value = runtimeSyncedAt.value
+    } else {
+      systemInfo.value = null
+    }
   } catch (error) {
     console.error(error)
   }
@@ -45,16 +52,35 @@ async function loadSystemInfo() {
 
 /** 将运行秒数压缩为天、小时、分钟三级文本。 */
 function formatRuntime(totalSeconds: number) {
-  const days = Math.floor(totalSeconds / 86400)
-  const hours = Math.floor((totalSeconds % 86400) / 3600)
-  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const safeSeconds = Number.isFinite(totalSeconds) && totalSeconds > 0 ? totalSeconds : 0
+  const days = Math.floor(safeSeconds / 86400)
+  const hours = Math.floor((safeSeconds % 86400) / 3600)
+  const minutes = Math.floor((safeSeconds % 3600) / 60)
 
   return t('dashboard.systemInfo.runtimeValue', { days, hours, minutes })
 }
 
+function closeAboutDialog() {
+  aboutDialogController?.close()
+  aboutDialogController = null
+}
+
 /** 打开关于页复用现有版本检查能力。 */
 function openVersionDetails() {
-  openSharedDialog(AboutDialog, {}, {}, { closeOn: ['close', 'update:modelValue'] })
+  aboutDialogController?.close()
+  aboutDialogController = openSharedDialog(
+    AboutDialog,
+    {},
+    {
+      close: () => {
+        aboutDialogController = null
+      },
+      'update:modelValue': (value: boolean) => {
+        if (!value) aboutDialogController = null
+      },
+    },
+    { closeOn: ['close', 'update:modelValue'] },
+  )
 }
 
 useDataRefresh('dashboard-system-info', loadSystemInfo, 60000, true)
@@ -84,10 +110,12 @@ onActivated(() => {
 
 onDeactivated(() => {
   stopRuntimeTimer()
+  closeAboutDialog()
 })
 
 onBeforeUnmount(() => {
   stopRuntimeTimer()
+  closeAboutDialog()
 })
 </script>
 

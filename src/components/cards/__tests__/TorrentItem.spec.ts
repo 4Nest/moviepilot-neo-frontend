@@ -354,7 +354,7 @@ describe('TorrentItem display and interactions', () => {
 
     await fireEvent.click(getDetailButton(container))
 
-    expect(open).toHaveBeenCalledWith(context.torrent_info.page_url, '_blank')
+    expect(open).toHaveBeenCalledWith(context.torrent_info.page_url, '_blank', 'noopener,noreferrer')
     expect(mocks.openSharedDialog).not.toHaveBeenCalled()
   })
 

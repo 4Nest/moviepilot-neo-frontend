@@ -317,4 +317,39 @@ describe('WordsView remote source removal', () => {
     await user.click(screen.getByRole('button', { name: /仓库需含 Words\/ 目录/ }))
     expect(screen.getByText(/CustomIdentifiers\.txt/)).toBeInTheDocument()
   })
+
+  it('trims source URLs and saves before running sync-all so edited sources are persisted first', async () => {
+    const postSequence: Array<[string, unknown]> = []
+    mocks.apiPost.mockImplementation(async (endpoint: string, payload: unknown) => {
+      postSequence.push([endpoint, payload])
+      if (endpoint === 'system/setting/WordsSyncSources') {
+        savedSources = payload as typeof savedSources
+        return { success: true }
+      }
+      if (endpoint === 'system/words/sync') {
+        return { success: true, message: '同步完成' }
+      }
+      return { success: true }
+    })
+
+    const user = userEvent.setup()
+    await renderWordsView()
+    await screen.findByText('Old => Old Result')
+    await user.click(screen.getAllByRole('button', { name: /远程同步/ })[0])
+
+    const urlInput = screen.getByDisplayValue(removedUrl)
+    await user.clear(urlInput)
+    await user.type(urlInput, '  https://example.com/trimmed  ')
+
+    await user.click(screen.getByRole('button', { name: /全部同步/ }))
+
+    await waitFor(() =>
+      expect(postSequence.map(([endpoint]) => endpoint)).toEqual([
+        'system/setting/WordsSyncSources',
+        'system/words/sync',
+      ]),
+    )
+    expect(postSequence[0][1]).toEqual([expect.objectContaining({ url: 'https://example.com/trimmed' })])
+    expect(screen.getByDisplayValue('https://example.com/trimmed')).toBeInTheDocument()
+  })
 })

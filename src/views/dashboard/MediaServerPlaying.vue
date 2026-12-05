@@ -60,7 +60,7 @@ let playingLoadId = 0
 async function loadMediaServerSetting() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/MediaServers')
-    mediaServers.value = result.data?.value ?? []
+    mediaServers.value = Array.isArray(result?.data?.value) ? result.data.value : []
     return true
   } catch (error) {
     console.log(error)
@@ -75,11 +75,14 @@ async function loadMediaServerSetting() {
  */
 async function loadPlayingList(server: string, count: number) {
   try {
-    const result: MediaServerPlayItem[] = await api.get('mediaserver/playing', {
+    const result = await api.get('mediaserver/playing', {
       params: { count, server },
     })
 
-    return (result ?? []).map(item => ({ ...item, dashboardServer: server }))
+    return (Array.isArray(result) ? (result as MediaServerPlayItem[]) : []).map(item => ({
+      ...item,
+      dashboardServer: server,
+    }))
   } catch (e) {
     console.log(e)
 
@@ -106,7 +109,7 @@ async function loadData() {
   }
   if (loadId !== playingLoadId) return
 
-  const enabledServers = mediaServers.value.filter(server => server.enabled)
+  const enabledServers = mediaServers.value.filter(server => Boolean(server?.enabled && server?.name))
   const serverItems = await Promise.all(enabledServers.map(server => loadPlayingList(server.name, count)))
 
   if (loadId !== playingLoadId) return

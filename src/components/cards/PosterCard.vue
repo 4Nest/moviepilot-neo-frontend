@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { PropType } from 'vue'
 import type { MediaServerPlayItem } from '@/api/types'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import { openMediaServerItem } from '@/utils/appDeepLink'
 
 // 输入参数
@@ -30,9 +30,11 @@ function getTypeDotClass(type?: string) {
   return 'poster-card__type-dot--other'
 }
 
+const { fallbackImage } = useFallbackImage()
+
 // 计算图片地址
 const getImgUrl = computed(() => {
-  if (imageLoadError.value) return noImage
+  if (imageLoadError.value) return fallbackImage.value
   const image = props.media?.image || ''
   let url = `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(image)}`
   const use_cookies = props.media?.use_cookies

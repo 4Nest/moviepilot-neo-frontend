@@ -52,6 +52,7 @@ export const subscribeApiUrls = {
   shareById: (id: number) => new URL(`subscribe/share/${id}`, API_BASE_URL).href,
   shareStatistics: new URL('subscribe/share/statistics', API_BASE_URL).href,
   shares: new URL('subscribe/shares', API_BASE_URL).href,
+  allSites: new URL('site/', API_BASE_URL).href,
   sites: new URL('site/rss', API_BASE_URL).href,
   statusById: (id: number) => new URL(`subscribe/status/${id}`, API_BASE_URL).href,
   update: new URL('subscribe/', API_BASE_URL).href,
@@ -370,10 +371,12 @@ export function saveDefaultSubscribeConfigHandler(
 }
 
 export interface SubscribeDialogOptions {
+  allSites?: Site[]
   directories?: TransferDirectoryConf[]
   downloaders?: DownloaderConf[]
   episodeGroups?: Record<string, unknown>[]
   filterRuleGroups?: FilterRuleGroup[]
+  onAllSites?: () => void
   onDirectories?: () => void
   onDownloaders?: () => void
   onEpisodeGroups?: () => void
@@ -386,10 +389,12 @@ export interface SubscribeDialogOptions {
 /** 为编辑弹窗提供彼此独立、可按测试覆盖的选项接口。 */
 export function subscribeDialogOptionHandlers(options: SubscribeDialogOptions = {}): RequestHandler[] {
   const {
+    allSites,
     directories = [],
     downloaders = [],
     episodeGroups = [],
     filterRuleGroups = [],
+    onAllSites = () => {},
     onDirectories = () => {},
     onDownloaders = () => {},
     onEpisodeGroups = () => {},
@@ -403,6 +408,10 @@ export function subscribeDialogOptionHandlers(options: SubscribeDialogOptions = 
     http.get(subscribeApiUrls.sites, () => {
       onSites()
       return jsonResponse(sites as unknown as JsonBodyType, 200)
+    }),
+    http.get(subscribeApiUrls.allSites, () => {
+      onAllSites()
+      return jsonResponse((allSites ?? sites) as unknown as JsonBodyType, 200)
     }),
     http.get(subscribeApiUrls.downloaders, () => {
       onDownloaders()

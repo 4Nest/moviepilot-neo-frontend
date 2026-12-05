@@ -8,7 +8,7 @@ let mediaCardIdSeed = 0
 // 模块级媒体补充详情缓存、在途请求合并与视口高并发静默预热队列
 const mediaCardDetailCache = new Map<string, Partial<MediaInfo>>()
 const mediaCardDetailInflight = new Map<string, Promise<Partial<MediaInfo> | null>>()
-const DETAIL_PREFETCH_CONCURRENCY = 6
+const DETAIL_PREFETCH_CONCURRENCY = 8
 let activeDetailPrefetchCount = 0
 const detailPrefetchQueue: Array<() => Promise<void>> = []
 
@@ -31,7 +31,7 @@ export function clearMediaCardDetailCache() {
 </script>
 
 <script lang="ts" setup>
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import { getDisplayImageUrl, getLogoUrl } from '@/utils/imageUtils'
 import api, { isRequestCanceledError } from '@/api'
 import { formatRating } from '@/@core/utils/formatters'
@@ -104,11 +104,20 @@ const globalSettingsStore = useGlobalSettingsStore()
 const globalSettings = globalSettingsStore.globalSettings
 const userStore = useUserStore()
 
+// 主题自适应缺图占位资源（亮色 / 暗色独立设计）
+const { fallbackImage, isDarkTheme } = useFallbackImage()
+
 // 图片加载状态
 const isImageLoaded = ref(false)
 
 // 图片加载失败
 const imageLoadError = ref(false)
+
+// 是否存在有效的远端海报地址（排除空字符串与纯空白）
+const normalizedPosterPath = computed(() => props.media?.poster_path?.trim() || '')
+
+// 是否正展示无海报/破图占位形态
+const isFallbackPoster = computed(() => imageLoadError.value || !normalizedPosterPath.value)
 
 // 图片请求代际隔离复用卡片的迟到事件。
 const imageRequestRevision = ref(0)
@@ -140,8 +149,11 @@ const subscribedSeasonsLoaded = ref(false)
 
 const subscribedSeasonsLoading = ref(false)
 
-// 悬停/展开懒加载补齐的元数据副本（不篡改 props.media 引用）
-const lazyDetail = shallowRef<Partial<MediaInfo> | null>(null)
+// 悬停/展开懒加载补齐的元数据副本（初始化即同步读取模块级缓存，避免重复闪烁与延迟顶动）
+const initialMediaId = resolveMediaSubscribeKey(props.media)
+const lazyDetail = shallowRef<Partial<MediaInfo> | null>(
+  initialMediaId ? (mediaCardDetailCache.get(initialMediaId) ?? null) : null,
+)
 let hoverDetailTimer: ReturnType<typeof setTimeout> | null = null
 let viewportPrefetchTimer: ReturnType<typeof setTimeout> | null = null
 let queuedPrefetchTask: (() => Promise<void>) | null = null
@@ -357,7 +369,7 @@ function scheduleViewportDetailPrefetch() {
     queuedPrefetchTask = task
     detailPrefetchQueue.push(task)
     pumpDetailPrefetchQueue()
-  }, 100)
+  }, 40)
 }
 
 function handleCardMouseEnter() {
@@ -375,15 +387,31 @@ function handleCardMouseEnter() {
     return
   }
 
+  // 该媒体已有在途预热请求时直接复用结果，避免额外等待悬停防抖计时器
+  if (mediaCardDetailInflight.has(mediaId)) {
+    void fetchLazyMediaDetail()
+    return
+  }
+
   hoverDetailTimer = setTimeout(() => {
     hoverDetailTimer = null
+    // 悬停优先直查，取消队尾低优先预热任务
+    clearViewportPrefetch()
     void fetchLazyMediaDetail()
   }, 80)
 }
 
+let searchSiteDialogController: ReturnType<typeof openSharedDialog> | null = null
+
+function closeSearchSiteDialog() {
+  searchSiteDialogController?.close()
+  searchSiteDialogController = null
+}
+
 // 打开站点选择弹窗，并把选择结果交回当前媒体卡片继续搜索。
 function openSearchSiteDialog() {
-  openSharedDialog(
+  searchSiteDialogController?.close()
+  searchSiteDialogController = openSharedDialog(
     SearchSiteDialog,
     {
       sites: allSites.value,
@@ -391,7 +419,13 @@ function openSearchSiteDialog() {
       mediaType: props.media?.type,
     },
     {
-      search: searchSites,
+      close: () => {
+        searchSiteDialogController = null
+      },
+      search: (sites: number[], ruleGroups?: string) => {
+        searchSiteDialogController = null
+        searchSites(sites, ruleGroups)
+      },
     },
     { closeOn: ['close', 'search'] },
   )
@@ -478,6 +512,8 @@ async function handleCheckSubscribe() {
   }
 }
 
+let subscribedSeasonsRequestId = 0
+
 async function querySubscribedSeasons() {
   if (
     props.media?.type !== '电视剧' ||
@@ -488,9 +524,12 @@ async function querySubscribedSeasons() {
     return
   }
 
+  const requestId = ++subscribedSeasonsRequestId
+  const targetMediaId = getMediaId()
   subscribedSeasonsLoading.value = true
   try {
     const snapshot = await fetchMediaSubscribedSeasons(props.media)
+    if (requestId !== subscribedSeasonsRequestId || getMediaId() !== targetMediaId) return
     subscribedSeasonsByGroup.value = snapshot.seasonsByGroup
     subscribedSeasonModesByGroup.value = snapshot.modesByGroup
     subscribedSeasons.value = snapshot.allSeasons
@@ -499,7 +538,9 @@ async function querySubscribedSeasons() {
   } catch (error) {
     console.error(error)
   } finally {
-    subscribedSeasonsLoading.value = false
+    if (requestId === subscribedSeasonsRequestId) {
+      subscribedSeasonsLoading.value = false
+    }
   }
 }
 
@@ -681,7 +722,7 @@ function setupIntersectionObserver() {
           }
         })
       },
-      { threshold: 0.1 },
+      { rootMargin: '120px 240px', threshold: 0.1 },
     )
     observer.value.observe(mediaCardRef.value)
   }
@@ -689,16 +730,25 @@ function setupIntersectionObserver() {
 
 // 计算图片地址
 const getImgUrl: Ref<string> = computed(() => {
-  if (imageLoadError.value) return noImage
-  const url = props.media?.poster_path?.replace('original', 'w500') ?? noImage
+  if (isFallbackPoster.value) return fallbackImage.value
+  const url = normalizedPosterPath.value.replace('original', 'w500')
   return getDisplayImageUrl(url, globalSettings.GLOBAL_IMAGE_CACHE)
+})
+
+// 缺图静态底签辅助元信息（年份 · 类型或标签摘要）
+const fallbackCaptionSubtext = computed(() => {
+  const parts: string[] = []
+  if (props.media?.year) parts.push(String(props.media.year))
+  if (cardTagsText.value) parts.push(cardTagsText.value)
+  else if (getMediaTypeText(props.media?.type)) parts.push(getMediaTypeText(props.media?.type))
+  return parts.join(' · ')
 })
 
 /** 为当前图片实例绑定不可跨媒体复用的成功与失败回调。 */
 const imageRequest = computed(() => {
   const revision = imageRequestRevision.value
   const src = getImgUrl.value
-  const usesFallback = imageLoadError.value || !props.media?.poster_path
+  const usesFallback = isFallbackPoster.value
 
   return {
     handleError: () => {
@@ -757,6 +807,10 @@ watch(
 
     resetMediaCardDetailState()
     clearViewportPrefetch()
+    subscribedSeasonsRequestId += 1
+    isSubscribed.value = false
+    isExists.value = false
+    hasEnteredViewport = false
     subscribeStatusSettled = false
     subscribeStatusCanceled = false
     existsStatusSettled = false
@@ -768,6 +822,12 @@ watch(
     subscribedSeasonsByGroup.value = {}
     subscribedSeasonModesByGroup.value = {}
     subscribedSeasonsLoaded.value = false
+    subscribedSeasonsLoading.value = false
+    observer.value?.disconnect()
+    observer.value = null
+    if (mediaCardRef.value) {
+      setupIntersectionObserver()
+    }
   },
   { flush: 'sync' },
 )
@@ -797,11 +857,14 @@ onActivated(() => {
 onDeactivated(() => {
   resetMediaCardDetailState()
   clearViewportPrefetch()
+  closeSearchSiteDialog()
 })
 
 onBeforeUnmount(() => {
+  subscribedSeasonsRequestId += 1
   resetMediaCardDetailState()
   clearViewportPrefetch()
+  closeSearchSiteDialog()
   document.removeEventListener('pointerdown', handleDocumentPointerDown)
   observer.value?.disconnect()
   observer.value = null
@@ -827,6 +890,9 @@ onBeforeUnmount(() => {
           :class="{
             'app-hover-lift-card--hovering': isMediaCardActive(hover.isHovering),
             'media-card--image-loaded': isImageLoaded,
+            'media-card--fallback': isFallbackPoster,
+            'media-card--fallback-dark': isFallbackPoster && isDarkTheme,
+            'media-card--fallback-light': isFallbackPoster && !isDarkTheme,
             'ring-1': isImageLoaded,
           }"
           @click.stop="handleMediaCardClick(hover.isHovering)"
@@ -846,6 +912,20 @@ onBeforeUnmount(() => {
               </div>
             </template>
           </VImg>
+
+          <!-- 无海报态静态编目底签：未悬停时也可直接辨识片名，悬停展开详情层后无缝退场 -->
+          <div
+            v-if="isFallbackPoster && !isMediaCardDetailVisible(hover.isHovering) && props.media?.title"
+            class="media-card__fallback-caption"
+            :class="{ 'media-card__fallback-caption--with-source': hasSourceBadge }"
+          >
+            <div class="media-card__fallback-title" :title="props.media.title">
+              {{ props.media.title }}
+            </div>
+            <div v-if="fallbackCaptionSubtext" class="media-card__fallback-sub" :title="fallbackCaptionSubtext">
+              {{ fallbackCaptionSubtext }}
+            </div>
+          </div>
 
           <!-- 悬停/触摸展开详情层（直接包含 .media-card-title 以保持测试 parentElement 契约） -->
           <VCardText v-show="isMediaCardDetailVisible(hover.isHovering)" class="media-card__overlay">
@@ -870,7 +950,12 @@ onBeforeUnmount(() => {
               {{ props.media?.title }}
             </h1>
 
-            <div v-if="cardTagsText || cardActorsText" class="media-card__submeta">
+            <!-- 非合集卡固定预留双行元信息槽位，避免异步补齐标签/演员时将上方标题顶起跳动 -->
+            <div
+              v-if="!props.media?.collection_id || cardTagsText || cardActorsText"
+              class="media-card__submeta"
+              :class="{ 'media-card__submeta--reserved': !props.media?.collection_id }"
+            >
               <p v-if="cardTagsText" class="media-card__meta-line media-card__tags" :title="cardTagsText">
                 {{ cardTagsText }}
               </p>
@@ -1135,18 +1220,36 @@ onBeforeUnmount(() => {
 .media-card__submeta {
   display: flex;
   flex-direction: column;
+  justify-content: flex-start;
   margin: 0 0 6px;
   gap: 2px;
   min-inline-size: 0;
 }
 
+.media-card__submeta--reserved {
+  flex: 0 0 34px;
+  block-size: 34px;
+}
+
 .media-card__meta-line {
   overflow: hidden;
   margin: 0;
-  line-height: 1.38;
+  block-size: 16px;
+  line-height: 16px;
   text-overflow: ellipsis;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
   white-space: nowrap;
+  animation: media-card-meta-reveal 140ms ease-out both;
+}
+
+@keyframes media-card-meta-reveal {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
 }
 
 .media-card__tags {
@@ -1220,5 +1323,178 @@ onBeforeUnmount(() => {
   border-color: rgba(var(--v-theme-error), 0.65);
   background: rgba(var(--v-theme-error), 0.32);
   color: rgb(var(--v-theme-error)) !important;
+}
+
+/* ===== 无海报 / 破图专属双主题视觉体系（暗色影院版 / 亮色编目版） ===== */
+.media-card__fallback-caption {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  inset-block-end: 0;
+  inset-inline: 0;
+  padding: 28px 10px 10px;
+  pointer-events: none;
+}
+
+.media-card__fallback-caption--with-source {
+  padding-inline-end: 30px;
+}
+
+.media-card__fallback-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.32;
+  text-overflow: ellipsis;
+}
+
+.media-card__fallback-sub {
+  overflow: hidden;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 暗色缺图：深影石墨无缝过渡，无断层发白 */
+.media-card--fallback-dark {
+  background: #171a24;
+
+  .media-card__fallback-caption {
+    background: linear-gradient(
+      180deg,
+      rgba(19, 22, 32, 0) 0%,
+      rgba(16, 19, 28, 0.84) 48%,
+      rgba(14, 17, 25, 0.96) 100%
+    );
+  }
+
+  .media-card__fallback-title {
+    color: rgba(244, 246, 251, 0.94);
+  }
+
+  .media-card__fallback-sub {
+    color: rgba(184, 191, 210, 0.68);
+  }
+
+  .media-card__overlay {
+    background: linear-gradient(
+      180deg,
+      rgba(13, 16, 24, 0.28) 0%,
+      rgba(13, 16, 24, 0.02) 28%,
+      rgba(13, 16, 24, 0.14) 50%,
+      rgba(13, 16, 24, 0.84) 70%,
+      rgba(13, 16, 24, 0.95) 86%,
+      rgba(13, 16, 24, 0.98) 100%
+    );
+  }
+}
+
+/* 亮色缺图：白昼冷雾编目印刷感，角标、底签、悬停遮罩与按钮全套亮色协调 */
+.media-card--fallback-light {
+  background: #edf0f7;
+
+  .media-card__badge,
+  .media-card__overlay-pill,
+  .media-card__source-badge {
+    border-color: rgba(15, 23, 42, 0.09);
+    background: rgba(255, 255, 255, 0.88);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    color: #181a22;
+  }
+
+  .media-card__overlay-year,
+  .media-card__overlay-score {
+    color: #181a22;
+  }
+
+  .media-card__score-star {
+    color: #d97706;
+  }
+
+  .media-card__fallback-caption {
+    background: linear-gradient(
+      180deg,
+      rgba(232, 236, 245, 0) 0%,
+      rgba(235, 238, 247, 0.86) 46%,
+      rgba(241, 243, 249, 0.97) 100%
+    );
+  }
+
+  .media-card__fallback-title {
+    color: #181a22;
+  }
+
+  .media-card__fallback-sub {
+    color: #5a6072;
+  }
+
+  .media-card__overlay {
+    background: linear-gradient(
+      180deg,
+      rgba(246, 247, 252, 0.34) 0%,
+      rgba(246, 247, 252, 0.02) 28%,
+      rgba(241, 244, 250, 0.2) 48%,
+      rgba(244, 246, 252, 0.88) 68%,
+      rgba(248, 249, 253, 0.96) 84%,
+      rgba(251, 252, 255, 0.99) 100%
+    );
+    color: #181a22;
+  }
+
+  .media-card-title {
+    color: #181a22;
+    text-shadow: none;
+  }
+
+  .media-card__meta-line {
+    text-shadow: none;
+  }
+
+  .media-card__tags {
+    color: #42485c;
+  }
+
+  .media-card__actors {
+    color: #646b80;
+  }
+
+  .media-card__action-btn {
+    border-color: rgba(15, 23, 42, 0.11);
+    background: rgba(15, 23, 42, 0.055);
+    color: #181a22;
+  }
+
+  .media-card__action-btn:hover {
+    border-color: rgba(15, 23, 42, 0.2);
+    background: rgba(15, 23, 42, 0.105);
+    color: #0f172a;
+  }
+
+  .media-card__action-btn--subscribed {
+    border-color: rgba(220, 38, 38, 0.3);
+    background: rgba(220, 38, 38, 0.1);
+    color: #dc2626 !important;
+  }
+
+  .media-card__action-btn--subscribed:hover {
+    border-color: rgba(220, 38, 38, 0.48);
+    background: rgba(220, 38, 38, 0.16);
+    color: #dc2626 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-card__meta-line {
+    animation: none;
+  }
 }
 </style>

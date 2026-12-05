@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { MediaServerPlayItem } from '@/api/types'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import { openMediaServerItem } from '@/utils/appDeepLink'
 // 输入参数
 const props = defineProps({
@@ -36,10 +36,12 @@ async function goPlay() {
   }
 }
 
+const { fallbackImage } = useFallbackImage()
+
 // 计算图片地址
 const getImgUrl = computed(() => {
   const image = props.media?.image || ''
-  if (!image || imageLoadError.value) return noImage
+  if (!image || imageLoadError.value) return fallbackImage.value
   let url = `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(image)}`
   const use_cookies = props.media?.use_cookies
   if (use_cookies) {

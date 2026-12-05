@@ -98,6 +98,49 @@ export function normalizeOptionalPositiveInt(value: unknown): number | null {
   return normalized !== null && normalized > 0 ? normalized : null
 }
 
+/** 将单个站点 ID 规范化为正安全整数（兼容数字与纯数字字符串），非法或空值返回 null。 */
+export function normalizeSubscribeSiteId(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? value : null
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed || !NON_NEGATIVE_INT_PATTERN.test(trimmed)) return null
+    const parsed = Number(trimmed)
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+  }
+  return null
+}
+
+/** 清洗站点 ID 列表：规范为正安全整数，过滤 null/空白/非法项并去重保序。 */
+export function normalizeSubscribeSiteIds(values: unknown): number[] {
+  if (!Array.isArray(values)) return []
+  const seen = new Set<number>()
+  const result: number[] = []
+  for (const raw of values) {
+    const id = normalizeSubscribeSiteId(raw)
+    if (id === null || seen.has(id)) continue
+    seen.add(id)
+    result.push(id)
+  }
+  return result
+}
+
+/** 清洗字符串列表（如规则组、二级分类）：去首尾空白、过滤 null/空串并去重保序。 */
+export function normalizeSubscribeStringList(values: unknown): string[] {
+  if (!Array.isArray(values)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of values) {
+    if (typeof raw !== 'string') continue
+    const trimmed = raw.trim()
+    if (!trimmed || seen.has(trimmed)) continue
+    seen.add(trimmed)
+    result.push(trimmed)
+  }
+  return result
+}
+
 /** 校验可选非负整数输入，允许空值，拦截纯空格、小数、负数、超上限值与非数字文本。 */
 export function isValidOptionalEpisode(value: unknown): boolean {
   if (value === undefined || value === null || value === '') return true
@@ -154,25 +197,32 @@ export function createOptionalRegexValidator(errorMessage: string): (value: unkn
   return (value: unknown) => (isValidOptionalRegex(value) ? true : errorMessage)
 }
 
-/** 按 14 字段白名单构造默认订阅规则保存载荷，拒绝写入实体脏字段。 */
+/** 按 14 字段白名单构造默认订阅规则保存载荷，拒绝写入实体脏字段并清洗数组/枚举值。 */
 export function buildDefaultSubscribeConfigPayload(
   form: Partial<Subscribe> & Record<string, unknown>,
+  options?: { mediaType?: string },
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {}
   for (const key of DEFAULT_SUBSCRIBE_CONFIG_FIELDS) {
     const val = form[key]
     if (key === 'sites') {
-      payload.sites = Array.isArray(val) ? [...val] : []
+      payload.sites = normalizeSubscribeSiteIds(val)
     } else if (key === 'filter_groups') {
-      payload.filter_groups = Array.isArray(val) ? [...val] : []
+      payload.filter_groups = normalizeSubscribeStringList(val)
     } else if (DEFAULT_CONFIG_BOOLEAN_FIELDS.has(key)) {
       payload[key] = toBooleanFlag(val)
     } else if (key === 'save_path') {
       const trimmed = typeof val === 'string' ? val.trim() : ''
       payload.save_path = trimmed || null
+    } else if (key === 'quality' || key === 'resolution' || key === 'effect' || key === 'downloader') {
+      payload[key] = typeof val === 'string' ? val.trim() : ''
     } else {
       payload[key] = val ?? ''
     }
+  }
+  const mediaType = options?.mediaType ?? (typeof form.type === 'string' ? form.type : undefined)
+  if (mediaType === '电影' || !payload.best_version) {
+    payload.best_version_full = false
   }
   return payload
 }

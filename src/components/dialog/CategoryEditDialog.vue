@@ -468,7 +468,7 @@ onMounted(() => {
         </div>
 
         <VWindow v-else v-model="activeTab" class="disable-tab-transition" :touch="false">
-          <VWindowItem value="movie">
+          <VWindowItem value="movie" :transition="false" :reverse-transition="false">
             <draggable v-model="movieList" handle=".drag-handle" item-key="id" animation="200">
               <template #item="{ element, index }">
                 <div class="category-item mp-well mb-3">
@@ -577,7 +577,7 @@ onMounted(() => {
             </VBtn>
           </VWindowItem>
 
-          <VWindowItem value="tv">
+          <VWindowItem value="tv" :transition="false" :reverse-transition="false">
             <draggable v-model="tvList" handle=".drag-handle" item-key="id" animation="200">
               <template #item="{ element, index }">
                 <div class="category-item mp-well mb-3">
@@ -686,7 +686,7 @@ onMounted(() => {
             </VBtn>
           </VWindowItem>
 
-          <VWindowItem value="advanced">
+          <VWindowItem value="advanced" :transition="false" :reverse-transition="false">
             <div class="mp-inline-note mp-inline-note--info mb-3">
               <VIcon icon="mdi-information-outline" size="18" />
               <span>{{ t('setting.category.advancedHint') }}</span>
@@ -808,10 +808,6 @@ onMounted(() => {
 
 .add-category-btn {
   border-radius: 10px;
-}
-
-.disable-tab-transition > * {
-  transition: none !important;
 }
 
 @media (max-width: 599.98px) {

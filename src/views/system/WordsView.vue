@@ -354,17 +354,24 @@ async function loadSyncedWords() {
 async function saveSyncSources(showToast = true) {
   savingSyncSources.value = true
   try {
-    const payload = syncSources.value.map(source => ({
-      url: source.url.trim(),
-      enabled: source.enabled,
-      interval_days: Number(source.interval_days) || 7,
-      tables: source.tables,
-      last_sync: source.last_sync ?? null,
-      last_status: source.last_status ?? null,
-      last_message: source.last_message ?? null,
-    }))
+    const payload = syncSources.value.map(source => {
+      const normalizedUrl = source.url.trim()
+      // 同步回写规范化后的 URL，避免后续单源同步使用含首尾空白的旧值失配
+      if (source.url !== normalizedUrl) {
+        source.url = normalizedUrl
+      }
+      return {
+        url: normalizedUrl,
+        enabled: source.enabled,
+        interval_days: Number(source.interval_days) || 7,
+        tables: source.tables,
+        last_sync: source.last_sync ?? null,
+        last_status: source.last_status ?? null,
+        last_message: source.last_message ?? null,
+      }
+    })
     const result = (await api.post('system/setting/WordsSyncSources', payload)) as ApiResponse<unknown>
-    if (result.success) {
+    if (result?.success) {
       const sourceUrls = new Set(payload.map(source => source.url))
       for (const section of Object.keys(syncedWords.value)) {
         syncedWords.value[section] = syncedWords.value[section].filter(item => sourceUrls.has(item.source))
@@ -373,7 +380,7 @@ async function saveSyncSources(showToast = true) {
       if (showToast) $toast.success(t('setting.words.syncSettingsSaved'))
       return true
     } else {
-      $toast.error(result.message || t('setting.words.syncSettingsSaveFailed'))
+      $toast.error(result?.message || t('setting.words.syncSettingsSaveFailed'))
     }
   } catch (error) {
     console.log(error)
@@ -423,8 +430,9 @@ async function removeSyncSource(index: number) {
   }
 }
 
-/** 先保存当前远程同步源配置，成功后再触发单源立即同步。 */
-async function saveAndRunSync(source: WordsSyncSource) {
+/** 先保存当前远程同步源配置，成功后再触发单源或全部立即同步。 */
+async function saveAndRunSync(source?: WordsSyncSource) {
+  if (savingSyncSources.value || syncingAll.value || syncingUrl.value) return
   if (await saveSyncSources(false)) {
     await runSync(source)
   }
@@ -433,16 +441,17 @@ async function saveAndRunSync(source: WordsSyncSource) {
 /** 同步指定源(缺省全部),完成后刷新远程词表展示。 */
 async function runSync(source?: WordsSyncSource) {
   if (syncingAll.value || syncingUrl.value) return
-  if (source) syncingUrl.value = source.url
+  const normalizedUrl = source?.url.trim()
+  if (source) syncingUrl.value = normalizedUrl ?? ''
   else syncingAll.value = true
   try {
     const result = (await api.post('system/words/sync', null, {
-      params: source ? { source_url: source.url } : {},
+      params: source ? { source_url: normalizedUrl } : {},
     })) as ApiResponse<unknown>
-    if (result.success) {
+    if (result?.success) {
       $toast.success(t('setting.words.syncSuccess', { message: result.message || '' }))
     } else {
-      $toast.error(result.message || t('setting.words.syncFailed'))
+      $toast.error(result?.message || t('setting.words.syncFailed'))
     }
     await Promise.all([loadSyncSources(), loadSyncedWords()])
   } catch (error) {
@@ -621,8 +630,8 @@ onMounted(() => {
                   variant="flat"
                   prepend-icon="mdi-sync"
                   :loading="syncingAll"
-                  :disabled="syncSources.length === 0"
-                  @click="runSync()"
+                  :disabled="syncSources.length === 0 || savingSyncSources || Boolean(syncingUrl)"
+                  @click="saveAndRunSync()"
                 >
                   {{ t('setting.words.syncAll') }}
                 </VBtn>

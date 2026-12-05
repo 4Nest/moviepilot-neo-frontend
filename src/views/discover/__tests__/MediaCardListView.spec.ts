@@ -428,4 +428,14 @@ describe('MediaCardListView', () => {
     expect(await screen.findByRole('article', { name: '媒体卡片 在途请求结果' })).toBeInTheDocument()
     expect(requests[0].searchParams.get('page')).toBe('1')
   })
+
+  it('handles null or non-array API responses safely without crashing (P1-17)', async () => {
+    setScrollHeight(() => 900)
+    server.use(http.get(LIST_URL, () => HttpResponse.json(null)))
+
+    await renderList()
+
+    await waitFor(() => expect(screen.getByRole('status', { name: '媒体无限列表状态' })).toHaveTextContent('empty'))
+    expect(await screen.findByRole('region', { name: '媒体列表空态' })).toBeInTheDocument()
+  })
 })

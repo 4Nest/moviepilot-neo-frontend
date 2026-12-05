@@ -4,6 +4,7 @@ import type { DownloaderConf, FilterRuleGroup, Site, TransferDirectoryConf } fro
 import { useI18n } from '@/composables/useChineseText'
 import { buildDownloadDirectoryOptions, toDownloadPath } from '@/utils/downloadDirectory'
 import { normalizeMediaSource } from '@/utils/subscribeIdentity'
+import { normalizeSubscribeSiteId, normalizeSubscribeSiteIds } from '@/utils/subscribeNormalize'
 
 /** 订阅站点下拉选项（兼容已停用/已移除站点的标灰展示）。 */
 export interface SubscribeSiteOption {
@@ -96,47 +97,83 @@ export function useSubscribeFormOptionsRevision() {
   return readonly(optionsRevision)
 }
 
-/** 构造站点下拉选项：仅暴露启用站点，并对表单已选中的停用/移除站点追加标灰提示项。 */
+/** 合并主站点列表与全量站点兜底映射，统一以正整数站点 ID 为键。 */
+function mergeSitesMap(primaryList: Site[], fallbackList: Site[] = []): Record<number, Site> {
+  const map: Record<number, Site> = {}
+  for (const site of fallbackList) {
+    const id = normalizeSubscribeSiteId(site?.id)
+    if (id !== null) map[id] = site
+  }
+  for (const site of primaryList) {
+    const id = normalizeSubscribeSiteId(site?.id)
+    if (id !== null) map[id] = site
+  }
+  return map
+}
+
+/** 构造站点下拉选项：仅暴露启用站点，并对表单已选中的非 RssSites / 停用 / 移除站点追加准确展示项。 */
 export function buildSubscribeSiteOptions(
   activeSites: Site[],
   allSitesMap: Record<number, Site>,
-  selectedIds: readonly number[] | null | undefined,
+  selectedIds: readonly unknown[] | null | undefined,
   formatUnknownSite: (id: number) => string,
 ): SubscribeSiteOption[] {
-  const activeOptions: SubscribeSiteOption[] = activeSites.map(item => ({
-    title: item.name,
-    value: item.id,
-    inactive: false,
-  }))
-  const activeIdSet = new Set(activeOptions.map(item => item.value))
-  const seenInactive = new Set<number>()
-  const inactiveOptions: SubscribeSiteOption[] = []
-
-  for (const id of selectedIds ?? []) {
-    if (activeIdSet.has(id) || seenInactive.has(id)) continue
-    seenInactive.add(id)
-    const knownSite = allSitesMap[id]
-    inactiveOptions.push({
-      title: knownSite ? `${knownSite.name}（已停用）` : formatUnknownSite(id),
-      value: id,
-      inactive: true,
+  const activeOptions: SubscribeSiteOption[] = []
+  const activeIdSet = new Set<number>()
+  for (const item of activeSites) {
+    const siteId = normalizeSubscribeSiteId(item?.id)
+    if (siteId === null || activeIdSet.has(siteId)) continue
+    activeIdSet.add(siteId)
+    activeOptions.push({
+      title: item.name,
+      value: siteId,
+      inactive: false,
     })
   }
 
-  return [...activeOptions, ...inactiveOptions]
+  const seenExtra = new Set<number>()
+  const extraOptions: SubscribeSiteOption[] = []
+
+  for (const id of normalizeSubscribeSiteIds(selectedIds)) {
+    if (activeIdSet.has(id) || seenExtra.has(id)) continue
+    seenExtra.add(id)
+    const knownSite = allSitesMap[id]
+    if (knownSite) {
+      // 全量站点表命中的启用站点（仅未勾选在全局 RssSites 中）展示站点原名，不误标为已停用/已移除
+      const isInactive = !knownSite.is_active
+      extraOptions.push({
+        title: isInactive ? `${knownSite.name}（已停用）` : knownSite.name,
+        value: id,
+        inactive: isInactive,
+      })
+    } else {
+      extraOptions.push({
+        title: formatUnknownSite(id),
+        value: id,
+        inactive: true,
+      })
+    }
+  }
+
+  return [...activeOptions, ...extraOptions]
 }
 
-/** 解析单个站点 ID 的可读展示名称（启用站点原名 / 已知停用站点标灰文案 / 未知移除站点兜底文案）。 */
+/** 解析单个站点 ID 的可读展示名称（规范正整数并过滤 null/非法项；已知启用站点原名 / 停用站点标灰 / 未知移除兜底）。 */
 export function resolveSubscribeSiteLabel(
-  id: number,
+  rawId: unknown,
   activeSites: Site[],
   allSitesMap: Record<number, Site>,
   formatUnknownSite: (siteId: number) => string,
 ): string {
-  const active = activeSites.find(site => site.id === id)
+  const id = normalizeSubscribeSiteId(rawId)
+  if (id === null) return ''
+  const active = activeSites.find(site => normalizeSubscribeSiteId(site?.id) === id)
   if (active) return active.name
   const known = allSitesMap[id]
-  return known ? `${known.name}（已停用）` : formatUnknownSite(id)
+  if (known) {
+    return known.is_active ? known.name : `${known.name}（已停用）`
+  }
+  return formatUnknownSite(id)
 }
 
 /** 统一拉取、缓存与按需刷新订阅表单选项源（站点、规则组、下载器、目录、剧集组）。 */
@@ -149,9 +186,12 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
   const allSitesMap = ref<Record<number, Site>>({})
   const sitesLoaded = ref(false)
   const filterRuleGroups = ref<FilterRuleGroup[]>([])
+  const filterRuleGroupsLoaded = ref(false)
   const downloaders = ref<DownloaderConf[]>([])
+  const downloadersLoaded = ref(false)
   const downloadDirectories = ref<TransferDirectoryConf[]>([])
   const episodeGroups = ref<SubscribeEpisodeGroupSummary[]>([])
+  let episodeGroupsRequestToken = 0
 
   const filterRuleGroupOptions = computed(() =>
     filterRuleGroups.value.map(item => ({
@@ -172,27 +212,46 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
     buildDownloadDirectoryOptions(downloadDirectories.value, toDownloadPath),
   )
 
-  function applySites(list: Site[]) {
-    allSitesMap.value = Object.fromEntries(list.map(site => [site.id, site]))
-    activeSites.value = list.filter(site => site.is_active)
+  function applySites(primaryList: Site[], fallbackList: Site[] = []) {
+    allSitesMap.value = mergeSitesMap(primaryList, fallbackList)
+    activeSites.value = primaryList.filter(site => site.is_active)
     sitesLoaded.value = true
   }
 
-  /** 拉取站点列表并拆分启用站点与全量站点映射（支持按需强制刷新）。 */
+  /** 静默拉取全量站点表用于兜底解析非 RssSites 的已知站点名称，失败不影响主流程。 */
+  async function loadAllSitesFallback(force: boolean): Promise<Site[]> {
+    if (!force && isCacheFresh(sitesCache.all, cacheTtlMs)) {
+      return sitesCache.all.data
+    }
+    try {
+      const result = await dedupeRequest('sites:site/', () => api.get('site/') as Promise<Site[]>)
+      const data = Array.isArray(result) ? result : []
+      sitesCache.all = { data, updatedAt: Date.now() }
+      return data
+    } catch {
+      return sitesCache.all?.data ?? []
+    }
+  }
+
+  /** 拉取站点列表并拆分启用站点与全量站点映射（source=rss 时额外兜底拉取全量站点表解析名称）。 */
   async function loadSites(options: { source?: SubscribeSiteSource; force?: boolean } = {}): Promise<Site[]> {
     const source = options.source ?? defaultSiteSource
     const force = options.force ?? false
     if (!force && isCacheFresh(sitesCache[source], cacheTtlMs)) {
-      applySites(sitesCache[source].data)
+      const fallbackList = source === 'rss' ? await loadAllSitesFallback(false) : []
+      applySites(sitesCache[source].data, fallbackList)
       return activeSites.value
     }
 
     const endpoint = source === 'all' ? 'site/' : 'site/rss'
     try {
-      const result = await dedupeRequest(`sites:${endpoint}`, () => api.get(endpoint) as Promise<Site[]>)
+      const [result, fallbackList] = await Promise.all([
+        dedupeRequest(`sites:${endpoint}`, () => api.get(endpoint) as Promise<Site[]>),
+        source === 'rss' ? loadAllSitesFallback(force) : Promise.resolve<Site[]>([]),
+      ])
       const data = Array.isArray(result) ? result : []
       sitesCache[source] = { data, updatedAt: Date.now() }
-      applySites(data)
+      applySites(data, fallbackList)
       return activeSites.value
     } catch (error) {
       console.error(error)
@@ -205,6 +264,7 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
     const force = options.force ?? false
     if (!force && isCacheFresh(filterRuleGroupsCache, cacheTtlMs)) {
       filterRuleGroups.value = filterRuleGroupsCache.data
+      filterRuleGroupsLoaded.value = true
       return filterRuleGroups.value
     }
 
@@ -215,6 +275,7 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
       const list = Array.isArray(result?.data?.value) ? result.data.value : []
       filterRuleGroupsCache = { data: list, updatedAt: Date.now() }
       filterRuleGroups.value = list
+      filterRuleGroupsLoaded.value = true
       return list
     } catch (error) {
       console.error(error)
@@ -227,6 +288,7 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
     const force = options.force ?? false
     if (!force && isCacheFresh(downloadersCache, cacheTtlMs)) {
       downloaders.value = downloadersCache.data
+      downloadersLoaded.value = true
       return downloaders.value
     }
 
@@ -238,6 +300,7 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
       const list = Array.isArray(result) ? result : []
       downloadersCache = { data: list, updatedAt: Date.now() }
       downloaders.value = list
+      downloadersLoaded.value = true
       return list
     } catch (error) {
       console.error('加载下载器设置失败:', error)
@@ -267,17 +330,26 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
     }
   }
 
-  /** 拉取指定 TMDB ID 的剧集组列表；明确为非 TMDB 主来源时自动跳过。 */
+  /** 清空当前剧集组列表并作废仍在飞行中的剧集组请求，防止切换订阅时旧响应回写。 */
+  function clearEpisodeGroups(): void {
+    episodeGroupsRequestToken += 1
+    episodeGroups.value = []
+  }
+
+  /** 拉取指定 TMDB ID 的剧集组列表；明确为非 TMDB 主来源时自动跳过，内置竞态保护。 */
   async function loadEpisodeGroups(
     tmdbId?: number | string | null,
     options: { mediaSource?: string | null; force?: boolean } = {},
   ): Promise<SubscribeEpisodeGroupSummary[]> {
+    const requestToken = ++episodeGroupsRequestToken
     const normalizedSource = normalizeMediaSource(options.mediaSource)
     if (normalizedSource && normalizedSource !== 'themoviedb') {
+      episodeGroups.value = []
       return episodeGroups.value
     }
     if (!tmdbId) {
       console.warn('tmdbid is not set or is empty')
+      episodeGroups.value = []
       return episodeGroups.value
     }
 
@@ -285,7 +357,9 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
     const force = options.force ?? false
     const cached = episodeGroupsCache.get(cacheKey)
     if (!force && isCacheFresh(cached, cacheTtlMs)) {
-      episodeGroups.value = cached.data
+      if (requestToken === episodeGroupsRequestToken) {
+        episodeGroups.value = cached.data
+      }
       return episodeGroups.value
     }
 
@@ -296,6 +370,9 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
       )
       const list = Array.isArray(result) ? result : []
       episodeGroupsCache.set(cacheKey, { data: list, updatedAt: Date.now() })
+      if (requestToken !== episodeGroupsRequestToken) {
+        return episodeGroups.value
+      }
       episodeGroups.value = list
       return list
     } catch (error) {
@@ -314,16 +391,16 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
     ])
   }
 
-  /** 结合当前已选站点 ID 生成含停用/移除站点标灰提示的下拉选项。 */
+  /** 结合当前已选站点 ID 生成含非 RssSites / 停用 / 移除站点提示的下拉选项。 */
   function getSiteSelectOptions(
-    selectedIds: readonly number[] | null | undefined,
+    selectedIds: readonly unknown[] | null | undefined,
     formatUnknownSite: (id: number) => string,
   ): SubscribeSiteOption[] {
     return buildSubscribeSiteOptions(activeSites.value, allSitesMap.value, selectedIds, formatUnknownSite)
   }
 
-  /** 获取单个站点 ID 的可读名称（含停用/移除回退文案）。 */
-  function getSiteLabel(id: number, formatUnknownSite: (siteId: number) => string): string {
+  /** 获取单个站点 ID 的可读名称（含非 RssSites / 停用 / 移除回退文案）。 */
+  function getSiteLabel(id: unknown, formatUnknownSite: (siteId: number) => string): string {
     return resolveSubscribeSiteLabel(id, activeSites.value, allSitesMap.value, formatUnknownSite)
   }
 
@@ -332,12 +409,15 @@ export function useSubscribeFormOptions(config: UseSubscribeFormOptionsConfig = 
     allSitesMap,
     sitesLoaded,
     filterRuleGroups,
+    filterRuleGroupsLoaded,
     filterRuleGroupOptions,
     downloaders,
+    downloadersLoaded,
     downloaderOptions,
     downloadDirectories,
     targetDirectoryOptions,
     episodeGroups,
+    clearEpisodeGroups,
     loadSites,
     loadFilterRuleGroups,
     loadDownloaders,

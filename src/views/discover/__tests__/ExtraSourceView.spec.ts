@@ -343,4 +343,29 @@ describe('ExtraSourceView', () => {
       expect(items()[3]).not.toBeVisible()
     })
   })
+
+  it('guards empty filter_params and prevents boolean toggle from bouncing back to true (P2-24)', async () => {
+    const user = userEvent.setup()
+    await renderSource(
+      createSource({
+        filter_params: undefined as unknown as Record<string, unknown>,
+        filter_ui: [],
+        depends: undefined,
+      }),
+    )
+    expect(latestMediaListRequest(mediaList).params).toEqual({})
+
+    await renderSource(
+      createSource({
+        filter_params: { only_hd: true, mtype: 'movie' },
+        filter_ui: [filterControl('关闭高清开关', 'only_hd', false)],
+        depends: {},
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: '关闭高清开关' }))
+    await waitFor(() => {
+      expect(latestMediaListRequest(mediaList).params.only_hd).toBe(false)
+    })
+  })
 })

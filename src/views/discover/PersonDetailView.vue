@@ -49,7 +49,7 @@ const effectiveSource = computed(() => personProps.source || 'themoviedb')
 
 // 仅转换 AniList 的 Markdown 简介，其他数据源保持纯文本展示。
 const personBiographyHtml = computed(() => {
-  const bio = personDetail.value.biography?.trim()
+  const bio = personDetail.value?.biography?.trim()
   if (effectiveSource.value !== 'anilist' || !bio) return ''
   return markdown.render(bio)
 })
@@ -73,8 +73,12 @@ const personAliasesText = computed(() => {
   return aliases.join('，')
 })
 
+// 请求代次守卫，防止快速切换人物/数据源时旧响应覆写当前详情。
+let personRequestGeneration = 0
+
 // 调用API查询详情
 async function getPersonDetail() {
+  const generation = ++personRequestGeneration
   personDetail.value = {} as Person
   if (!personProps.personid) {
     isRefreshed.value = true
@@ -83,19 +87,26 @@ async function getPersonDetail() {
 
   isRefreshed.value = false
   try {
+    let result: Person | null | undefined = null
     if (effectiveSource.value === 'themoviedb') {
-      personDetail.value = await api.get(`tmdb/person/${personProps.personid}`)
+      result = await api.get(`tmdb/person/${personProps.personid}`)
     } else if (effectiveSource.value === 'douban') {
-      personDetail.value = await api.get(`douban/person/${personProps.personid}`)
+      result = await api.get(`douban/person/${personProps.personid}`)
     } else if (effectiveSource.value === 'bangumi') {
-      personDetail.value = await api.get(`bangumi/person/${personProps.personid}`)
+      result = await api.get(`bangumi/person/${personProps.personid}`)
     } else if (effectiveSource.value === 'anilist') {
-      personDetail.value = await api.get(`anilist/person/${personProps.personid}`)
+      result = await api.get(`anilist/person/${personProps.personid}`)
     }
+    if (generation !== personRequestGeneration) return
+    personDetail.value = result && typeof result === 'object' && !Array.isArray(result) ? result : ({} as Person)
   } catch (error) {
+    if (generation !== personRequestGeneration) return
     console.error(error)
+    personDetail.value = {} as Person
   } finally {
-    isRefreshed.value = true
+    if (generation === personRequestGeneration) {
+      isRefreshed.value = true
+    }
   }
 }
 
@@ -160,11 +171,15 @@ watch(
 onBeforeMount(() => {
   void getPersonDetail()
 })
+
+onUnmounted(() => {
+  personRequestGeneration += 1
+})
 </script>
 
 <template>
   <LoadingBanner v-if="!isRefreshed" class="mt-12" />
-  <div v-if="personDetail.id" class="person-page">
+  <div v-if="personDetail?.id" class="person-page">
     <div class="person-header">
       <div class="person-portrait">
         <VImg :src="getPersonImage()" aspect-ratio="2/3" cover class="w-full h-full" />
@@ -199,7 +214,7 @@ onBeforeMount(() => {
     </section>
   </div>
   <NoDataFound
-    v-if="!personDetail.id && isRefreshed"
+    v-if="!personDetail?.id && isRefreshed"
     error-code="500"
     :error-title="t('error.title')"
     :error-description="t('error.networkError')"

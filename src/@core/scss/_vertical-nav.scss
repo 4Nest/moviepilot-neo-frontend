@@ -8,7 +8,7 @@
 
     @extend %nav;
 
-    background-color: variables.$vertical-nav-background-color;
+    background-color: var(--mp-shell-bg);
     border-inline-end: 1px solid var(--mp-border-subtle);
 
     // 👉 Nav header (56px / 3.5rem, orthogonal alignment & dual-axis absolute center)

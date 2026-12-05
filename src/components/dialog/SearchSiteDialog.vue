@@ -206,14 +206,9 @@ const sortedRuleGroups = computed(() => {
   return [...ruleGroups.value].sort((a, b) => getRuleGroupRelevanceRank(a) - getRuleGroupRelevanceRank(b))
 })
 
-// 站点页内联快捷条展示的高频适用规则组（最多 4 项，避免拥挤）
-const quickRuleGroups = computed(() => {
-  return sortedRuleGroups.value.filter(group => !isRuleGroupMismatched(group)).slice(0, 4)
-})
-
 // 规则筛选与选择操作
 const filteredRuleGroups = computed(() => {
-  const keyword = ruleFilter.value.trim().toLowerCase()
+  const keyword = (ruleFilter.value ?? '').trim().toLowerCase()
   if (!keyword) return sortedRuleGroups.value
   return sortedRuleGroups.value.filter(
     group =>
@@ -224,7 +219,7 @@ const filteredRuleGroups = computed(() => {
 })
 
 const filteredCustomRules = computed(() => {
-  const keyword = ruleFilter.value.trim().toLowerCase()
+  const keyword = (ruleFilter.value ?? '').trim().toLowerCase()
   if (!keyword) return customRules.value
   return customRules.value.filter(
     rule => rule.name?.toLowerCase().includes(keyword) || rule.id?.toLowerCase().includes(keyword),
@@ -269,20 +264,6 @@ function toggleRuleGroup(groupName: string) {
     selectedRuleGroups.value.push(groupName)
   } else {
     selectedRuleGroups.value.splice(index, 1)
-  }
-}
-
-function toggleQuickRuleGroup(groupName: string) {
-  if (ruleMode.value !== 'custom') {
-    ruleMode.value = 'custom'
-    selectedRuleGroups.value = [groupName]
-    selectedCustomRules.value = []
-    return
-  }
-  toggleRuleGroup(groupName)
-  if (selectedRuleGroups.value.length === 0 && selectedCustomRules.value.length === 0) {
-    ruleMode.value = 'default'
-    rememberRules.value = false
   }
 }
 
@@ -417,101 +398,30 @@ function confirmSearch() {
       <VCardText class="site-dialog__content mp-dialog-body mp-tabbed-dialog__body">
         <!-- Tab 1: 站点选择 -->
         <div v-show="activeTab === 'sites'">
-          <!-- 常驻无框规则快捷条：高频场景 1 次点击直达，无需切 Tab -->
-          <div class="quick-rule-strip mp-well mb-4">
-            <span class="quick-rule-strip__label text-caption text-medium-emphasis">
-              {{ t('dialog.searchSite.quickRuleLabel') }}
-            </span>
-            <div class="mp-pill-strip flex-grow-1">
-              <button
-                type="button"
-                class="quick-rule-pill"
-                :class="{ 'is-active': ruleMode === 'default' }"
-                :aria-pressed="ruleMode === 'default'"
-                @click="setRuleMode('default')"
-              >
-                {{ t('dialog.searchSite.ruleModeDefault') }}
-              </button>
-              <button
-                type="button"
-                class="quick-rule-pill quick-rule-pill--warning"
-                :class="{ 'is-active': ruleMode === 'none' }"
-                :aria-pressed="ruleMode === 'none'"
-                @click="setRuleMode('none')"
-              >
-                {{ t('dialog.searchSite.ruleModeNone') }}
-              </button>
-              <button
-                v-for="group in quickRuleGroups"
-                :key="`quick:${group.name}`"
-                type="button"
-                class="quick-rule-pill"
-                :class="{ 'is-active': ruleMode === 'custom' && selectedRuleGroups.includes(group.name) }"
-                :aria-pressed="ruleMode === 'custom' && selectedRuleGroups.includes(group.name)"
-                @click="toggleQuickRuleGroup(group.name)"
-              >
-                {{ group.name }}
-              </button>
-            </div>
-            <VBtn
-              size="x-small"
-              variant="text"
-              color="primary"
-              class="quick-rule-strip__more"
-              append-icon="mdi-chevron-right"
-              @click="activeTab = 'rules'"
+          <div v-if="sites.length > 0" class="site-grid">
+            <button
+              v-for="site in sites"
+              :key="site.id"
+              type="button"
+              :aria-pressed="selectedSites.includes(site.id)"
+              :class="[
+                'site-checkbox-wrapper mp-selectable-tile d-flex align-center',
+                {
+                  'is-selected': selectedSites.includes(site.id),
+                },
+              ]"
+              @click="toggleSiteSelection(site.id)"
             >
-              {{ t('dialog.searchSite.moreRules') }}
-            </VBtn>
-          </div>
-
-          <div v-if="sites.length > 0">
-            <div class="d-flex align-center mb-3">
-              <VBtn
-                color="secondary"
-                size="small"
-                variant="tonal"
-                class="me-3 site-bulk-btn"
-                @click="checkAllSitesorNot"
-              >
-                <VIcon start size="small">
-                  {{ selectedSites.length < sites.length ? 'mdi-check-all' : 'mdi-close-circle-outline' }}
-                </VIcon>
-                {{ checkAllText }}
-              </VBtn>
-              <div
-                class="text-body-2 font-weight-medium site-count-label"
-                :class="selectedSites.length > 0 ? 'text-high-emphasis' : 'text-medium-emphasis'"
-              >
-                {{ t('dialog.searchSite.searchAllSites', { selected: selectedSites.length, total: sites.length }) }}
-              </div>
-            </div>
-
-            <div class="site-grid">
-              <button
-                v-for="site in sites"
-                :key="site.id"
-                type="button"
-                :aria-pressed="selectedSites.includes(site.id)"
-                :class="[
-                  'site-checkbox-wrapper mp-selectable-tile d-flex align-center',
-                  {
-                    'is-selected': selectedSites.includes(site.id),
-                  },
-                ]"
-                @click="toggleSiteSelection(site.id)"
-              >
-                <VIcon
-                  :icon="selectedSites.includes(site.id) ? 'mdi-check-circle' : 'mdi-checkbox-blank-circle-outline'"
-                  :color="selectedSites.includes(site.id) ? 'primary' : 'medium-emphasis'"
-                  class="me-2 flex-shrink-0"
-                  size="18"
-                />
-                <span :class="['text-body-2 site-name', { 'font-weight-medium': selectedSites.includes(site.id) }]">
-                  {{ site.name }}
-                </span>
-              </button>
-            </div>
+              <VIcon
+                :icon="selectedSites.includes(site.id) ? 'mdi-check-circle' : 'mdi-checkbox-blank-circle-outline'"
+                :color="selectedSites.includes(site.id) ? 'primary' : 'medium-emphasis'"
+                class="me-2 flex-shrink-0"
+                size="18"
+              />
+              <span :class="['text-body-2 site-name', { 'font-weight-medium': selectedSites.includes(site.id) }]">
+                {{ site.name }}
+              </span>
+            </button>
           </div>
           <div v-else class="text-center py-8 empty-site-state">
             <div class="search-icon-wrapper mb-4 mx-auto warning">
@@ -634,7 +544,7 @@ function confirmSearch() {
           <div v-else>
             <VTextField
               v-if="ruleGroups.length > 0 || customRules.length > 0"
-              v-model="ruleFilter"
+              :model-value="ruleFilter"
               :placeholder="t('dialog.searchSite.ruleFilterPlaceholder')"
               :aria-label="t('dialog.searchSite.ruleFilterPlaceholder')"
               prepend-inner-icon="mdi-magnify"
@@ -644,6 +554,7 @@ function confirmSearch() {
               clearable
               hide-details
               class="mb-3 search-inline-field"
+              @update:model-value="val => (ruleFilter = val ?? '')"
             />
 
             <template v-if="ruleGroups.length === 0 && customRules.length === 0">
@@ -773,7 +684,20 @@ function confirmSearch() {
       <hr class="mp-hairline" />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <div class="d-flex align-center flex-wrap gap-2 text-caption text-medium-emphasis search-summary-bar">
-          <span>
+          <VBtn
+            v-if="activeTab === 'sites' && sites.length > 0"
+            color="secondary"
+            size="small"
+            variant="tonal"
+            class="site-bulk-btn"
+            @click="checkAllSitesorNot"
+          >
+            <VIcon start size="15">
+              {{ selectedSites.length < sites.length ? 'mdi-check-all' : 'mdi-close-circle-outline' }}
+            </VIcon>
+            {{ checkAllText }}
+          </VBtn>
+          <span class="search-summary-bar__text">
             {{ t('dialog.searchSite.summarySites', { count: selectedSites.length }) }}
             ·
             {{ ruleSummaryText }}
@@ -799,20 +723,22 @@ function confirmSearch() {
           </VBtn>
         </div>
         <VSpacer />
-        <VBtn color="default" variant="text" size="small" @click="emit('close')">
-          {{ t('common.cancel') }}
-        </VBtn>
-        <VBtn
-          color="primary"
-          variant="flat"
-          size="small"
-          :disabled="selectedSites.length === 0"
-          prepend-icon="mdi-magnify"
-          class="d-flex align-center justify-center px-4"
-          @click="confirmSearch"
-        >
-          {{ t('common.search') }}
-        </VBtn>
+        <div class="d-flex align-center gap-2 flex-shrink-0 search-site-dialog__actions">
+          <VBtn color="default" variant="text" size="small" @click="emit('close')">
+            {{ t('common.cancel') }}
+          </VBtn>
+          <VBtn
+            color="primary"
+            variant="flat"
+            size="small"
+            :disabled="selectedSites.length === 0"
+            prepend-icon="mdi-magnify"
+            class="d-flex align-center justify-center px-4 search-site-dialog__submit-btn"
+            @click="confirmSearch"
+          >
+            {{ t('common.search') }}
+          </VBtn>
+        </div>
       </VCardActions>
     </VCard>
   </VDialog>
@@ -833,67 +759,20 @@ function confirmSearch() {
   padding: 10px 20px !important;
 }
 
-.quick-rule-strip {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-}
-
-.quick-rule-strip__label {
-  flex-shrink: 0;
-  font-weight: 500;
-}
-
-.quick-rule-strip__more {
-  flex-shrink: 0;
-  margin-inline-start: auto;
-  padding-inline: 6px;
-}
-
-.quick-rule-pill {
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: rgba(var(--v-theme-on-surface), 0.72);
-  cursor: pointer;
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1.2;
-  padding: 5px 10px;
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    color 0.16s ease;
-}
-
-.quick-rule-pill:hover:not(.is-active) {
-  background: var(--mp-tile-hover-bg, rgba(var(--v-theme-on-surface), 0.06));
-  color: rgb(var(--v-theme-on-surface));
-}
-
-.quick-rule-pill.is-active {
-  border-color: var(--mp-tile-selected-border, rgba(var(--v-theme-primary), 0.36));
-  background: var(--mp-tile-selected-bg, rgba(var(--v-theme-primary), 0.11));
-  color: rgb(var(--v-theme-primary));
-}
-
-.quick-rule-pill--warning.is-active {
-  border-color: rgba(var(--v-theme-warning), 0.35);
-  background: rgba(var(--v-theme-warning), 0.14);
-  color: rgb(var(--v-theme-warning));
-}
-
 .search-inline-field :deep(.v-field) {
   border-radius: 10px;
   background-color: var(--mp-surface-recessed, rgba(var(--v-theme-on-surface), 0.035));
 }
 
 .site-bulk-btn {
-  border-radius: 8px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  block-size: 28px !important;
+  font-size: 12.5px;
+  padding-inline: 10px !important;
 }
 
-.site-count-label {
+.search-summary-bar__text {
   font-variant-numeric: tabular-nums;
 }
 
@@ -937,13 +816,39 @@ function confirmSearch() {
   min-inline-size: 0;
 }
 
+.search-site-dialog__submit-btn.v-btn--disabled {
+  box-shadow: none !important;
+  opacity: 0.34 !important;
+}
+
+.search-site-dialog__submit-btn.v-btn--disabled :deep(.v-btn__overlay) {
+  opacity: 0 !important;
+}
+
 @media (max-width: 759.98px) {
   .site-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  .quick-rule-strip {
-    flex-wrap: wrap;
+@media (max-width: 600px) {
+  .mp-dialog-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding-block: 12px calc(12px + env(safe-area-inset-bottom)) !important;
+    padding-inline: 18px !important;
+  }
+
+  .search-summary-bar {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    inline-size: 100%;
+  }
+
+  .search-site-dialog__actions {
+    justify-content: flex-end;
+    inline-size: 100%;
   }
 }
 

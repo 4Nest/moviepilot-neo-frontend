@@ -52,7 +52,8 @@ export function useDynamicHeaderTab() {
 
   // 尝试从inject获取
   const registerDynamicHeaderTab = inject<(tab: DynamicHeaderTabConfig) => void>('registerDynamicHeaderTab')
-  const unregisterDynamicHeaderTab = inject<(routePath?: string) => void>('unregisterDynamicHeaderTab')
+  const unregisterDynamicHeaderTab =
+    inject<(routePath?: string, ownerId?: string) => void>('unregisterDynamicHeaderTab')
 
   /** 注册当前页面的动态头部标签配置。 */
   const registerHeaderTab = (config: {
@@ -74,12 +75,16 @@ export function useDynamicHeaderTab() {
       isInitialized = true
     }
 
+    // 追踪当前 KeepAlive 实例是否处于活跃态，失活时禁止后台修改覆盖当前页面的动态顶栏
+    let isPageActive = true
+    const ownedRoutePath = route.path
+
     const tabConfig: DynamicHeaderTabConfig = {
       ownerId: `header:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}:${Math.random().toString(36).slice(2)}`}`,
       items: Array.isArray(config.items) ? config.items : config.items.value,
       modelValue: config.modelValue.value,
       appendButtons: config.appendButtons,
-      routePath: route.path,
+      routePath: ownedRoutePath,
       onUpdateModelValue: (value: string) => {
         config.modelValue.value = value
         // 同步到PWA状态
@@ -89,56 +94,47 @@ export function useDynamicHeaderTab() {
       },
     }
 
-    // 如果启用了PWA状态恢复，监听PWA状态变化并同步到modelValue
-    // 但只在非激活状态下响应，避免干扰页面激活时的状态
-    if (pwaTabState) {
-      watch(pwaTabState.activeTab, newTab => {
-        if (newTab && newTab !== config.modelValue.value) {
-          config.modelValue.value = newTab
-          // 更新tabConfig并重新注册
-          tabConfig.modelValue = newTab
-          if (registerDynamicHeaderTab) {
-            registerDynamicHeaderTab(tabConfig)
-          }
-        }
-      })
-    }
-
-    // 监听modelValue变化并更新配置
-    watch(config.modelValue, newValue => {
-      tabConfig.modelValue = newValue
-      // 同步到PWA状态
-      if (pwaTabState && newValue) {
-        pwaTabState.activeTab.value = newValue
-      }
-      // 重新注册以更新值
+    const pushRegistrationIfActive = () => {
+      if (!isPageActive || route.path !== tabConfig.routePath) return
       if (registerDynamicHeaderTab) {
         registerDynamicHeaderTab(tabConfig)
       } else if (typeof window !== 'undefined') {
-        // 使用全局方法作为备用
         const globalRegister = (window as any).__VUE_INJECT_DYNAMIC_HEADER_TAB__
         if (globalRegister) {
           globalRegister(tabConfig)
         }
       }
+    }
+
+    // 如果启用了PWA状态恢复，监听PWA状态变化并同步到modelValue
+    if (pwaTabState) {
+      watch(pwaTabState.activeTab, newTab => {
+        if (!isPageActive) return
+        if (newTab && newTab !== config.modelValue.value) {
+          config.modelValue.value = newTab
+          tabConfig.modelValue = newTab
+          pushRegistrationIfActive()
+        }
+      })
+    }
+
+    // 监听modelValue变化并更新配置（仅激活且仍在归属路由上时才通知顶栏）
+    watch(config.modelValue, newValue => {
+      tabConfig.modelValue = newValue
+      // 同步到PWA状态
+      if (isPageActive && pwaTabState && newValue) {
+        pwaTabState.activeTab.value = newValue
+      }
+      pushRegistrationIfActive()
     })
 
-    // 如果items是computed或ref，也需要监听其变化
+    // 如果items是computed或ref，也需要监听其变化（失活态只更新本地引用不覆写顶栏）
     if (!Array.isArray(config.items)) {
       watch(
         config.items,
         newItems => {
           tabConfig.items = newItems
-          // 重新注册以更新items
-          if (registerDynamicHeaderTab) {
-            registerDynamicHeaderTab(tabConfig)
-          } else if (typeof window !== 'undefined') {
-            // 使用全局方法作为备用
-            const globalRegister = (window as any).__VUE_INJECT_DYNAMIC_HEADER_TAB__
-            if (globalRegister) {
-              globalRegister(tabConfig)
-            }
-          }
+          pushRegistrationIfActive()
         },
         { deep: true },
       )
@@ -146,43 +142,30 @@ export function useDynamicHeaderTab() {
 
     // 注册函数
     const doRegister = () => {
-      // 确保路由路径是最新的
+      if (!isPageActive) return
       tabConfig.routePath = route.path
-      // 确保items是最新的
       tabConfig.items = Array.isArray(config.items) ? config.items : config.items.value
-      // 确保modelValue是最新的
       tabConfig.modelValue = config.modelValue.value
-
-      if (registerDynamicHeaderTab) {
-        registerDynamicHeaderTab(tabConfig)
-      } else if (typeof window !== 'undefined') {
-        // 使用全局方法作为备用
-        const globalRegister = (window as any).__VUE_INJECT_DYNAMIC_HEADER_TAB__
-        if (globalRegister) {
-          globalRegister(tabConfig)
-        }
-      }
+      pushRegistrationIfActive()
     }
 
-    // 取消注册函数
+    // 取消注册函数（携带 ownerId 精确注销，避免误清其他页面顶栏）
     const doUnregister = () => {
       if (unregisterDynamicHeaderTab) {
-        unregisterDynamicHeaderTab(tabConfig.routePath)
+        unregisterDynamicHeaderTab(tabConfig.routePath, tabConfig.ownerId)
       }
     }
 
     // 页签高度必须在页面首帧布局前确定，避免内容先渲染后再整体下移。
     onBeforeMount(() => {
+      isPageActive = true
       doRegister()
     })
 
     // 处理页面激活时重新注册（支持keep-alive缓存的页面）
     onActivated(() => {
-      // 页面激活时，优先使用当前页面的实际状态，而不是恢复的PWA状态
-      // 这样可以避免从后台切换回来时显示错误的标签页
-      // 确保使用当前页面的实际modelValue，不受PWA状态恢复影响
+      isPageActive = true
       tabConfig.modelValue = config.modelValue.value
-      // 同步当前状态到PWA存储，确保状态一致性
       if (pwaTabState && config.modelValue.value) {
         pwaTabState.activeTab.value = config.modelValue.value
       }
@@ -191,11 +174,13 @@ export function useDynamicHeaderTab() {
 
     // 处理页面失活时取消注册（支持keep-alive缓存的页面）
     onDeactivated(() => {
+      isPageActive = false
       doUnregister()
     })
 
     // 在组件卸载时取消注册
     onUnmounted(() => {
+      isPageActive = false
       doUnregister()
     })
   }

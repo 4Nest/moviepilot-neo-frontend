@@ -1,7 +1,7 @@
 import TorrentFilterBar from '@/components/filter/TorrentFilterBar.vue'
 import { fireEvent, screen } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
-import { defineComponent } from 'vue'
+import { defineComponent, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -241,5 +241,33 @@ describe('TorrentFilterBar', () => {
     result.unmount()
     expect(vi.getTimerCount()).toBe(0)
     vi.useRealTimers()
+  })
+
+  it('closes shared filter dialogs and clears animation timers on KeepAlive deactivate', async () => {
+    const KeepAliveHarness = defineComponent({
+      components: { TorrentFilterBar },
+      setup() {
+        const active = ref(true)
+        return { active, defaultProps }
+      },
+      template: `
+        <button type="button" @click="active = false">停用筛选栏</button>
+        <KeepAlive><TorrentFilterBar v-if="active" v-bind="defaultProps" /></KeepAlive>
+      `,
+    })
+    const result = await renderWithProviders(KeepAliveHarness, {
+      global: { stubs: componentStubs },
+    })
+
+    const mobileButtons = Array.from(result.container.querySelectorAll<HTMLButtonElement>('.filter-btn-mobile'))
+    const siteButton = mobileButtons.find(button => button.textContent?.includes('站点'))
+    const allButton = mobileButtons.find(button => button.textContent?.includes('综合筛选'))
+    await fireEvent.click(siteButton as HTMLButtonElement)
+    await fireEvent.click(allButton as HTMLButtonElement)
+
+    await fireEvent.click(screen.getByRole('button', { name: '停用筛选栏' }))
+
+    expect(mocks.closeSingle).toHaveBeenCalledOnce()
+    expect(mocks.closeAll).toHaveBeenCalledOnce()
   })
 })

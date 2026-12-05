@@ -353,4 +353,53 @@ describe('PluginConfigDialog', () => {
     expect(mocks.ensureSidebarNav).not.toHaveBeenCalled()
     expect(screen.queryByTestId('save-progress')).not.toBeInTheDocument()
   })
+
+  it('always renders an explicit close button on desktop in Vue federation mode', async () => {
+    const previousWidth = window.innerWidth
+    window.innerWidth = 1440
+    window.dispatchEvent(new Event('resize'))
+    try {
+      mocks.apiGet.mockResolvedValue({ model: { enabled: true }, render_mode: 'vue' })
+      mocks.loadRemoteComponent.mockResolvedValue(createRemoteConfig([]))
+
+      const result = await renderDialog()
+
+      expect(await screen.findByTestId('remote-config')).toBeInTheDocument()
+      await fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+      expect(result.emitted().close).toHaveLength(1)
+    } finally {
+      window.innerWidth = previousWidth
+      window.dispatchEvent(new Event('resize'))
+    }
+  })
+
+  it('captures runtime crashes inside Vue federation Config component via onErrorCaptured and recovers on retry', async () => {
+    let shouldCrash = true
+    const FlakyRemoteConfig = defineComponent({
+      name: 'FlakyRemoteConfig',
+      setup() {
+        return () => {
+          if (shouldCrash) {
+            throw new Error('远程组件渲染崩溃')
+          }
+          return h('div', { 'data-testid': 'recovered-remote-config' }, '恢复成功')
+        }
+      },
+    })
+
+    mocks.apiGet.mockResolvedValue({ model: { enabled: true }, render_mode: 'vue' })
+    mocks.loadRemoteComponent.mockResolvedValue(FlakyRemoteConfig)
+
+    const result = await renderDialog()
+
+    expect(await screen.findByTestId('remote-config-error-boundary')).toBeInTheDocument()
+    expect(screen.getByText('远程组件渲染崩溃')).toBeInTheDocument()
+
+    shouldCrash = false
+    await fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByTestId('recovered-remote-config')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(result.emitted().close).toHaveLength(1)
+  })
 })

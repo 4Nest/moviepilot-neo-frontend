@@ -133,10 +133,39 @@ h6,
 
   .v-window-item:not(.v-window-item--active) {
     display: none !important;
+    transform: none !important;
   }
 
-  .v-window__container .v-window-item {
-    transform: none !important;
+  .v-window__container .v-window-item.v-window-item--active {
+    animation: mp-tab-panel-in 150ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+
+  &.mp-tab-window--idle .v-window__container .v-window-item.v-window-item--active {
+    animation: none;
+  }
+
+  &.mp-tab-window--forward,
+  &.mp-tab-window--backward {
+    --mp-tab-shift-x: 0px;
+    --mp-tab-shift-y: 3px;
+  }
+}
+
+@keyframes mp-tab-panel-in {
+  from {
+    opacity: 0.84;
+    transform: translate3d(var(--mp-tab-shift-x, 0px), var(--mp-tab-shift-y, 3px), 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disable-tab-transition .v-window__container .v-window-item.v-window-item--active {
+    animation: none !important;
   }
 }
 

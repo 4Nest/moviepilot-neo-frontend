@@ -1051,6 +1051,16 @@ async function saveDashboardConfig(payload?: { enabled?: Record<string, boolean>
   settingsDialogController = null
 }
 
+// 当前页面是否处于 KeepAlive 激活态及卸载守卫，避免失活/卸载后的在途请求或跨断点测高产生副作用。
+let isDashboardActive = true
+let isDashboardUnmounted = false
+let pendingProfileSyncOnActivate = false
+
+function closeDashboardSettingsDialog() {
+  settingsDialogController?.close()
+  settingsDialogController = null
+}
+
 // 构造插件仪表板主ID
 function buildPluginDashboardId(plugin_id: string, key: string) {
   if (!key) return plugin_id
@@ -1059,12 +1069,16 @@ function buildPluginDashboardId(plugin_id: string, key: string) {
 
 // 调用API获取所有插件的仪表板元信息
 async function getPluginDashboardMeta() {
+  if (isDashboardUnmounted) return
   try {
-    pluginDashboardMeta.value = (await api.get('/plugin/dashboard/meta')) ?? []
+    const meta = await api.get('/plugin/dashboard/meta')
+    if (isDashboardUnmounted) return
+    pluginDashboardMeta.value = Array.isArray(meta) ? meta : []
     if (!isNullOrEmptyObject(pluginDashboardMeta.value)) {
       // 下载插件仪表板配置
       await Promise.all(
         pluginDashboardMeta.value.map(async (pluginDashboard: { id: string; key: string }) => {
+          if (isDashboardUnmounted) return
           const pluginDashboardId = buildPluginDashboardId(pluginDashboard.id, pluginDashboard.key)
           // 初始化插件仪表板的刷新状态
           pluginDashboardRefreshStatus.value[pluginDashboardId] = true
@@ -1091,12 +1105,15 @@ function schedulePluginDashboardRefresh(item: DashboardItem) {
   clearPluginDashboardTimer(pluginDashboardId)
 
   if (
+    !isDashboardUnmounted &&
+    isDashboardActive &&
     item.attrs?.refresh &&
     pluginDashboardRefreshStatus.value[pluginDashboardId] &&
     enableConfig.value[pluginDashboardId] &&
     isRequest.value
   ) {
     refreshTimers.value[pluginDashboardId] = setTimeout(() => {
+      if (isDashboardUnmounted || !isDashboardActive || !isRequest.value) return
       void getPluginDashboard(item.id, item.key)
     }, item.attrs.refresh * 1000)
   }
@@ -1104,6 +1121,7 @@ function schedulePluginDashboardRefresh(item: DashboardItem) {
 
 // 重新拉取当前启用的插件仪表板数据。
 function refreshEnabledPluginDashboards() {
+  if (isDashboardUnmounted || !isDashboardActive) return
   if (isNullOrEmptyObject(pluginDashboardMeta.value)) return
 
   pluginDashboardMeta.value.forEach((pluginDashboard: { id: string; key: string }) => {
@@ -1116,9 +1134,11 @@ function refreshEnabledPluginDashboards() {
 
 // 获取一个插件的仪表板配置项
 async function getPluginDashboard(id: string, key: string) {
+  if (isDashboardUnmounted) return
   try {
     const url = key ? `/plugin/dashboard/${id}/${key}` : `/plugin/dashboard/${id}`
     const res: DashboardItem | undefined = await api.get(url)
+    if (isDashboardUnmounted) return
     if (res) {
       // 名称替换为元信息的名称
       const meta = pluginDashboardMeta.value.find(
@@ -1374,11 +1394,16 @@ function shouldScheduleDashboardContentResize(element: GridItemHTMLElement, next
 
 // 延迟执行单个组件内容测高，合并连续 ResizeObserver 回调。
 function scheduleDashboardItemContentResize(element: GridItemHTMLElement) {
+  if (!isDashboardActive || isDashboardUnmounted) return
   dashboardGridPendingContentResize.add(element)
   if (dashboardGridContentResizeFrame !== null) return
 
   dashboardGridContentResizeFrame = requestAnimationFrame(() => {
     dashboardGridContentResizeFrame = null
+    if (!isDashboardActive || isDashboardUnmounted) {
+      dashboardGridPendingContentResize.clear()
+      return
+    }
     dashboardGridPendingContentResize.forEach(itemElement => resizeDashboardItemToContent(itemElement))
     dashboardGridPendingContentResize.clear()
   })
@@ -1391,6 +1416,9 @@ function resizeDashboardItemToContent(element: GridItemHTMLElement) {
   if (
     !grid ||
     !id ||
+    !isDashboardActive ||
+    isDashboardUnmounted ||
+    !element.isConnected ||
     isSwitchingDashboardLayoutProfile ||
     isLayoutEditing.value ||
     isDashboardGridResizing.value ||
@@ -1565,68 +1593,88 @@ watch(
   { deep: true },
 )
 
+async function handleDashboardProfileSwitch() {
+  if (isDashboardUnmounted) return
+  const nextProfile = resolveDashboardLayoutProfile()
+  if (nextProfile === dashboardLayoutProfile.value) return
+
+  if (!isDashboardActive) {
+    pendingProfileSyncOnActivate = true
+    return
+  }
+
+  // GridStack 可能已先完成列数压缩；档位切换只读取目标配置，不能保存当前自动重排结果。
+  const profileSwitchId = ++dashboardLayoutProfileSwitchId
+  isSwitchingDashboardLayoutProfile = true
+  dashboardLayoutProfile.value = nextProfile
+  try {
+    const localProfileConfig = readLocalDashboardConfig(
+      getDashboardGridLayoutStorageKey(nextProfile),
+      normalizeDashboardProfileConfig,
+    )
+    const localLegacyEnable =
+      localProfileConfig?.enabled === undefined
+        ? readLocalDashboardConfig(DASHBOARD_ENABLE_STORAGE_KEY, normalizeDashboardEnableConfig)
+        : undefined
+    const nextAutoHeights =
+      readLocalDashboardConfig(
+        getDashboardGridAutoHeightStorageKey(nextProfile),
+        normalizeDashboardGridAutoHeightConfig,
+      ) ?? {}
+    dashboardGridAutoHeights.value = nextAutoHeights
+    applyDashboardConfig(localProfileConfig, localLegacyEnable, undefined)
+    updateDashboardSettingsDialog()
+    pauseDashboardGridAnimation()
+    dashboardGrid.value?.column(
+      getDashboardGridColumnsForProfile(nextProfile),
+      getDashboardGridColumnLayout(nextProfile),
+    )
+    dashboardGrid.value?.removeAll(false, false)
+    await syncDashboardGrid(false)
+    scheduleDashboardGridAnimationResume()
+    if (profileSwitchId === dashboardLayoutProfileSwitchId) {
+      isSwitchingDashboardLayoutProfile = false
+    }
+
+    const profileConfig = await loadDashboardProfileConfig(nextProfile)
+    if (isDashboardUnmounted) return
+    if (!isDashboardActive) {
+      pendingProfileSyncOnActivate = true
+      return
+    }
+    if (profileSwitchId !== dashboardLayoutProfileSwitchId || dashboardLayoutProfile.value !== nextProfile) return
+
+    const legacyEnable = profileConfig?.enabled === undefined ? await loadLegacyDashboardEnableConfig() : undefined
+    if (isDashboardUnmounted) return
+    if (!isDashboardActive) {
+      pendingProfileSyncOnActivate = true
+      return
+    }
+    if (profileSwitchId !== dashboardLayoutProfileSwitchId || dashboardLayoutProfile.value !== nextProfile) return
+
+    isSwitchingDashboardLayoutProfile = true
+    applyDashboardConfig(profileConfig, legacyEnable, undefined)
+    if (profileConfig?.enabled === undefined && legacyEnable !== undefined) {
+      // 兼容配置的远端回填不得阻塞当前档位重建，否则慢请求会让 Vue 状态和 GridStack 节点暂时分离。
+      void saveDashboardProfileConfig()
+    }
+    updateDashboardSettingsDialog()
+    pauseDashboardGridAnimation()
+    dashboardGrid.value?.removeAll(false, false)
+    await syncDashboardGrid(false)
+    scheduleDashboardGridAnimationResume()
+    notifyDashboardContentResize()
+  } finally {
+    if (profileSwitchId === dashboardLayoutProfileSwitchId) {
+      isSwitchingDashboardLayoutProfile = false
+    }
+  }
+}
+
 watch(
   () => display.width.value,
-  async () => {
-    const nextProfile = resolveDashboardLayoutProfile()
-    if (nextProfile === dashboardLayoutProfile.value) return
-
-    // GridStack 可能已先完成列数压缩；档位切换只读取目标配置，不能保存当前自动重排结果。
-    const profileSwitchId = ++dashboardLayoutProfileSwitchId
-    isSwitchingDashboardLayoutProfile = true
-    dashboardLayoutProfile.value = nextProfile
-    try {
-      const localProfileConfig = readLocalDashboardConfig(
-        getDashboardGridLayoutStorageKey(nextProfile),
-        normalizeDashboardProfileConfig,
-      )
-      const localLegacyEnable =
-        localProfileConfig?.enabled === undefined
-          ? readLocalDashboardConfig(DASHBOARD_ENABLE_STORAGE_KEY, normalizeDashboardEnableConfig)
-          : undefined
-      const nextAutoHeights =
-        readLocalDashboardConfig(
-          getDashboardGridAutoHeightStorageKey(nextProfile),
-          normalizeDashboardGridAutoHeightConfig,
-        ) ?? {}
-      dashboardGridAutoHeights.value = nextAutoHeights
-      applyDashboardConfig(localProfileConfig, localLegacyEnable, undefined)
-      updateDashboardSettingsDialog()
-      pauseDashboardGridAnimation()
-      dashboardGrid.value?.column(
-        getDashboardGridColumnsForProfile(nextProfile),
-        getDashboardGridColumnLayout(nextProfile),
-      )
-      dashboardGrid.value?.removeAll(false, false)
-      await syncDashboardGrid(false)
-      scheduleDashboardGridAnimationResume()
-      if (profileSwitchId === dashboardLayoutProfileSwitchId) {
-        isSwitchingDashboardLayoutProfile = false
-      }
-
-      const profileConfig = await loadDashboardProfileConfig(nextProfile)
-      if (profileSwitchId !== dashboardLayoutProfileSwitchId || dashboardLayoutProfile.value !== nextProfile) return
-
-      const legacyEnable = profileConfig?.enabled === undefined ? await loadLegacyDashboardEnableConfig() : undefined
-      if (profileSwitchId !== dashboardLayoutProfileSwitchId || dashboardLayoutProfile.value !== nextProfile) return
-
-      isSwitchingDashboardLayoutProfile = true
-      applyDashboardConfig(profileConfig, legacyEnable, undefined)
-      if (profileConfig?.enabled === undefined && legacyEnable !== undefined) {
-        // 兼容配置的远端回填不得阻塞当前档位重建，否则慢请求会让 Vue 状态和 GridStack 节点暂时分离。
-        void saveDashboardProfileConfig()
-      }
-      updateDashboardSettingsDialog()
-      pauseDashboardGridAnimation()
-      dashboardGrid.value?.removeAll(false, false)
-      await syncDashboardGrid(false)
-      scheduleDashboardGridAnimationResume()
-      notifyDashboardContentResize()
-    } finally {
-      if (profileSwitchId === dashboardLayoutProfileSwitchId) {
-        isSwitchingDashboardLayoutProfile = false
-      }
-    }
+  () => {
+    void handleDashboardProfileSwitch()
   },
 )
 
@@ -1634,7 +1682,9 @@ hydrateDashboardConfigFromLocal()
 
 onBeforeMount(async () => {
   await loadDashboardConfig()
+  if (isDashboardUnmounted) return
   await getPluginDashboardMeta()
+  if (isDashboardUnmounted) return
   isDashboardConfigLoaded.value = true
   scheduleDashboardReveal()
 })
@@ -1644,17 +1694,38 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  isDashboardActive = true
   isRequest.value = true
   refreshEnabledPluginDashboards()
+  if (pendingProfileSyncOnActivate || resolveDashboardLayoutProfile() !== dashboardLayoutProfile.value) {
+    pendingProfileSyncOnActivate = false
+    void handleDashboardProfileSwitch()
+    return
+  }
   nextTick(syncDashboardGrid)
 })
 
 onDeactivated(() => {
+  isDashboardActive = false
   isRequest.value = false
+  closeDashboardSettingsDialog()
   Object.keys(refreshTimers.value).forEach(clearPluginDashboardTimer)
+  if (dashboardGridContentResizeFrame !== null) {
+    cancelAnimationFrame(dashboardGridContentResizeFrame)
+    dashboardGridContentResizeFrame = null
+  }
+  if (dashboardGridResizeRefreshFrame !== null) {
+    cancelAnimationFrame(dashboardGridResizeRefreshFrame)
+    dashboardGridResizeRefreshFrame = null
+  }
+  dashboardGridPendingContentResize.clear()
 })
 
 onBeforeUnmount(() => {
+  isDashboardUnmounted = true
+  isDashboardActive = false
+  isRequest.value = false
+  closeDashboardSettingsDialog()
   Object.keys(refreshTimers.value).forEach(clearPluginDashboardTimer)
   dashboardGridContentMutationObserver?.disconnect()
   dashboardGridContentMutationObserver = null

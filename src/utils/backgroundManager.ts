@@ -73,9 +73,10 @@ export class BackgroundManager {
     const { runInBackground = false, skipInitialRun = false } = options
 
     if (this.isDestroyed) return
-    this.ensureInitialized()
-
+    // 必须先移除同 id 旧定时器再确保初始化：
+    // 若该 id 恰好是最后一个 timer，removeTimer 会注销生命周期监听，随后 ensureInitialized 需重新挂载。
     this.removeTimer(id)
+    this.ensureInitialized()
 
     const timerConfig = {
       callback,

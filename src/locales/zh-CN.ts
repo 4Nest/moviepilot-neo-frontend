@@ -3802,6 +3802,7 @@ export default {
       unknown: '未知',
     },
     noData: '没有数据',
+    clearSearch: '清除搜索',
     loading: '加载中...',
     pageSize: '每页条数',
     pageInfo: '{begin} - {end} / {total}',

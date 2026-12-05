@@ -1,6 +1,14 @@
 import { formatSeasonLabel } from '@/@core/utils/season'
 import type { Subscribe, SubscribeVersionRule, SubscribeVersionSettings } from '@/api/types'
-import { normalizeOptionalEpisode, normalizeSubscribeFlags, toBooleanFlag } from '@/utils/subscribeNormalize'
+import { normalizeEpisodeGroup } from '@/utils/subscribeIdentity'
+import {
+  normalizeOptionalEpisode,
+  normalizeOptionalPositiveInt,
+  normalizeSubscribeFlags,
+  normalizeSubscribeSiteIds,
+  normalizeSubscribeStringList,
+  toBooleanFlag,
+} from '@/utils/subscribeNormalize'
 
 /** 版本规则 settings 持久化白名单字段。 */
 export const VERSION_SETTING_KEYS: (keyof SubscribeVersionSettings)[] = [
@@ -72,17 +80,132 @@ export function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
+/** 清洗订阅表单中的站点、规则组及枚举/开关边界值，防止脏元素落盘。 */
+function sanitizeSubscribeFormFields(target: Subscribe): void {
+  target.sites = normalizeSubscribeSiteIds(target.sites)
+  target.filter_groups = normalizeSubscribeStringList(target.filter_groups)
+  if (typeof target.quality === 'string') target.quality = target.quality.trim()
+  if (typeof target.resolution === 'string') target.resolution = target.resolution.trim()
+  if (typeof target.effect === 'string') target.effect = target.effect.trim()
+  if (typeof target.downloader === 'string') target.downloader = target.downloader.trim()
+  if (typeof target.episode_group === 'string') target.episode_group = target.episode_group.trim()
+  if (target.type === '电影' || !toBooleanFlag(target.best_version)) {
+    target.best_version_full = false
+  }
+}
+
 /** 从订阅表单中提取完整的版本 settings 快照（不包含任何运行进度事实）。 */
 export function extractVersionSettings(value: Subscribe): SubscribeVersionSettings {
   const settings = {} as SubscribeVersionSettings
   for (const key of VERSION_SETTING_KEYS) {
     settings[key] = value[key] as never
   }
+  if (typeof settings.quality === 'string') settings.quality = settings.quality.trim()
+  if (typeof settings.resolution === 'string') settings.resolution = settings.resolution.trim()
+  if (typeof settings.effect === 'string') settings.effect = settings.effect.trim()
+  if (typeof settings.downloader === 'string') settings.downloader = settings.downloader.trim()
+  if (typeof settings.episode_group === 'string') settings.episode_group = settings.episode_group.trim()
   settings.total_episode = normalizeOptionalEpisode(value.total_episode)
   settings.start_episode = normalizeOptionalEpisode(value.start_episode)
-  settings.sites = [...(value.sites ?? [])]
-  settings.filter_groups = [...(value.filter_groups ?? [])]
+  settings.sites = normalizeSubscribeSiteIds(value.sites)
+  settings.filter_groups = normalizeSubscribeStringList(value.filter_groups)
+  if (value.type === '电影' || !toBooleanFlag(settings.best_version)) {
+    settings.best_version_full = false
+  }
   return settings
+}
+
+/**
+ * 将活动版本规则 settings 安全合并至编辑表单：
+ * - 非显式继承的 VERSION_SETTING_KEYS 在 settings 缺失键时重置为空默认态，绝不泄漏父行顶层旧值；
+ * - settings.skip_library_check 为 null/undefined 时保留父行值；
+ * - settings.keyword 为空/null 时保留父行 keyword（对齐后端运行期继承口径）；
+ * - 未手动锁定总集数时，单版本同剧集组取父行最新 total_episode，多版本优先取 version_progress[id].total_episode。
+ */
+function applyVersionSettingsToForm(
+  form: Subscribe,
+  activeRule: SubscribeVersionRule,
+  parentSubscribe: Subscribe,
+  versionCount: number,
+): void {
+  const rawSettings = (
+    activeRule.settings && typeof activeRule.settings === 'object' ? cloneJson(activeRule.settings) : {}
+  ) as Partial<SubscribeVersionSettings> & Record<string, unknown>
+
+  // 重置所有非显式继承的版本字段为空默认态，切断父行顶层旧值泄漏
+  form.filter = ''
+  form.include = ''
+  form.exclude = ''
+  form.quality = ''
+  form.resolution = ''
+  form.effect = ''
+  form.total_episode = null
+  form.start_episode = null
+  form.sites = []
+  form.downloader = ''
+  form.best_version = false
+  form.best_version_full = false
+  form.save_path = null
+  form.search_imdbid = false
+  form.manual_total_episode = false
+  form.custom_words = ''
+  form.media_category = ''
+  form.filter_groups = []
+  form.episode_group = ''
+
+  // 显式继承项：keyword 与 skip_library_check
+  const rawKeyword = rawSettings.keyword
+  form.keyword = typeof rawKeyword === 'string' && rawKeyword.trim() ? rawKeyword : parentSubscribe.keyword
+  if (rawSettings.skip_library_check !== null && rawSettings.skip_library_check !== undefined) {
+    form.skip_library_check = toBooleanFlag(rawSettings.skip_library_check)
+  } else {
+    form.skip_library_check = toBooleanFlag(parentSubscribe.skip_library_check)
+  }
+
+  // 回填活动版本 settings 中明确存在的字段
+  if (typeof rawSettings.filter === 'string') form.filter = rawSettings.filter
+  if (typeof rawSettings.include === 'string') form.include = rawSettings.include
+  if (typeof rawSettings.exclude === 'string') form.exclude = rawSettings.exclude
+  if (typeof rawSettings.quality === 'string') form.quality = rawSettings.quality.trim()
+  if (typeof rawSettings.resolution === 'string') form.resolution = rawSettings.resolution.trim()
+  if (typeof rawSettings.effect === 'string') form.effect = rawSettings.effect.trim()
+  if (typeof rawSettings.downloader === 'string') form.downloader = rawSettings.downloader.trim()
+  if (typeof rawSettings.save_path === 'string') form.save_path = rawSettings.save_path
+  if (typeof rawSettings.custom_words === 'string') form.custom_words = rawSettings.custom_words
+  if (typeof rawSettings.media_category === 'string') form.media_category = rawSettings.media_category
+  if (rawSettings.episode_group !== null && rawSettings.episode_group !== undefined) {
+    form.episode_group =
+      typeof rawSettings.episode_group === 'string'
+        ? rawSettings.episode_group.trim()
+        : (rawSettings.episode_group as unknown as string)
+  }
+
+  form.sites = normalizeSubscribeSiteIds(rawSettings.sites)
+  form.filter_groups = normalizeSubscribeStringList(rawSettings.filter_groups)
+  form.start_episode = normalizeOptionalEpisode(rawSettings.start_episode)
+  form.best_version = toBooleanFlag(rawSettings.best_version)
+  form.best_version_full =
+    form.type === '电影' || !form.best_version ? false : toBooleanFlag(rawSettings.best_version_full)
+  form.search_imdbid = toBooleanFlag(rawSettings.search_imdbid)
+
+  const isManualTotal = toBooleanFlag(rawSettings.manual_total_episode)
+  form.manual_total_episode = isManualTotal
+
+  const settingsTotal = normalizeOptionalEpisode(rawSettings.total_episode)
+  if (isManualTotal) {
+    form.total_episode = settingsTotal
+  } else {
+    const progressTotal = normalizeOptionalPositiveInt(parentSubscribe.version_progress?.[activeRule.id]?.total_episode)
+    const parentTotal = normalizeOptionalPositiveInt(parentSubscribe.total_episode)
+    const sameEpisodeGroup =
+      normalizeEpisodeGroup(String(form.episode_group ?? '')) ===
+      normalizeEpisodeGroup(String(parentSubscribe.episode_group ?? ''))
+    if (versionCount <= 1) {
+      form.total_episode = sameEpisodeGroup && parentTotal !== null ? parentTotal : (progressTotal ?? settingsTotal)
+    } else {
+      form.total_episode = progressTotal ?? settingsTotal
+    }
+  }
 }
 
 export interface SubscribeVersionSession {
@@ -117,6 +240,7 @@ export function initSubscribeEditSession(
 
   if (!shouldUseVersionRules) {
     normalizeSubscribeFlags(form)
+    sanitizeSubscribeFormFields(form)
     return {
       form,
       versionRules: [],
@@ -148,10 +272,10 @@ export function initSubscribeEditSession(
 
   let notifyLegacyFirstMultiVersion = false
   if (options.addVersion) {
-    // 先将当前活动版本设置载入表单，再基于其快照创建新版本（字幕组置空防止串扰）
+    // 先将当前活动版本设置安全载入表单，再基于其快照创建新版本（字幕组置空防止串扰）
     const baseRule = versionRules.find(rule => rule.id === activeVersionId)
-    if (baseRule?.settings) {
-      Object.assign(form, cloneJson(baseRule.settings) as Partial<Subscribe>)
+    if (baseRule) {
+      applyVersionSettingsToForm(form, baseRule, rawSubscribe, versionRules.length)
     }
     const newId = createVersionRuleId()
     versionRules.push({
@@ -168,11 +292,12 @@ export function initSubscribeEditSession(
   }
 
   const activeRule = versionRules.find(rule => rule.id === activeVersionId)
-  if (activeRule?.settings) {
-    Object.assign(form, cloneJson(activeRule.settings) as Partial<Subscribe>)
+  if (activeRule) {
+    applyVersionSettingsToForm(form, activeRule, rawSubscribe, versionRules.length)
   }
 
   normalizeSubscribeFlags(form)
+  sanitizeSubscribeFormFields(form)
 
   return {
     form,
@@ -220,6 +345,7 @@ export function buildSingleSubscribeUpdatePayload(
     total_episode: normalizeOptionalEpisode(form.total_episode),
     start_episode: normalizeOptionalEpisode(form.start_episode),
   }
+  sanitizeSubscribeFormFields(payload)
   delete payload.version_rules
   delete payload.version_mode
   return payload
@@ -264,11 +390,13 @@ export function buildVersionedSubscribeUpdatePayload(params: {
     }
   }
 
-  return {
+  const payload: Subscribe = {
     ...params.form,
     total_episode: normalizeOptionalEpisode(params.form.total_episode),
     start_episode: normalizeOptionalEpisode(params.form.start_episode),
     version_rules: clonedVersionRules,
     version_mode: 'all' as const,
   }
+  sanitizeSubscribeFormFields(payload)
+  return payload
 }

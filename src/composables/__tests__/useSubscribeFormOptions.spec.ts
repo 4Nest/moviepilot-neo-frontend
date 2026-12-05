@@ -165,4 +165,68 @@ describe('useSubscribeFormOptions', () => {
     expect(resolveSubscribeSiteLabel(11, active, allMap, id => `#${id}`)).toBe('站点B（已停用）')
     expect(resolveSubscribeSiteLabel(12, active, allMap, id => `#${id}`)).toBe('#12')
   })
+
+  it('normalizes string site IDs, filters null/invalid items, and resolves non-RssSites active sites from full site list', async () => {
+    const rssActiveSite = createSubscribeSite({ id: 3, is_active: true, name: '观众' })
+    const nonRssActiveSite = createSubscribeSite({ id: 5, is_active: true, name: '非RSS启用站' })
+    const inactiveSite = createSubscribeSite({ id: 6, is_active: false, name: '停用站' })
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'site/rss') return Promise.resolve([rssActiveSite])
+      if (url === 'site/') return Promise.resolve([rssActiveSite, nonRssActiveSite, inactiveSite])
+      return Promise.resolve([])
+    })
+
+    const options = useSubscribeFormOptions({ siteSource: 'rss' })
+    await options.loadSites()
+
+    // 字符串站点 ID "3" 命中启用站点，绝不误标「（已停用）」；null/0/负数不产生 #null；非 RssSites 启用站显示原名
+    expect(
+      options.getSiteSelectOptions(['3', 5, '6', null, undefined, 0, -1, 'invalid', 999], id => `已移除 #${id}`),
+    ).toEqual([
+      { title: '观众', value: 3, inactive: false },
+      { title: '非RSS启用站', value: 5, inactive: false },
+      { title: '停用站（已停用）', value: 6, inactive: true },
+      { title: '已移除 #999', value: 999, inactive: true },
+    ])
+
+    expect(options.getSiteLabel('3', id => `未知 #${id}`)).toBe('观众')
+    expect(options.getSiteLabel(5, id => `未知 #${id}`)).toBe('非RSS启用站')
+    expect(options.getSiteLabel('6', id => `未知 #${id}`)).toBe('停用站（已停用）')
+    expect(options.getSiteLabel(null, id => `未知 #${id}`)).toBe('')
+  })
+
+  it('guards loadEpisodeGroups against out-of-order responses and clearEpisodeGroups invalidation', async () => {
+    let resolveFirst!: (value: unknown) => void
+    let resolveSecond!: (value: unknown) => void
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'media/groups/101') {
+        return new Promise(resolve => {
+          resolveFirst = resolve
+        })
+      }
+      if (url === 'media/groups/202') {
+        return new Promise(resolve => {
+          resolveSecond = resolve
+        })
+      }
+      return Promise.resolve([])
+    })
+
+    const options = useSubscribeFormOptions()
+    const firstReq = options.loadEpisodeGroups(101)
+    const secondReq = options.loadEpisodeGroups(202)
+
+    resolveSecond([{ id: 'eg-202', name: '新剧集组', group_count: 1, episode_count: 12 }])
+    await secondReq
+    expect(options.episodeGroups.value.map(item => item.id)).toEqual(['eg-202'])
+
+    // 旧请求晚于新请求返回时不得覆写新剧集组列表
+    resolveFirst([{ id: 'eg-101', name: '旧剧集组', group_count: 2, episode_count: 24 }])
+    await firstReq
+    expect(options.episodeGroups.value.map(item => item.id)).toEqual(['eg-202'])
+
+    // clearEpisodeGroups 清空并作废在途请求
+    options.clearEpisodeGroups()
+    expect(options.episodeGroups.value).toEqual([])
+  })
 })

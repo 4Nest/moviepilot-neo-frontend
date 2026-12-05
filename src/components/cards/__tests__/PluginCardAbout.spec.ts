@@ -208,4 +208,40 @@ describe('PluginCard about menu', () => {
 
     expect(document.querySelector('.plugin-card__status')).toBeNull()
   })
+
+  it('enforces http(s) whitelist and noopener,noreferrer on author links and project home navigation', async () => {
+    // 合法作者链接应带 rel="noopener noreferrer"
+    const safeRender = await renderWithProviders(PluginCard, {
+      props: { plugin: { ...plugin, author_url: 'https://github.com/MoviePilot' } },
+    })
+    const safeLink = safeRender.container.querySelector<HTMLAnchorElement>('.plugin-card__author a')
+    expect(safeLink).not.toBeNull()
+    expect(safeLink?.getAttribute('href')).toBe('https://github.com/MoviePilot')
+    expect(safeLink?.getAttribute('rel')).toBe('noopener noreferrer')
+    safeRender.unmount()
+
+    // 非法 javascript: 作者链接不渲染 a[href]，且访问项目主页时拦截恶意 repo_url 并关闭预开窗口
+    mocks.apiGet.mockResolvedValueOnce({
+      ...plugin,
+      author_url: 'javascript:alert(1)',
+      repo_url: 'javascript:alert(2)',
+    })
+    const close = vi.fn()
+    const replace = vi.fn()
+    const popup = { close, location: { replace }, opener: window } as unknown as Window
+    const open = vi.spyOn(window, 'open').mockReturnValue(popup)
+
+    const unsafeRender = await renderWithProviders(PluginCard, {
+      props: { plugin: { ...plugin, author_url: 'javascript:alert(1)' } },
+    })
+    expect(unsafeRender.container.querySelector('.plugin-card__author a')).toBeNull()
+    expect(screen.getByText('MoviePilot')).toBeInTheDocument()
+
+    await fireEvent.click(unsafeRender.container.querySelector<HTMLButtonElement>('.v-card .v-btn')!)
+    await fireEvent.click(await screen.findByText('项目主页'))
+
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(replace).not.toHaveBeenCalled()
+    expect(open).toHaveBeenCalledTimes(1)
+  })
 })

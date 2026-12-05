@@ -2,7 +2,12 @@
 import api from '@/api'
 import { ApiResponse, FileItem, StorageConf, TransferDirectoryConf } from '@/api/types'
 import FileBrowser from '@/components/filebrowser/FileBrowser.vue'
-import { getPathDisplayName, normalizeDirectoryPath, type QuickDirectoryItem } from '@/components/filebrowser/types'
+import {
+  getPathDisplayName,
+  isWindowsDrivePath,
+  normalizeDirectoryPath,
+  type QuickDirectoryItem,
+} from '@/components/filebrowser/types'
 import { useToast } from 'vue-toastification'
 
 const $toast = useToast()
@@ -118,7 +123,7 @@ function findCommonPath(paths: string[]): string {
   }
 
   if (commonPath.includes(':')) {
-    commonPath = commonPath.replace('\\', '/')
+    commonPath = commonPath.replace(/\\/g, '/')
   }
 
   return commonPath
@@ -251,10 +256,13 @@ function buildItemStack(targetItem: FileItem, previousStack: FileItem[] = []): F
   }
 
   const isFileItem = targetItem.type === 'file'
-  const parts = targetItem.path.split('/').filter(Boolean)
+  const normalizedPath = targetItem.path.replace(/\\/g, '/')
+  const isWinDrive = isWindowsDrivePath(normalizedPath)
+  const parts = normalizedPath.split('/').filter(Boolean)
   parts.forEach((segmentName, index) => {
     const isLast = index === parts.length - 1
-    const segmentPath = '/' + parts.slice(0, index + 1).join('/') + (isLast && isFileItem ? '' : '/')
+    const prefix = isWinDrive ? '' : '/'
+    const segmentPath = `${prefix}${parts.slice(0, index + 1).join('/')}${isLast && isFileItem ? '' : '/'}`
 
     if (isLast) {
       stack.push({
@@ -447,6 +455,7 @@ onMounted(loadDownloadDirectories)
       @storagechanged="storageChanged"
       @save-default-path="saveDefaultPath"
     />
+    <div v-else class="file-browser-placeholder" aria-hidden="true" />
   </div>
 </template>
 
@@ -455,5 +464,13 @@ onMounted(loadDownloadDirectories)
   position: relative;
   block-size: 100%;
   min-inline-size: 0;
+}
+
+.file-browser-placeholder {
+  border: 1px solid var(--mp-border-card);
+  border-radius: 12px;
+  background: rgb(var(--v-theme-surface));
+  box-shadow: var(--app-surface-shadow);
+  min-block-size: max(420px, calc(100vh - 150px));
 }
 </style>

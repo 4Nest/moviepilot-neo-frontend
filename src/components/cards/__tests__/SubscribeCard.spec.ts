@@ -784,4 +784,51 @@ describe('SubscribeCard item operations', () => {
     expect(mobileDisabled.container.querySelector('.subscribe-card-mobile-versions')).toBeNull()
     mobileDisabled.unmount()
   })
+
+  it('keeps desktop card stretched to full height and reserves poster slot before backdrop loads or errors', async () => {
+    setViewport(1024)
+    const { container } = await renderCard({
+      backdrop: 'https://images.example.com/broken-backdrop.jpg',
+      poster: 'https://images.example.com/poster.jpg',
+    })
+
+    // 根节点拉满行高，避免拖拽排序模式下同行卡片高度参差
+    expect(container.firstElementChild).toHaveClass('h-full')
+    // 背景图尚未加载完成时小海报已固定占位，防止标题左缩右跳
+    expect(container.querySelector('.subscribe-card-poster')).not.toBeNull()
+
+    // 背景图加载失败后小海报依然稳定保留
+    const backdropImg = container.querySelector<HTMLImageElement>('.v-card__image img')
+    expect(backdropImg).not.toBeNull()
+    await fireEvent.error(backdropImg as HTMLImageElement)
+    expect(container.querySelector('.subscribe-card-poster')).not.toBeNull()
+  })
+
+  it('renders desktop best-version badge without poster/backdrop and handles mobile image error cleanly', async () => {
+    setViewport(1024)
+    const desktopView = await renderCard({
+      backdrop: '',
+      best_version: 1,
+      best_version_full: 1,
+      poster: '',
+      type: '电视剧',
+    })
+    // 无海报且无背景图时桌面端依然立即展示洗版徽标，不依赖 imageLoaded
+    expect(desktopView.container.querySelector('.best-version-badge')).not.toBeNull()
+    expect(desktopView.container.querySelector('.best-version-badge-full')).not.toBeNull()
+    desktopView.unmount()
+
+    // 移动端背景图加载失败时触发 @error 处理且不崩溃
+    setViewport(480)
+    const mobileView = await renderCard({
+      backdrop: 'https://images.example.com/broken.jpg',
+      best_version: 1,
+      poster: '',
+      type: '电视剧',
+    })
+    const mobileImg = mobileView.container.querySelector<HTMLImageElement>('.subscribe-card-mobile-media img')
+    expect(mobileImg).not.toBeNull()
+    await fireEvent.error(mobileImg as HTMLImageElement)
+    expect(mobileView.container.querySelector('[data-subscribe-state-icon="mdi-shimmer"]')).not.toBeNull()
+  })
 })

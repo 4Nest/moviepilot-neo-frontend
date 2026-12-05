@@ -216,7 +216,7 @@ function validateRepoUrl(url: string, editingRepoIndex: number | null = null) {
 
 /** 添加一个仓库地址到列表。 */
 function addRepo() {
-  const url = newRepoUrl.value.trim()
+  const url = (newRepoUrl.value ?? '').trim()
   if (!validateRepoUrl(url)) return
 
   repoList.value.push(url)
@@ -240,7 +240,7 @@ function startEdit(index: number) {
 function saveEdit(index = editingIndex.value) {
   if (index === null) return
 
-  const url = editingUrl.value.trim()
+  const url = (editingUrl.value ?? '').trim()
   if (!validateRepoUrl(url, index)) return
 
   repoList.value[index] = url
@@ -347,7 +347,7 @@ onMounted(() => {
         <div v-if="editorMode === 'list'" class="plugin-market-list-panel">
           <div class="plugin-market-input">
             <VTextField
-              v-model="newRepoUrl"
+              :model-value="newRepoUrl"
               density="compact"
               variant="solo-filled"
               flat
@@ -356,6 +356,7 @@ onMounted(() => {
               prepend-inner-icon="mdi-link-plus"
               clearable
               hide-details
+              @update:model-value="val => (newRepoUrl = val ?? '')"
               @keyup.enter="addRepo"
             >
               <template #append>

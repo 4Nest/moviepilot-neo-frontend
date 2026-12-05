@@ -70,6 +70,7 @@ describe('NativeNavigationHost and Step 4 global panels', () => {
       initialRouteMeta: { requiresAuth: true },
       initialState: {
         auth: { token: 'neo-test-token', remember: true },
+        user: { superUser: true },
       },
       stubActions: false,
     })

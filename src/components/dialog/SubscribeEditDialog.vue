@@ -55,9 +55,11 @@ const defaultConfigLoaded = ref(false)
 const loadErrorMessage = ref('')
 const isFormReady = computed(() => (props.default ? defaultConfigLoaded.value : subscribeLoaded.value))
 let loadRequestToken = 0
+let episodeGroupsRequestToken = 0
 
 // 共享表单选项源（站点/规则组/下载器/目录/剧集组）
 const {
+  clearEpisodeGroups,
   downloaderOptions,
   episodeGroups,
   filterRuleGroupOptions,
@@ -150,10 +152,19 @@ function resetDialogState() {
   singleReleaseGroup.value = undefined
   originalSubscribe.value = null
   initialActiveVersionTotalEpisode = null
-  episodeGroups.value = []
+  episodeGroupsRequestToken += 1
+  clearEpisodeGroups()
   subscribeLoaded.value = false
   defaultConfigLoaded.value = false
   loadErrorMessage.value = ''
+}
+
+/** 带请求令牌竞态保护的剧集组拉取，防止同实例切换订阅时旧响应覆写新剧集组列表。 */
+async function loadDialogEpisodeGroups(requestToken: number, tmdbId?: number | null, mediaSource?: string | null) {
+  const groupToken = ++episodeGroupsRequestToken
+  const list = await loadEpisodeGroups(tmdbId, { mediaSource })
+  if (requestToken !== loadRequestToken || groupToken !== episodeGroupsRequestToken) return
+  episodeGroups.value = list
 }
 
 // ===== 路径 1：单订阅与多版本订阅编辑 =====
@@ -178,7 +189,7 @@ async function getSubscribeInfo(requestToken: number) {
     }
     subscribeLoaded.value = true
     if (subscribeForm.value.type === '电视剧') {
-      void loadEpisodeGroups(subscribeForm.value.tmdbid, { mediaSource: subscribeForm.value.media_source })
+      void loadDialogEpisodeGroups(requestToken, subscribeForm.value.tmdbid, subscribeForm.value.media_source)
     }
   } catch (e) {
     if (requestToken !== loadRequestToken) return
@@ -194,28 +205,32 @@ async function updateSubscribeInfo() {
     $toast.error(loadErrorMessage.value || t('dialog.subscribeEdit.versionNotLoaded'))
     return
   }
-  if (!(await ruleFieldsRef.value?.validate())) return
-
-  const displayName = getSubscribeDisplayName()
-  const payload =
-    versionRules.value.length === 0
-      ? buildSingleSubscribeUpdatePayload(subscribeForm.value, {
-          releaseGroup: singleReleaseGroup.value,
-          originalSubscribe: originalSubscribe.value,
-          initialTotalEpisode: initialActiveVersionTotalEpisode,
-        })
-      : buildVersionedSubscribeUpdatePayload({
-          form: subscribeForm.value,
-          originalSubscribe: originalSubscribe.value,
-          versionRules: versionRules.value,
-          activeVersionId: activeVersionId.value,
-          initialActiveVersionTotalEpisode,
-          versionId: props.versionId,
-          addVersion: props.addVersion,
-        })
+  if (editingVersionName.value) {
+    finishEditVersionName()
+  }
 
   saving.value = true
   try {
+    if (!(await ruleFieldsRef.value?.validate())) return
+
+    const displayName = getSubscribeDisplayName()
+    const payload =
+      versionRules.value.length === 0
+        ? buildSingleSubscribeUpdatePayload(subscribeForm.value, {
+            releaseGroup: singleReleaseGroup.value,
+            originalSubscribe: originalSubscribe.value,
+            initialTotalEpisode: initialActiveVersionTotalEpisode,
+          })
+        : buildVersionedSubscribeUpdatePayload({
+            form: subscribeForm.value,
+            originalSubscribe: originalSubscribe.value,
+            versionRules: versionRules.value,
+            activeVersionId: activeVersionId.value,
+            initialActiveVersionTotalEpisode,
+            versionId: props.versionId,
+            addVersion: props.addVersion,
+          })
+
     const result: { [key: string]: unknown } = await api.put('subscribe/', payload)
     if (result.success) {
       $toast.success(t('dialog.subscribeEdit.updateSuccess', { name: displayName }))
@@ -229,6 +244,7 @@ async function updateSubscribeInfo() {
       )
     }
   } catch (e) {
+    const displayName = getSubscribeDisplayName()
     $toast.error(
       t('dialog.subscribeEdit.updateFailed', {
         name: displayName,
@@ -242,15 +258,15 @@ async function updateSubscribeInfo() {
 
 async function removeSubscribe() {
   if (deleting.value || saving.value || !subscribeLoaded.value || loadErrorMessage.value) return
-  const isConfirmed = await createConfirm({
-    title: t('common.confirm'),
-    content: t('dialog.subscribeEdit.cancelSubscribeConfirm'),
-  })
-  if (!isConfirmed) return
-
-  const displayName = getSubscribeDisplayName()
   deleting.value = true
   try {
+    const isConfirmed = await createConfirm({
+      title: t('common.confirm'),
+      content: t('dialog.subscribeEdit.cancelSubscribeConfirm'),
+    })
+    if (!isConfirmed) return
+
+    const displayName = getSubscribeDisplayName()
     const result: { [key: string]: unknown } = await api.delete(`subscribe/${props.subid}`)
     if (result.success) {
       $toast.success(`${displayName} ${t('subscribe.cancelSuccess')}`)
@@ -261,6 +277,7 @@ async function removeSubscribe() {
       )
     }
   } catch (e) {
+    const displayName = getSubscribeDisplayName()
     $toast.error(
       `${displayName} ${t('subscribe.cancelFailed', { message: getApiErrorMessage(e) || t('subscribe.requestFailed') })}`,
     )
@@ -285,10 +302,13 @@ async function queryDefaultSubscribeConfig(requestToken: number) {
     }
 
     if (result.data?.value) {
-      normalizeSubscribeFlags(result.data.value)
+      // 仅合并默认订阅规则白名单字段，避免历史脏配置中的 id/name/type/username 或电影 best_version_full 污染默认表单
+      const sanitizedDefault = buildDefaultSubscribeConfigPayload(result.data.value, { mediaType: props.type })
+      normalizeSubscribeFlags(sanitizedDefault)
       subscribeForm.value = {
         ...subscribeForm.value,
-        ...result.data.value,
+        ...(sanitizedDefault as Partial<Subscribe>),
+        type: props.type ?? subscribeForm.value.type,
       }
     }
     defaultConfigLoaded.value = true
@@ -317,15 +337,17 @@ async function saveDefaultSubscribeConfig() {
     $toast.error(loadErrorMessage.value || t('dialog.subscribeEdit.versionNotLoaded'))
     return
   }
-  if (!(await ruleFieldsRef.value?.validate())) return
-
-  const typeName = getDefaultSubscribeTypeName()
-  const payload = buildDefaultSubscribeConfigPayload(
-    subscribeForm.value as unknown as Partial<Subscribe> & Record<string, unknown>,
-  )
 
   saving.value = true
   try {
+    if (!(await ruleFieldsRef.value?.validate())) return
+
+    const typeName = getDefaultSubscribeTypeName()
+    const payload = buildDefaultSubscribeConfigPayload(
+      subscribeForm.value as unknown as Partial<Subscribe> & Record<string, unknown>,
+      { mediaType: props.type },
+    )
+
     const result: { success?: boolean; message?: string } = await api.post(
       getDefaultSubscribeConfigUrl(props.type, false),
       payload,
@@ -342,6 +364,7 @@ async function saveDefaultSubscribeConfig() {
       )
     }
   } catch (error) {
+    const typeName = getDefaultSubscribeTypeName()
     console.log(error)
     $toast.error(
       t('dialog.subscribeEdit.defaultSaveFailed', {
@@ -372,10 +395,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <VDialog scrollable max-width="46rem" :fullscreen="!display.mdAndUp.value">
+  <VDialog scrollable :persistent="saving || deleting" max-width="46rem" :fullscreen="!display.mdAndUp.value">
     <VCard class="mp-dialog-card mp-tabbed-dialog">
       <VCardItem class="mp-dialog-header">
-        <VDialogCloseBtn @click="emit('close')" />
+        <VDialogCloseBtn :disabled="saving || deleting" @click="emit('close')" />
         <template #prepend>
           <VIcon icon="mdi-clipboard-list-outline" size="20" class="me-2 text-primary" />
         </template>
@@ -396,6 +419,12 @@ onMounted(() => {
               v-if="editingVersionName"
               ref="versionNameInput"
               v-model="activeVersion.name"
+              name="mp-subscribe-version-name"
+              autocomplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore="true"
+              data-form-type="other"
               class="version-name-input mp-search-field text-primary"
               :size="Math.max(activeVersion.name.length + 2, 8)"
               :aria-label="t('dialog.subscribeEdit.versionName')"

@@ -90,6 +90,7 @@ describe('NEO MoviePilot-App native compatibility', () => {
       initialRouteMeta: { requiresAuth: true },
       initialState: {
         auth: { token: 'neo-app-token', remember: true },
+        user: { superUser: true },
       },
       stubActions: false,
     })

@@ -91,11 +91,12 @@ class ThemeManager {
           resolve()
         }
         link.onerror = () => {
+          link.remove()
           reject(new Error(`Failed to load theme CSS: ${cssPath}`))
         }
+        // 必须在等待 onload 之前挂载到 head，否则浏览器不会开始加载样式表导致永久死锁
+        document.head.appendChild(link)
       })
-
-      document.head.appendChild(link)
     } catch (error) {
       console.error(`Error loading theme "${themeName}":`, error)
       throw error

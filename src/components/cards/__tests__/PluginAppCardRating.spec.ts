@@ -252,7 +252,7 @@ describe('PluginAppCard rating badge', () => {
 
     await fireEvent.click(container.querySelector<HTMLButtonElement>('.v-card .v-btn')!)
     await fireEvent.click(await screen.findByText('项目主页'))
-    expect(open).toHaveBeenCalledWith('https://github.com/example/plugins', '_blank')
+    expect(open).toHaveBeenCalledWith('https://github.com/example/plugins', '_blank', 'noopener,noreferrer')
   })
 
   it('uses the author page for a local plugin project link', async () => {
@@ -270,7 +270,7 @@ describe('PluginAppCard rating badge', () => {
 
     await fireEvent.click(container.querySelector<HTMLButtonElement>('.v-card .v-btn')!)
     await fireEvent.click(await screen.findByText('项目主页'))
-    expect(open).toHaveBeenCalledWith('https://github.com/example-author', '_blank')
+    expect(open).toHaveBeenCalledWith('https://github.com/example-author', '_blank', 'noopener,noreferrer')
   })
 
   it('reactively updates version-history menu item visibility when plugin.history prop changes', async () => {

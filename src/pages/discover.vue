@@ -10,6 +10,7 @@ import { DiscoverSource } from '@/api/types'
 import api from '@/api'
 import { useI18n } from '@/composables/useChineseText'
 import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
+import { useTabWindowMotion } from '@/composables/useTabWindowMotion'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useToast } from 'vue-toastification'
 
@@ -90,6 +91,11 @@ const discoverTabItems = computed(() => {
     icon: getDiscoverSourceIcon(item.mediaid_prefix),
   }))
 })
+
+const { windowMotionClasses } = useTabWindowMotion(
+  activeTab,
+  computed(() => discoverTabItems.value.map(item => item.tab)),
+)
 
 const discoverSourcesLoaded = ref(false)
 
@@ -184,8 +190,8 @@ function loadExtraDiscoverSources() {
 
 async function refreshExtraDiscoverSources() {
   try {
-    const sources: DiscoverSource[] = await api.get('discover/source')
-    replaceExtraDiscoverSources(sources)
+    const sources = await api.get('discover/source')
+    replaceExtraDiscoverSources(Array.isArray(sources) ? (sources as DiscoverSource[]) : [])
   } catch (error) {
     console.log(error)
   }
@@ -358,6 +364,11 @@ onBeforeMount(() => {
 
 onDeactivated(() => {
   hasDeactivated = true
+  closeOrderConfigDialog()
+})
+
+onUnmounted(() => {
+  closeOrderConfigDialog()
 })
 
 onActivated(async () => {
@@ -386,28 +397,40 @@ onActivated(async () => {
         {{ t('discover.configureTabs') }}
       </VBtn>
     </div>
-    <VWindow v-else-if="activeTab" v-model="activeTab" class="disable-tab-transition" :touch="false">
-      <VWindowItem value="themoviedb">
+    <VWindow
+      v-else-if="activeTab"
+      v-model="activeTab"
+      class="disable-tab-transition"
+      :class="windowMotionClasses"
+      :touch="false"
+    >
+      <VWindowItem value="themoviedb" :transition="false" :reverse-transition="false">
         <div v-if="visitedTabs.has('themoviedb')">
           <TheMovieDbView />
         </div>
       </VWindowItem>
-      <VWindowItem value="douban">
+      <VWindowItem value="douban" :transition="false" :reverse-transition="false">
         <div v-if="visitedTabs.has('douban')">
           <DoubanView />
         </div>
       </VWindowItem>
-      <VWindowItem value="bangumi">
+      <VWindowItem value="bangumi" :transition="false" :reverse-transition="false">
         <div v-if="visitedTabs.has('bangumi')">
           <BangumiView />
         </div>
       </VWindowItem>
-      <VWindowItem value="anilist">
+      <VWindowItem value="anilist" :transition="false" :reverse-transition="false">
         <div v-if="visitedTabs.has('anilist')">
           <AniListView />
         </div>
       </VWindowItem>
-      <VWindowItem v-for="item in extraDiscoverSources" :key="item.mediaid_prefix" :value="item.mediaid_prefix">
+      <VWindowItem
+        v-for="item in extraDiscoverSources"
+        :key="item.mediaid_prefix"
+        :value="item.mediaid_prefix"
+        :transition="false"
+        :reverse-transition="false"
+      >
         <div v-if="visitedTabs.has(item.mediaid_prefix)">
           <ExtraSourceView :source="item" />
         </div>

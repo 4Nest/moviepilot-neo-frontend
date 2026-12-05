@@ -147,8 +147,9 @@ onMounted(() => {
 }
 
 .workflow-node-switch {
+  align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   min-block-size: 32px;
   padding: 3px 10px;
 }

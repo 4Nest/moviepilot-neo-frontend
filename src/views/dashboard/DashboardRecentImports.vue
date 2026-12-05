@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import api from '@/api'
 import type { TransferHistory } from '@/api/types'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import { formatDateDifference, formatFileSize } from '@/@core/utils/formatters'
 import { useI18n } from '@/composables/useChineseText'
 import { useKeepAliveRefresh } from '@/composables/useKeepAliveRefresh'
@@ -23,9 +23,11 @@ async function loadRecentImports() {
   }
 }
 
+const { fallbackImage } = useFallbackImage()
+
 /** 返回经过后端图片代理的海报地址。 */
 function getPosterUrl(item: TransferHistory) {
-  if (!item.image) return noImage
+  if (!item.image) return fallbackImage.value
 
   return `${import.meta.env.VITE_API_BASE_URL}system/img/0?imgurl=${encodeURIComponent(item.image)}`
 }

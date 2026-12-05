@@ -4,7 +4,7 @@ import type { DownloadHistory } from '@/api/types'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { formatDateDifference } from '@core/utils/formatters'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
 import { useToast } from 'vue-toastification'
@@ -71,9 +71,11 @@ async function deleteHistory(item: DownloadHistory) {
 }
 
 /** 优先返回海报，缺失时使用背景图，并统一转换为可展示地址。 */
+const { fallbackImage } = useFallbackImage()
+
 function getHistoryImage(item: DownloadHistory) {
   const image = item.poster || item.image
-  if (!image) return noImage
+  if (!image) return fallbackImage.value
   return getDisplayImageUrl(image, globalSettingsStore.globalSettings.GLOBAL_IMAGE_CACHE)
 }
 

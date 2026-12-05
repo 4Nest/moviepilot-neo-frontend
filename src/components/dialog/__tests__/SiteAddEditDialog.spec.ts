@@ -324,4 +324,44 @@ describe('SiteAddEditDialog', () => {
     expect(document.querySelectorAll('.mp-settings-card').length).toBeGreaterThanOrEqual(2)
     expect(document.querySelector('.v-col-md-3')).toBeNull()
   })
+
+  it('blocks saving when fetching site details fails in edit mode to avoid overwriting with empty defaults', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const updated = vi.fn()
+    server.use(
+      siteDetailsHandler(77, { message: '站点不存在' } as unknown as ReturnType<typeof createSite>, 500),
+      updateSiteHandler({ success: true }, 200, updated),
+    )
+
+    await renderDialog('edit', 77)
+
+    expect(await screen.findByTestId('site-edit-load-error')).toBeInTheDocument()
+    const saveBtn = screen.getByRole('button', { name: '保存' })
+    expect(saveBtn).toBeDisabled()
+    saveBtn.removeAttribute('disabled')
+    await fireEvent.click(saveBtn)
+    expect(updated).not.toHaveBeenCalled()
+
+    // 点击重试恢复拉取后允许保存
+    const recovered = createSite({ id: 77, name: '恢复站点', url: 'https://recovered.example.com/' })
+    server.use(siteDetailsHandler(77, recovered, 200))
+    await fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText('恢复站点')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).not.toBeDisabled())
+    consoleError.mockRestore()
+  })
+
+  it('rejects javascript: and non-http(s) URLs in site url validation', async () => {
+    const saved = vi.fn()
+    server.use(addSiteHandler({ success: true }, 200, saved))
+    const user = userEvent.setup()
+    await renderDialog('add')
+
+    await user.type(screen.getByLabelText('站点地址'), 'javascript:alert(1)')
+    await user.click(screen.getByRole('button', { name: '新增站点' }))
+
+    expect(await screen.findByText('请输入有效的 http:// 或 https:// 站点地址')).toBeInTheDocument()
+    expect(saved).not.toHaveBeenCalled()
+    expect(mocks.start).not.toHaveBeenCalled()
+  })
 })

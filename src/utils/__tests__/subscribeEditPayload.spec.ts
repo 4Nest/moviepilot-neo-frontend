@@ -135,4 +135,162 @@ describe('subscribeEditPayload', () => {
     expect(session.activeVersionId).toBeNull()
     expect(session.notifyLegacyFirstMultiVersion).toBe(false)
   })
+
+  it('preserves parent skip_library_check and keyword, uses latest total_episode, and clears missing version setting keys', () => {
+    const raw = createSubscribe({
+      best_version: 1,
+      best_version_full: 1,
+      downloader: 'parent-qb',
+      effect: 'HDR',
+      episode_group: 'eg-same',
+      exclude: 'PARENT_EXCLUDE',
+      filter_groups: ['父行规则组'],
+      id: 201,
+      include: 'PARENT_INCLUDE',
+      keyword: '父行关键词',
+      manual_total_episode: 0,
+      name: '单版本保护测试剧',
+      quality: 'Remux',
+      resolution: '4K|2160p|x2160',
+      save_path: '/downloads/parent',
+      season: 1,
+      sites: [1, 2],
+      skip_library_check: 1,
+      total_episode: 24,
+      type: '电视剧',
+      version_mode: 'all',
+      version_rules: [
+        {
+          id: 'v-single',
+          name: '默认版本',
+          enabled: true,
+          release_group: 'ADWeb',
+          // 模拟后端序列化输出：skip_library_check=null、keyword=null、total_episode 停留在旧值 12、且缺失多数非继承字段
+          settings: {
+            episode_group: 'eg-same',
+            filter_groups: ['  新规则组  ', '', null as unknown as string],
+            keyword: null as unknown as string,
+            manual_total_episode: 0,
+            sites: ['3' as unknown as number, null as unknown as number],
+            skip_library_check: null as unknown as boolean,
+            total_episode: 12,
+          } as unknown as NonNullable<ReturnType<typeof createSubscribe>['version_rules']>[number]['settings'],
+        },
+      ],
+    })
+
+    const session = initSubscribeEditSession(raw, { newVersionName: '新版本' })
+
+    // 显式继承项：保留父行 skip_library_check 与 keyword
+    expect(session.form.skip_library_check).toBe(true)
+    expect(session.form.keyword).toBe('父行关键词')
+    // 未手动锁定总集数且同剧集组，取父行最新 total_episode=24，且初始基线同步为 24
+    expect(session.form.total_episode).toBe(24)
+    expect(session.initialActiveVersionTotalEpisode).toBe(24)
+    // 缺失键绝不泄漏父行顶层旧值
+    expect(session.form.include).toBe('')
+    expect(session.form.exclude).toBe('')
+    expect(session.form.quality).toBe('')
+    expect(session.form.resolution).toBe('')
+    expect(session.form.effect).toBe('')
+    expect(session.form.downloader).toBe('')
+    expect(session.form.save_path).toBeNull()
+    expect(session.form.best_version).toBe(false)
+    expect(session.form.best_version_full).toBe(false)
+    // 数组字段清洗掉 null / 空串并把字符串站点 ID 规范为正整数
+    expect(session.form.sites).toEqual([3])
+    expect(session.form.filter_groups).toEqual(['新规则组'])
+
+    // 未修改总集数直接保存时，不误设 manual_total_episode=1，且保留父行 skip_library_check 与 keyword
+    const saved = buildVersionedSubscribeUpdatePayload({
+      activeVersionId: session.activeVersionId,
+      form: session.form,
+      initialActiveVersionTotalEpisode: session.initialActiveVersionTotalEpisode,
+      originalSubscribe: raw,
+      versionRules: session.versionRules,
+    })
+    expect(saved.skip_library_check).toBe(true)
+    expect(saved.keyword).toBe('父行关键词')
+    expect(saved.total_episode).toBe(24)
+    expect(saved.version_rules?.[0].settings.total_episode).toBe(24)
+    expect(saved.version_rules?.[0].settings.manual_total_episode).toBe(0)
+  })
+
+  it('prefers version_progress.total_episode for unlocked multi-version rules and keeps manual locked total_episode', () => {
+    const raw = createSubscribe({
+      episode_group: 'eg-parent',
+      id: 202,
+      include: 'STALE_PARENT',
+      keyword: '父行剧名',
+      name: '多版本总集数测试剧',
+      season: 1,
+      skip_library_check: 1,
+      total_episode: 12,
+      type: '电视剧',
+      version_mode: 'all',
+      version_progress: {
+        'v-auto': { completed: false, episode_priority: {}, total_episode: 26 },
+        'v-locked': { completed: false, episode_priority: {}, total_episode: 26 },
+      },
+      version_rules: [
+        {
+          id: 'v-auto',
+          name: '自动集数版',
+          enabled: true,
+          settings: {
+            filter_groups: [],
+            manual_total_episode: 0,
+            sites: [],
+            total_episode: 12,
+          },
+        },
+        {
+          id: 'v-locked',
+          name: '手动锁定版',
+          enabled: true,
+          settings: {
+            filter_groups: [],
+            keyword: '独立关键词',
+            manual_total_episode: 1,
+            sites: [],
+            total_episode: 13,
+          },
+        },
+      ],
+    })
+
+    const autoSession = initSubscribeEditSession(raw, { newVersionName: '新版本', versionId: 'v-auto' })
+    expect(autoSession.form.total_episode).toBe(26)
+    expect(autoSession.form.keyword).toBe('父行剧名')
+    expect(autoSession.form.skip_library_check).toBe(true)
+    expect(autoSession.form.include).toBe('')
+
+    const lockedSession = initSubscribeEditSession(raw, { newVersionName: '新版本', versionId: 'v-locked' })
+    expect(lockedSession.form.total_episode).toBe(13)
+    expect(lockedSession.form.keyword).toBe('独立关键词')
+  })
+
+  it('sanitizes dirty sites/filter_groups and clears movie best_version_full on single save', () => {
+    const raw = createSubscribe({
+      best_version: 1,
+      best_version_full: 1,
+      filter_groups: ['  主规则  ', '', null as unknown as string, '主规则'],
+      id: 203,
+      name: '清洗测试电影',
+      quality: '  Remux  ',
+      sites: ['3' as unknown as number, null as unknown as number, 0, -2, 3],
+      type: '电影',
+      version_rules: [],
+    })
+    const session = initSubscribeEditSession(raw, { newVersionName: '新版本' })
+    expect(session.form.best_version_full).toBe(false)
+    expect(session.form.sites).toEqual([3])
+    expect(session.form.filter_groups).toEqual(['主规则'])
+
+    const payload = buildSingleSubscribeUpdatePayload(session.form)
+    expect(payload.best_version_full).toBe(false)
+    expect(payload.quality).toBe('Remux')
+    expect(payload.sites).toEqual([3])
+    expect(payload.filter_groups).toEqual(['主规则'])
+  })
 })

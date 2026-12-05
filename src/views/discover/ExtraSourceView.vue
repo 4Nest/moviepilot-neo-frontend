@@ -99,15 +99,21 @@ function isFilterRowVisible(index: number): boolean {
   return filtersExpanded.value || order < 2
 }
 
+function normalizeFilterParams(params: unknown): Record<string, unknown> {
+  return params && typeof params === 'object' && !Array.isArray(params)
+    ? cloneDeep(params as Record<string, unknown>)
+    : {}
+}
+
 // 默认输入参数（响应式快照供重置计数追踪）
-const defaultParamsSnapshot = ref(cloneDeep(props.source.filter_params))
-let defaultParams = cloneDeep(props.source.filter_params)
+const defaultParamsSnapshot = ref<Record<string, unknown>>(normalizeFilterParams(props.source?.filter_params))
+let defaultParams: Record<string, unknown> = normalizeFilterParams(props.source?.filter_params)
 
 // 过滤参数
-const filterParams = reactive(cloneDeep(props.source.filter_params))
+const filterParams = reactive<Record<string, unknown>>(normalizeFilterParams(props.source?.filter_params))
 
 // 前一次的过滤参数
-let previousParams = cloneDeep(props.source.filter_params)
+let previousParams: Record<string, unknown> = normalizeFilterParams(props.source?.filter_params)
 
 // 当前Key
 const currentKey = ref(0)
@@ -138,20 +144,21 @@ const requestParams = computed<Record<string, unknown>>(() => {
 
 function resetFilters() {
   for (const key of Object.keys(filterParams)) delete filterParams[key]
-  Object.assign(filterParams, cloneDeep(defaultParams))
+  Object.assign(filterParams, normalizeFilterParams(defaultParams))
 }
 
 // 来源筛选契约变化时重建模型；语义相同的来源快照保留用户当前选择。
 watch(
-  () => props.source.filter_params,
+  () => props.source?.filter_params,
   newDefaultParams => {
-    if (isEqual(newDefaultParams, defaultParams)) return
+    const normalizedDefaults = normalizeFilterParams(newDefaultParams)
+    if (isEqual(normalizedDefaults, defaultParams)) return
 
-    defaultParams = cloneDeep(newDefaultParams)
-    defaultParamsSnapshot.value = cloneDeep(newDefaultParams)
+    defaultParams = normalizeFilterParams(normalizedDefaults)
+    defaultParamsSnapshot.value = normalizeFilterParams(normalizedDefaults)
     for (const key of Object.keys(filterParams)) delete filterParams[key]
-    Object.assign(filterParams, cloneDeep(newDefaultParams))
-    previousParams = cloneDeep(newDefaultParams)
+    Object.assign(filterParams, normalizeFilterParams(normalizedDefaults))
+    previousParams = normalizeFilterParams(normalizedDefaults)
   },
   { deep: true },
 )
@@ -160,16 +167,25 @@ watch(
 watch(filterParams, newParams => {
   // 检查每个值
   for (const key in newParams) {
-    // 如果没有值但有默认值时，设置为默认值
-    if (!newParams[key] && defaultParams[key]) {
-      filterParams[key] = defaultParams[key]
+    const currentValue = newParams[key]
+    const defaultValue = defaultParams[key]
+    // 仅在非布尔值被清空为 null/undefined/'' 时回填默认值，避免默认开启的布尔开关被用户关闭后回弹。
+    const isClearedValue = currentValue === null || currentValue === undefined || currentValue === ''
+    if (
+      isClearedValue &&
+      typeof defaultValue !== 'boolean' &&
+      defaultValue !== null &&
+      defaultValue !== undefined &&
+      defaultValue !== ''
+    ) {
+      filterParams[key] = cloneDeep(defaultValue)
     }
     // 检查依赖关系
     const depends = props.source?.depends
     if (depends) {
       if (newParams[key] !== previousParams[key]) {
         for (const dependKey in depends) {
-          if (key != dependKey && depends[dependKey] && depends[dependKey].includes(key)) {
+          if (key != dependKey && Array.isArray(depends[dependKey]) && depends[dependKey].includes(key)) {
             filterParams[dependKey] = null
           }
         }

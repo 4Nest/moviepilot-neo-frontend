@@ -69,8 +69,22 @@ const ugreenScanModeOptions = computed(() => [
   { title: t('mediaserver.scanModeOptions.fullOverride'), value: 'full_override' },
 ])
 
+// 敏感密钥（API Key / Token）可见性开关，默认密文隐藏
+const isSecretVisible = ref(false)
+// 媒体库列表查询代次令牌，防止切换媒体服务器时旧响应覆盖当前选项
+let libraryRequestSeed = 0
+
+const syncIntervalRules = [
+  (v: unknown) => {
+    if (v === '' || v === null || v === undefined) return true
+    const num = Number(v)
+    return (Number.isInteger(num) && num >= 0) || '同步间隔必须为大于等于 0 的整数'
+  },
+]
+
 /** 初始化媒体服务器编辑表单数据。 */
 function initializeMediaServerInfo() {
+  isSecretVisible.value = false
   loadLibrary(props.mediaserver.name)
   mediaServerInfo.value = cloneDeep(props.mediaserver)
   if (mediaServerInfo.value.type === 'ugreen') {
@@ -89,13 +103,29 @@ function initializeMediaServerInfo() {
 
 /** 保存媒体服务器编辑结果并通知父级刷新。 */
 function saveMediaServerInfo() {
-  if (!mediaServerInfo.value.name) {
+  const trimmedName = (mediaServerInfo.value.name ?? '').trim()
+  if (!trimmedName) {
     $toast.error(t('common.nameRequired'))
     return
   }
-  if (props.mediaservers.some(item => item.name === mediaServerInfo.value.name && item !== props.mediaserver)) {
-    $toast.error(t('common.nameExists', { name: mediaServerInfo.value.name }))
+  mediaServerInfo.value.name = trimmedName
+  if (props.mediaservers.some(item => item.name === trimmedName && item !== props.mediaserver)) {
+    $toast.error(t('common.nameExists', { name: trimmedName }))
     return
+  }
+  const rawInterval = mediaServerInfo.value.sync_interval as unknown
+  if (rawInterval === '' || rawInterval === null || rawInterval === undefined) {
+    mediaServerInfo.value.sync_interval = undefined
+  } else {
+    const parsedInterval = Number(rawInterval)
+    if (!Number.isInteger(parsedInterval) || parsedInterval < 0) {
+      $toast.error('同步间隔必须为大于等于 0 的整数')
+      return
+    }
+    mediaServerInfo.value.sync_interval = parsedInterval
+  }
+  if (!Array.isArray(mediaServerInfo.value.sync_libraries)) {
+    mediaServerInfo.value.sync_libraries = []
   }
   mediaServerInfoDialog.value = false
   emit('change', mediaServerInfo.value, props.mediaserver.name)
@@ -104,8 +134,10 @@ function saveMediaServerInfo() {
 
 /** 调用 API 查询指定媒体服务器的媒体库列表。 */
 async function loadLibrary(server: string) {
+  const requestSeed = ++libraryRequestSeed
   try {
     const result: MediaServerLibrary[] = await api.get('mediaserver/library', { params: { server } })
+    if (requestSeed !== libraryRequestSeed) return
     if (result && result.length > 0) {
       librariesOptions.value = result.map(item => ({
         title: item.name,
@@ -119,9 +151,17 @@ async function loadLibrary(server: string) {
       value: 'all',
     })
   } catch (e) {
+    if (requestSeed !== libraryRequestSeed) return
     console.log(e)
   }
 }
+
+watch(
+  () => [props.modelValue, props.mediaserver] as const,
+  ([open]) => {
+    if (open) initializeMediaServerInfo()
+  },
+)
 
 onMounted(() => {
   initializeMediaServerInfo()
@@ -208,6 +248,9 @@ onMounted(() => {
               <VCol cols="12" sm="6">
                 <VTextField
                   v-model="mediaServerInfo.config.apikey"
+                  :type="isSecretVisible ? 'text' : 'password'"
+                  :append-inner-icon="isSecretVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+                  @click:append-inner="isSecretVisible = !isSecretVisible"
                   :label="t('mediaserver.apiKey')"
                   :hint="t('mediaserver.embyApiKeyHint')"
                   active
@@ -220,6 +263,7 @@ onMounted(() => {
                   type="number"
                   min="0"
                   step="1"
+                  :rules="syncIntervalRules"
                   clearable
                   :label="t('mediaserver.syncInterval')"
                   :hint="t('mediaserver.syncIntervalHint', { interval: props.defaultSyncInterval ?? 6 })"
@@ -362,6 +406,9 @@ onMounted(() => {
               <VCol cols="12" sm="6">
                 <VTextField
                   v-model="mediaServerInfo.config.apikey"
+                  :type="isSecretVisible ? 'text' : 'password'"
+                  :append-inner-icon="isSecretVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+                  @click:append-inner="isSecretVisible = !isSecretVisible"
                   :label="t('mediaserver.apiKey')"
                   :hint="t('mediaserver.jellyfinApiKeyHint')"
                   active
@@ -374,6 +421,7 @@ onMounted(() => {
                   type="number"
                   min="0"
                   step="1"
+                  :rules="syncIntervalRules"
                   clearable
                   :label="t('mediaserver.syncInterval')"
                   :hint="t('mediaserver.syncIntervalHint', { interval: props.defaultSyncInterval ?? 6 })"
@@ -634,6 +682,9 @@ onMounted(() => {
               <VCol cols="12" sm="6">
                 <VTextField
                   v-model="mediaServerInfo.config.token"
+                  :type="isSecretVisible ? 'text' : 'password'"
+                  :append-inner-icon="isSecretVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+                  @click:append-inner="isSecretVisible = !isSecretVisible"
                   :label="t('mediaserver.plexToken')"
                   :hint="t('mediaserver.plexTokenHint')"
                   active
@@ -646,6 +697,7 @@ onMounted(() => {
                   type="number"
                   min="0"
                   step="1"
+                  :rules="syncIntervalRules"
                   clearable
                   :label="t('mediaserver.syncInterval')"
                   :hint="t('mediaserver.syncIntervalHint', { interval: props.defaultSyncInterval ?? 6 })"
@@ -706,6 +758,9 @@ onMounted(() => {
               <VCol cols="12" sm="6">
                 <VTextField
                   v-model="mediaServerInfo.config.apikey"
+                  :type="isSecretVisible ? 'text' : 'password'"
+                  :append-inner-icon="isSecretVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+                  @click:append-inner="isSecretVisible = !isSecretVisible"
                   :label="t('mediaserver.apiKey')"
                   :hint="t('mediaserver.vyoApiKeyHint')"
                   active
@@ -718,6 +773,7 @@ onMounted(() => {
                   type="number"
                   min="0"
                   step="1"
+                  :rules="syncIntervalRules"
                   clearable
                   :label="t('mediaserver.syncInterval')"
                   :hint="t('mediaserver.syncIntervalHint', { interval: props.defaultSyncInterval ?? 6 })"

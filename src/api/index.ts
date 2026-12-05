@@ -1,4 +1,5 @@
 import axios, { type AxiosError, type AxiosRequestConfig } from 'axios'
+import { useToast } from 'vue-toastification'
 import router from '@/router'
 import { useAuthStore } from '@/stores'
 import { initializeRequestOptimizer, isRequestCanceledError } from '@/utils/requestOptimizer'
@@ -11,6 +12,7 @@ const api = axios.create({
 
 export interface ConnectionAwareRequestConfig extends AxiosRequestConfig {
   skipConnectionTracking?: boolean
+  skipAuthRedirect?: boolean
 }
 
 // 声明全局变量类型
@@ -100,6 +102,67 @@ function normalizeLocalizedMessage(payload: any): any {
   return payload
 }
 
+// 401 免强制登出白名单：覆盖登录、Passkey、SSO 票据兑换、MFA 与二次密码校验接口
+const AUTH_EXEMPT_PATH_PREFIXES = [
+  'login/access-token',
+  'auth/exchange',
+  'auth/providers',
+  'mfa/passkey/authenticate/',
+  'mfa/otp/verify',
+  'mfa/otp/disable',
+  'mfa/passkey/delete',
+]
+
+const FORBIDDEN_TOAST_COOLDOWN_MS = 3000
+let lastForbiddenToastAt = 0
+let unauthorizedHandlingPromise: Promise<unknown> | null = null
+
+function normalizeRequestPath(url?: string): string {
+  if (!url) return ''
+  return url
+    .replace(/^https?:\/\/[^/]+/i, '')
+    .replace(/^\/+/, '')
+    .split('?')[0]
+    .toLowerCase()
+}
+
+function isAuthRedirectExemptRequest(config?: ConnectionAwareRequestConfig): boolean {
+  if (config?.skipAuthRedirect) return true
+  const normalizedPath = normalizeRequestPath(config?.url)
+  if (!normalizedPath) return false
+  return AUTH_EXEMPT_PATH_PREFIXES.some(
+    prefix => normalizedPath === prefix || normalizedPath.startsWith(prefix) || normalizedPath.endsWith(`/${prefix}`),
+  )
+}
+
+function createLocalizedNetworkError(message: string, originalError: AxiosError): AxiosError {
+  const localizedError = new Error(message) as AxiosError
+  localizedError.name = originalError.name || 'AxiosError'
+  localizedError.code = originalError.code
+  localizedError.config = originalError.config
+  localizedError.request = originalError.request
+  localizedError.isAxiosError = true
+  return localizedError
+}
+
+function notifyForbiddenPermission(error: AxiosError) {
+  const now = Date.now()
+  if (now - lastForbiddenToastAt < FORBIDDEN_TOAST_COOLDOWN_MS) return
+  lastForbiddenToastAt = now
+  const message = getApiErrorMessage(error) || '权限不足，无法执行该操作'
+  try {
+    useToast().warning(message)
+  } catch {
+    // 非组件测试环境未注册 Toast 插件时静默忽略
+  }
+}
+
+/** 仅供测试重置 401 重入锁与 403 提示冷却时间。 */
+export function resetApiInterceptorState() {
+  unauthorizedHandlingPromise = null
+  lastForbiddenToastAt = 0
+}
+
 // 添加响应拦截器
 api.interceptors.response.use(
   response => {
@@ -110,8 +173,8 @@ api.interceptors.response.use(
   (error: AxiosError) => {
     // 保留取消错误的身份，页面可以静默处理导航取消，避免把它当作业务失败。
     if (error.code === 'ERR_CANCELED' || error.name === 'AbortError') return Promise.reject(error)
+    const requestConfig = error.config as ConnectionAwareRequestConfig | undefined
     if (!error.response) {
-      const requestConfig = error.config as ConnectionAwareRequestConfig | undefined
       const failureReason = resolveConnectionFailureReason(error)
 
       // 普通请求失败只触发权威探测；探测请求自身失败由心跳管理器处理，避免递归。
@@ -120,29 +183,36 @@ api.interceptors.response.use(
       }
 
       if (error.code === 'NETWORK_ERROR' || error.code === 'ERR_NETWORK') {
-        // 网络连接问题
-        return Promise.reject(new Error('网络连接失败，请检查网络状态'))
+        // 网络连接问题（保留原始 code，供心跳探测精确区分网络错误与超时）
+        return Promise.reject(createLocalizedNetworkError('网络连接失败，请检查网络状态', error))
       } else if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
-        // 请求超时
-        return Promise.reject(new Error('请求超时，请稍后重试'))
+        // 请求超时（保留原始 code，避免 App.vue 将超时误判为 server-unreachable）
+        return Promise.reject(createLocalizedNetworkError('请求超时，请稍后重试', error))
       }
       // 其他网络错误
       const fallbackMessage = !error.message || error.message === 'Network Error' ? '网络请求异常' : error.message
-      return Promise.reject(new Error(fallbackMessage))
-    } else if (
-      error.response.status === 403 ||
-      (error.response.status === 401 && !error.config?.url?.includes('login/access-token'))
-    ) {
-      // 401 场景排除登录请求自身（密码错误/MFA 由登录页处理）；App 容器内跳转 /login 会触发原生登录页回退
-      normalizeLocalizedMessage(error.response.data)
-      // 认证 Store
+      return Promise.reject(createLocalizedNetworkError(fallbackMessage, error))
+    }
+
+    normalizeLocalizedMessage(error.response.data)
+
+    if (error.response.status === 403) {
+      // 403 表示已认证但权限不足，严禁清空 token 或强制登出，仅提示无权限
+      notifyForbiddenPermission(error)
+      return Promise.reject(error)
+    }
+
+    if (error.response.status === 401 && !isAuthRedirectExemptRequest(requestConfig)) {
+      // 401 场景排除登录/Passkey/SSO/MFA/二次验密接口，且通过重入锁保证并发 401 只重置与跳转一次
       const authStore = useAuthStore()
-      // 清除登录状态信息
-      authStore.resetSession()
-      // token验证失败，跳转到登录页面
-      router.push('/login')
-    } else {
-      normalizeLocalizedMessage(error.response.data)
+      const currentPath = router.currentRoute?.value?.path
+      const shouldHandle = Boolean(authStore.token) || currentPath !== '/login'
+      if (shouldHandle && !unauthorizedHandlingPromise) {
+        authStore.resetSession()
+        unauthorizedHandlingPromise = Promise.resolve(router.push('/login')).finally(() => {
+          unauthorizedHandlingPromise = null
+        })
+      }
     }
 
     return Promise.reject(error)

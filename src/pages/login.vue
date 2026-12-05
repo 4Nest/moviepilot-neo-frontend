@@ -303,12 +303,12 @@ async function authenticateWithPassKey(options: PassKeyAuthOptions = {}): Promis
     },
   }
 
-  // 如果是 Conditional UI 模式，添加 mediation 和 signal
+  // 无论手动模式还是 Conditional UI 模式，只要提供了 signal 都应透传给 WebAuthn 以便取消
+  if (signal) {
+    credentialRequestOptions.signal = signal
+  }
   if (isConditional) {
     credentialRequestOptions.mediation = 'conditional'
-    if (signal) {
-      credentialRequestOptions.signal = signal
-    }
   }
 
   const credential = await navigator.credentials.get(credentialRequestOptions)
@@ -357,7 +357,10 @@ async function handlePassKeyAuth(
   onSuccess: (response: PassKeyFinishResponse) => Promise<void>,
 ) {
   const { isConditional = false } = authOptions
-  errorMessage.value = ''
+  // Conditional UI 后台自动初始化不得清空用户已看到的密码登录或手动操作报错
+  if (!isConditional) {
+    errorMessage.value = ''
+  }
 
   // 检查浏览器环境
   if (!window.PublicKeyCredential) {
@@ -371,6 +374,7 @@ async function handlePassKeyAuth(
     return
   }
 
+  let currentManualController: AbortController | null = null
   // 如果是手动触发(非 Conditional UI)
   if (!isConditional) {
     // 取消之前的 Conditional UI 请求
@@ -385,7 +389,8 @@ async function handlePassKeyAuth(
     }
 
     // 创建新的 AbortController
-    manualAbortController = new AbortController()
+    currentManualController = new AbortController()
+    manualAbortController = currentManualController
 
     // 标记手动请求为活跃状态，并立即设置 loading
     isManualPassKeyActive = true
@@ -398,8 +403,8 @@ async function handlePassKeyAuth(
       signal:
         isConditional && conditionalAbortController
           ? conditionalAbortController.signal
-          : !isConditional && manualAbortController
-            ? manualAbortController.signal
+          : !isConditional && currentManualController
+            ? currentManualController.signal
             : undefined,
     })
 
@@ -416,7 +421,7 @@ async function handlePassKeyAuth(
       return
     }
 
-    // 手动模式下的 AbortError 也应该静默（用户重复点击导致）
+    // 手动模式下的 AbortError 也应该静默（用户重复点击或主动取消导致）
     if (!isConditional && errorName === 'AbortError') {
       console.warn('[PassKey] Manual request aborted (likely due to rapid clicking):', error)
       return
@@ -433,12 +438,13 @@ async function handlePassKeyAuth(
       errorMessage.value = t('login.authFailure')
     }
   } finally {
-    // 清除 loading 状态
+    // 清除 loading 状态（仅当前手动请求仍是最新请求时重置，避免旧请求取消误清活跃态）
     if (!isConditional) {
-      // 手动模式：始终清除，并取消手动活跃标记
-      isManualPassKeyActive = false
-      setLoading(false)
-      manualAbortController = null
+      if (manualAbortController === currentManualController) {
+        isManualPassKeyActive = false
+        setLoading(false)
+        manualAbortController = null
+      }
     } else {
       // Conditional UI 模式：只有在没有手动请求活跃时才清除
       if (!isManualPassKeyActive && passkeyLoading.value) {
@@ -663,19 +669,22 @@ onUnmounted(() => {
 <template>
   <!-- 登录工作台容器 -->
   <div class="login-root" :data-login-visual-profile="loginVisualProfile">
+    <div class="login-workbench-ambient" aria-hidden="true" />
     <div class="login-workbench-grid" aria-hidden="true" />
 
     <!-- 登录表单 -->
     <div class="auth-wrapper d-flex align-center justify-center">
-      <VCard class="auth-card login-card pa-6 pa-sm-7 w-full h-full login-card--enter" max-width="24rem" flat>
+      <VCard class="auth-card login-card w-full h-full login-card--enter" max-width="25rem" flat>
         <!-- NEO 品牌标识 -->
         <div class="login-brand" aria-label="MoviePilot NEO">
           <div class="login-brand__mark-row">
-            <NeoLogoMark class="brand-logo-mark login-brand__mark" />
+            <span class="login-brand__mark-shell" aria-hidden="true">
+              <NeoLogoMark class="brand-logo-mark login-brand__mark" />
+            </span>
           </div>
           <div class="login-brand__name">
             <span class="login-brand__wordmark">MOVIEPILOT</span>
-            <strong class="moviepilot-neo-badge moviepilot-neo-badge--solo">NEO</strong>
+            <strong class="moviepilot-neo-badge moviepilot-neo-badge--solo login-brand__badge">NEO</strong>
           </div>
         </div>
 
@@ -699,12 +708,13 @@ onUnmounted(() => {
             autocomplete="on"
             @submit.prevent="login"
           >
-            <VRow>
+            <div class="login-form__fields">
               <!-- username -->
-              <VCol cols="12">
+              <div class="login-field-group">
+                <label class="login-field-label" for="username">{{ t('login.username') }}</label>
                 <div class="native-login-field login-input">
                   <span class="native-login-field__icon-shell" aria-hidden="true">
-                    <VIcon icon="mdi-account-outline" class="native-login-field__icon" />
+                    <VIcon icon="mdi-account-outline" size="18" class="native-login-field__icon" />
                   </span>
                   <input
                     id="username"
@@ -712,7 +722,7 @@ onUnmounted(() => {
                     class="native-login-field__input"
                     type="text"
                     name="username"
-                    autocomplete="username"
+                    autocomplete="username webauthn"
                     autocapitalize="none"
                     spellcheck="false"
                     enterkeyhint="next"
@@ -721,12 +731,14 @@ onUnmounted(() => {
                     required
                   />
                 </div>
-              </VCol>
+              </div>
+
               <!-- password -->
-              <VCol cols="12">
+              <div class="login-field-group">
+                <label class="login-field-label" for="password">{{ t('login.password') }}</label>
                 <div class="native-login-field native-login-field--password login-input">
                   <span class="native-login-field__icon-shell" aria-hidden="true">
-                    <VIcon icon="mdi-lock-outline" class="native-login-field__icon" />
+                    <VIcon icon="mdi-lock-outline" size="18" class="native-login-field__icon" />
                   </span>
                   <input
                     id="password"
@@ -745,68 +757,69 @@ onUnmounted(() => {
                     :aria-label="isPasswordVisible ? t('login.hidePassword') : t('login.showPassword')"
                     @click="isPasswordVisible = !isPasswordVisible"
                   >
-                    <VIcon :icon="isPasswordVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" size="20" />
+                    <VIcon :icon="isPasswordVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'" size="18" />
                   </button>
                 </div>
-              </VCol>
-              <VCol cols="12" class="py-0">
-                <!-- remember me checkbox -->
-                <label class="login-remember">
-                  <input v-model="form.remember" class="login-remember__input" type="checkbox" name="remember" />
-                  <span class="login-remember__check" aria-hidden="true">
-                    <VIcon icon="mdi-check" size="14" />
-                  </span>
-                  <span class="login-remember__label">{{ t('login.stayLoggedIn') }}</span>
-                </label>
-              </VCol>
-              <VCol cols="12">
-                <!-- login button -->
-                <div class="login-submit-row">
-                  <VBtn type="submit" :loading="loading" class="login-submit">
-                    <span class="login-submit__label">{{ t('login.login') }}</span>
-                  </VBtn>
-                </div>
+              </div>
+            </div>
 
-                <!-- or divider -->
-                <div v-if="showPasskeyLogin || pluginAuthProviders.length > 0" class="or-divider my-5">
-                  <span class="or-divider-text">{{ t('login.orDivider') }}</span>
-                </div>
+            <!-- remember me checkbox -->
+            <div class="login-options-row">
+              <label class="login-remember">
+                <input v-model="form.remember" class="login-remember__input" type="checkbox" name="remember" />
+                <span class="login-remember__check" aria-hidden="true">
+                  <VIcon icon="mdi-check" size="13" />
+                </span>
+                <span class="login-remember__label">{{ t('login.stayLoggedIn') }}</span>
+              </label>
+            </div>
 
-                <!-- passkey login button -->
-                <VBtn
-                  v-if="showPasskeyLogin"
-                  block
-                  variant="tonal"
-                  color="success"
-                  class="passkey-btn"
-                  prepend-icon="material-symbols:passkey"
-                  :loading="passkeyLoading"
-                  :disabled="loading || pluginAuthLoading"
-                  rounded="lg"
-                  @click="loginWithPassKey(false)"
-                >
-                  {{ t('login.loginWithPasskey') }}
-                </VBtn>
-                <VBtn
-                  v-for="provider in pluginAuthProviders"
-                  :key="provider.id"
-                  block
-                  variant="tonal"
-                  color="primary"
-                  class="mt-3 plugin-auth-btn"
-                  :prepend-icon="provider.icon || 'mdi-login-variant'"
-                  :loading="pluginAuthLoading && selectedAuthProvider?.id === provider.id"
-                  :disabled="loading || passkeyLoading || pluginAuthLoading"
-                  rounded="lg"
-                  @click="openPluginAuth(provider)"
-                >
-                  {{ provider.name }}
-                </VBtn>
-                <VAlert v-if="errorMessage" type="error" variant="tonal" class="mt-4 login-alert">
-                  {{ errorMessage }}
-                </VAlert>
-              </VCol>
-            </VRow>
+            <!-- login button -->
+            <div class="login-submit-row">
+              <VBtn type="submit" :loading="loading" class="login-submit">
+                <span class="login-submit__label">{{ t('login.login') }}</span>
+              </VBtn>
+            </div>
+
+            <!-- or divider -->
+            <div v-if="showPasskeyLogin || pluginAuthProviders.length > 0" class="or-divider">
+              <span class="or-divider-text">{{ t('login.orDivider') }}</span>
+            </div>
+
+            <!-- passkey & plugin auth actions -->
+            <div v-if="showPasskeyLogin || pluginAuthProviders.length > 0" class="login-alt-actions">
+              <VBtn
+                v-if="showPasskeyLogin"
+                block
+                variant="tonal"
+                color="success"
+                class="passkey-btn"
+                prepend-icon="material-symbols:passkey"
+                :loading="passkeyLoading"
+                :disabled="loading || pluginAuthLoading"
+                @click="loginWithPassKey(false)"
+              >
+                {{ t('login.loginWithPasskey') }}
+              </VBtn>
+              <VBtn
+                v-for="provider in pluginAuthProviders"
+                :key="provider.id"
+                block
+                variant="tonal"
+                color="primary"
+                class="plugin-auth-btn"
+                :prepend-icon="provider.icon || 'mdi-login-variant'"
+                :loading="pluginAuthLoading && selectedAuthProvider?.id === provider.id"
+                :disabled="loading || passkeyLoading || pluginAuthLoading"
+                @click="openPluginAuth(provider)"
+              >
+                {{ provider.name }}
+              </VBtn>
+            </div>
+
+            <VAlert v-if="errorMessage" type="error" variant="tonal" class="mt-4 login-alert">
+              {{ errorMessage }}
+            </VAlert>
           </form>
         </VCardText>
       </VCard>
@@ -845,12 +858,12 @@ onUnmounted(() => {
 
 @use '@core/scss/pages/page-auth';
 
-/* ===================== 极简哑光 IDE 登录工作台 ===================== */
+/* ===================== 聚焦建筑感登录工作台 ===================== */
 .login-root {
   position: relative;
   display: flex;
   box-sizing: border-box;
-  overflow-x: clip;
+  overflow: hidden;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -858,19 +871,50 @@ onUnmounted(() => {
   isolation: isolate;
   min-block-size: 100vh;
   min-block-size: 100dvh;
-  padding-block: calc(env(safe-area-inset-top, 0px) + 24px) calc(env(safe-area-inset-bottom, 0px) + 24px);
+  padding-block: calc(env(safe-area-inset-top, 0px) + 28px) calc(env(safe-area-inset-bottom, 0px) + 28px);
 }
 
-/* 微妙径向点阵纹理 */
-.login-workbench-grid {
+/* 顶部克制环境天光层：暗色柔和漫射顶光 + 亮色温润纸感氛围 */
+.login-workbench-ambient {
   position: absolute;
   z-index: 0;
-  background-image: radial-gradient(rgba(var(--v-theme-on-surface), 0.08) 1px, transparent 1px);
-  background-position: center;
-  background-size: 22px 22px;
   inset: 0;
-  mask-image: radial-gradient(ellipse 68% 60% at 50% 48%, #000 32%, transparent 100%);
   pointer-events: none;
+}
+
+.login-root[data-login-visual-profile='dark'] .login-workbench-ambient {
+  background:
+    radial-gradient(ellipse 72% 48% at 50% -6%, rgba(var(--v-theme-primary), 0.16) 0%, transparent 72%),
+    radial-gradient(ellipse 56% 42% at 50% 108%, rgba(0, 0, 0, 0.36) 0%, transparent 70%);
+}
+
+.login-root[data-login-visual-profile='light'] .login-workbench-ambient {
+  background:
+    radial-gradient(ellipse 76% 52% at 50% -8%, rgba(255, 255, 255, 0.92) 0%, transparent 68%),
+    radial-gradient(ellipse 58% 42% at 50% 0%, rgba(var(--v-theme-primary), 0.09) 0%, transparent 66%);
+}
+
+/* 建筑感细密坐标格：中心舞台渐现，四周自然融入底景 */
+.login-workbench-grid {
+  position: absolute;
+  z-index: 1;
+  background-position: center;
+  background-size: 36px 36px;
+  inset: 0;
+  mask-image: radial-gradient(ellipse 68% 62% at 50% 46%, #000 22%, rgba(0, 0, 0, 0.5) 58%, transparent 94%);
+  pointer-events: none;
+}
+
+.login-root[data-login-visual-profile='dark'] .login-workbench-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+}
+
+.login-root[data-login-visual-profile='light'] .login-workbench-grid {
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, 0.068) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.068) 1px, transparent 1px);
 }
 
 /* ===================== 表单容器 ===================== */
@@ -884,24 +928,42 @@ onUnmounted(() => {
   padding-inline: 16px;
 }
 
-/* ===================== 实色 IDE 登录卡片 ===================== */
+/* ===================== 立体聚焦登录卡片 ===================== */
 .login-card {
   position: relative;
   z-index: 1;
   overflow: hidden;
-  border: 1px solid var(--mp-border-card) !important;
-  border-radius: 14px !important;
-  background-color: rgb(var(--v-theme-surface)) !important;
-  box-shadow: none !important;
+  border-radius: 16px !important;
+  padding: 34px 30px 28px !important;
+}
+
+.login-root[data-login-visual-profile='dark'] .login-card {
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  background: linear-gradient(180deg, #242836 0%, #1d202b 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 1px 2px rgba(0, 0, 0, 0.48),
+    0 14px 32px -8px rgba(0, 0, 0, 0.54),
+    0 36px 72px -18px rgba(0, 0, 0, 0.44) !important;
+}
+
+.login-root[data-login-visual-profile='light'] .login-card {
+  border: 1px solid rgba(15, 23, 42, 0.095) !important;
+  background: #ffffff !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 1px 2px rgba(15, 23, 42, 0.05),
+    0 14px 32px -8px rgba(15, 23, 42, 0.1),
+    0 32px 64px -16px rgba(15, 23, 42, 0.08) !important;
 }
 
 .login-brand {
   display: flex;
   align-items: center;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.85rem;
   inline-size: 100%;
-  margin-block-end: 1.55rem;
+  margin-block-end: 1.75rem;
   text-align: center;
 }
 
@@ -910,30 +972,96 @@ onUnmounted(() => {
   justify-content: center;
 }
 
+.login-brand__mark-shell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(var(--v-theme-primary), 0.24);
+  border-radius: 14px;
+  background: rgba(var(--v-theme-primary), 0.11);
+  block-size: 54px;
+  inline-size: 54px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 12px -4px rgba(var(--v-theme-primary), 0.28);
+}
+
+.login-root[data-login-visual-profile='light'] .login-brand__mark-shell {
+  border-color: rgba(var(--v-theme-primary), 0.2);
+  background: rgba(var(--v-theme-primary), 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 4px 12px -4px rgba(var(--v-theme-primary), 0.22);
+}
+
 .login-brand__mark {
-  block-size: 3rem;
-  inline-size: 3rem;
-  filter: drop-shadow(0 0 6px rgba(var(--v-theme-primary), 0.24));
+  block-size: 1.95rem;
+  inline-size: 1.95rem;
 }
 
 .login-brand__name {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: center;
-  gap: 0.48rem;
-  font-size: 0.86rem;
+  gap: 0.5rem;
   line-height: 1;
 }
 
 .login-brand__wordmark {
-  color: rgba(var(--v-theme-on-surface), 0.92);
+  color: rgba(var(--v-theme-on-surface), 0.94);
+  font-size: 0.96rem;
   font-weight: 800;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.14em;
 }
 
-.login-brand__name .moviepilot-neo-badge {
-  font-size: 0.98rem;
-  letter-spacing: 0.12em;
+.login-brand__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(var(--v-theme-primary), 0.3);
+  border-radius: 6px;
+  background: rgba(var(--v-theme-primary), 0.14);
+  color: rgb(var(--v-theme-primary)) !important;
+  font-size: 0.72rem !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.12em !important;
+  padding-block: 3px;
+  padding-inline: 7px;
+}
+
+.login-root[data-login-visual-profile='dark'] .login-brand__badge {
+  color: color-mix(in srgb, rgb(var(--v-theme-primary)) 72%, #ffffff 28%) !important;
+}
+
+/* ===================== 卡片主体与表单节奏 ===================== */
+.login-body {
+  padding: 0 !important;
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.login-form__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-field-label {
+  color: rgba(var(--v-theme-on-surface), 0.76);
+  font-size: 0.78125rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.3;
+  padding-inline-start: 2px;
 }
 
 .native-login-field__icon-shell {
@@ -949,25 +1077,132 @@ onUnmounted(() => {
   pointer-events: none;
 }
 
+/* 原生登录输入框：保留标准 input DOM，清晰凹槽触感与聚焦高亮。 */
+.native-login-field {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  align-items: center;
+  border: 1px solid var(--mp-border-card);
+  border-radius: 10px;
+  background: var(--mp-field-bg);
+  block-size: 44px;
+  box-shadow: var(--mp-field-inset-shadow);
+  transition:
+    background-color 160ms var(--mp-motion-ease-standard),
+    border-color 160ms var(--mp-motion-ease-standard),
+    box-shadow 160ms var(--mp-motion-ease-standard);
+}
+
+.native-login-field:hover {
+  border-color: var(--mp-border-hover);
+  background: var(--mp-field-hover-bg);
+}
+
+.native-login-field:focus-within {
+  border-color: rgb(var(--v-theme-primary));
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.18);
+}
+
+.native-login-field__icon {
+  color: rgba(var(--v-theme-on-surface), 0.52);
+  transition: color 160ms var(--mp-motion-ease-standard);
+}
+
+.native-login-field:focus-within .native-login-field__icon {
+  color: rgb(var(--v-theme-primary));
+}
+
+.native-login-field__input {
+  position: relative;
+  z-index: 1;
+  display: block;
+  border: 0;
+  appearance: none;
+  background: transparent;
+  block-size: 42px;
+  color: rgb(var(--v-theme-on-surface));
+  font: inherit;
+  font-size: 0.9rem;
+  inline-size: 100%;
+  line-height: 1.5;
+  outline: none;
+  padding-block: 0;
+  padding-inline: 42px 14px;
+}
+
+.native-login-field__input::placeholder {
+  color: rgba(var(--v-theme-on-surface), 0.42);
+  opacity: 1;
+}
+
+.native-login-field--password .native-login-field__input {
+  padding-inline-end: 44px;
+}
+
+.native-login-field__input:-webkit-autofill,
+.native-login-field__input:-webkit-autofill:hover,
+.native-login-field__input:-webkit-autofill:focus {
+  -webkit-text-fill-color: rgb(var(--v-theme-on-surface));
+  caret-color: rgb(var(--v-theme-primary));
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+.native-login-field__toggle {
+  position: absolute;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  block-size: 32px;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+  cursor: pointer;
+  inline-size: 32px;
+  inset-block-start: 5px;
+  inset-inline-end: 5px;
+  padding: 0;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+
+.native-login-field__toggle:hover,
+.native-login-field__toggle:focus-visible {
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgba(var(--v-theme-on-surface), 0.92);
+  outline: none;
+}
+
+.login-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: 10px 14px;
+}
+
 .login-remember {
   position: relative;
   display: inline-flex;
   align-items: center;
-  color: rgba(var(--v-theme-on-surface), 0.72);
+  color: rgba(var(--v-theme-on-surface), 0.74);
   cursor: pointer;
-  gap: 0.55rem;
-  min-block-size: 36px;
+  gap: 0.5rem;
+  min-block-size: 34px;
   padding-block: 4px;
   transition: color 160ms ease;
   user-select: none;
 }
 
 .login-remember:hover {
-  color: rgba(var(--v-theme-on-surface), 0.92);
+  color: rgba(var(--v-theme-on-surface), 0.94);
 }
 
 .login-remember__label {
-  font-size: 0.84rem;
+  font-size: 0.825rem;
   font-weight: 500;
 }
 
@@ -982,28 +1217,30 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 18px;
+  flex: 0 0 17px;
   border: 1px solid rgba(var(--v-theme-on-surface), 0.24);
   border-radius: 5px;
-  background: var(--mp-canvas-bg);
-  block-size: 18px;
+  background: var(--mp-field-bg);
+  block-size: 17px;
   color: transparent;
-  inline-size: 18px;
+  inline-size: 17px;
   transition:
-    background 160ms ease,
+    background-color 160ms ease,
     border-color 160ms ease,
+    box-shadow 160ms ease,
     color 160ms ease;
 }
 
 .login-remember__input:checked + .login-remember__check {
   border-color: rgb(var(--v-theme-primary));
   background: rgb(var(--v-theme-primary));
+  box-shadow: 0 2px 6px -1px rgba(var(--v-theme-primary), 0.36);
   color: rgb(var(--v-theme-on-primary));
 }
 
 .login-remember__input:focus-visible + .login-remember__check {
-  outline: 2px solid rgba(var(--v-theme-primary), 0.55);
-  outline-offset: 3px;
+  outline: 2px solid rgba(var(--v-theme-primary), 0.58);
+  outline-offset: 2px;
 }
 
 .login-submit-row {
@@ -1014,24 +1251,29 @@ onUnmounted(() => {
 
 .login-submit {
   border: 0;
-  border-radius: 8px !important;
+  border-radius: 10px !important;
   background: rgb(var(--v-theme-primary)) !important;
-  block-size: 42px !important;
-  inline-size: 100%;
-  box-shadow: none !important;
+  block-size: 44px !important;
+  min-block-size: 44px !important;
+  inline-size: 100% !important;
+  box-shadow: var(--mp-primary-btn-shadow) !important;
   color: rgb(var(--v-theme-on-primary)) !important;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 0.9rem !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.03em;
   transition:
-    opacity 150ms ease,
-    transform 150ms ease;
+    box-shadow 160ms var(--mp-motion-ease-standard),
+    filter 160ms var(--mp-motion-ease-standard),
+    transform 140ms var(--mp-motion-ease-standard);
 }
 
 .login-submit:not(.v-btn--disabled):not(.v-btn--loading):hover {
-  opacity: 0.94;
+  box-shadow: var(--mp-primary-btn-hover-shadow) !important;
+  filter: brightness(1.05);
 }
 
 .login-submit:not(.v-btn--disabled):not(.v-btn--loading):active {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.24) !important;
   transform: translateY(1px);
 }
 
@@ -1045,149 +1287,82 @@ onUnmounted(() => {
   line-height: 1;
 }
 
-/* ===================== 卡片主体 ===================== */
-.login-body {
-  padding-inline: 0 !important;
-  padding-block: 10px !important;
-}
-
-/* 原生登录输入框：保留标准 input DOM，实色哑光边框。 */
-.native-login-field {
-  position: relative;
-  display: flex;
-  overflow: hidden;
-  align-items: center;
-  border: 1px solid var(--mp-border-card);
-  border-radius: 8px;
-  background: var(--mp-canvas-bg);
-  block-size: 46px;
-  box-shadow: none;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.native-login-field:hover {
-  border-color: var(--mp-border-hover);
-}
-
-.native-login-field:focus-within {
-  border-color: rgb(var(--v-theme-primary));
-  box-shadow: 0 0 0 2px rgba(var(--v-theme-primary), 0.14);
-}
-
-.native-login-field__icon {
-  color: rgba(var(--v-theme-on-surface), 0.54);
-}
-
-.native-login-field__input {
-  position: relative;
-  z-index: 1;
-  display: block;
-  border: 0;
-  appearance: none;
-  background: transparent;
-  block-size: 44px;
-  color: rgb(var(--v-theme-on-surface));
-  font: inherit;
-  font-size: 0.925rem;
-  inline-size: 100%;
-  line-height: 1.5;
-  outline: none;
-  padding-block: 0;
-  padding-inline: 44px 14px;
-}
-
-.native-login-field__input::placeholder {
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  opacity: 1;
-}
-
-.native-login-field--password .native-login-field__input {
-  padding-inline-end: 46px;
-}
-
-.native-login-field__input:-webkit-autofill,
-.native-login-field__input:-webkit-autofill:hover,
-.native-login-field__input:-webkit-autofill:focus {
-  -webkit-text-fill-color: rgb(var(--v-theme-on-surface));
-  caret-color: rgb(var(--v-theme-on-surface));
-  transition: background-color 9999s ease-in-out 0s;
-}
-
-.native-login-field__toggle {
-  position: absolute;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  block-size: 34px;
-  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
-  cursor: pointer;
-  inline-size: 34px;
-  inset-block-start: 5px;
-  inset-inline-end: 5px;
-  padding: 0;
-  transition:
-    background 150ms ease,
-    color 150ms ease;
-}
-
-.native-login-field__toggle:hover,
-.native-login-field__toggle:focus-visible {
-  background: rgba(var(--v-theme-on-surface), 0.06);
-  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
-  outline: none;
-}
-
-/* Passkey 按钮 */
-.passkey-btn {
-  border-radius: 8px;
-  font-weight: 500;
-}
-
-/* 插件认证按钮 */
-.plugin-auth-btn {
-  border-radius: 8px !important;
-  font-weight: 500;
-}
-
 /* or 分隔线 */
 .or-divider {
   position: relative;
   display: flex;
   align-items: center;
+  margin-block: 18px 16px;
   text-align: center;
 
   &::before,
   &::after {
     flex: 1;
-    border-block-end: 1px solid var(--mp-border-card);
+    border-block-end: 1px solid var(--mp-hairline);
     content: '';
   }
 
   .or-divider-text {
-    color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+    color: rgba(var(--v-theme-on-surface), 0.5);
     font-size: 0.72rem;
     font-weight: 600;
     letter-spacing: 0.1em;
-    padding-inline: 16px;
+    padding-inline: 14px;
     text-transform: uppercase;
     white-space: nowrap;
   }
 }
 
-/* 错误提示 */
-.login-alert {
-  border-radius: 8px;
+.login-alt-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  inline-size: 100%;
 }
 
-/* 浅色主题下 passkey 按钮保持绿色辨识度 */
-:deep(.v-theme--light) .passkey-btn.v-btn--variant-tonal {
-  color: rgb(var(--v-theme-success)) !important;
+/* Passkey 与插件认证次操作按钮：强制全宽对齐主按钮并具备清晰细描边触感 */
+.passkey-btn,
+.plugin-auth-btn {
+  display: inline-flex !important;
+  flex: none !important;
+  border: 1px solid var(--mp-border-card) !important;
+  border-radius: 10px !important;
+  block-size: 42px !important;
+  inline-size: 100% !important;
+  min-block-size: 42px !important;
+  min-inline-size: 100% !important;
+  font-size: 0.875rem !important;
+  font-weight: 600 !important;
+  transition:
+    background-color 160ms var(--mp-motion-ease-standard),
+    border-color 160ms var(--mp-motion-ease-standard),
+    transform 140ms var(--mp-motion-ease-standard);
+}
+
+.passkey-btn {
+  border-color: rgba(var(--v-theme-success), 0.24) !important;
+}
+
+.passkey-btn:not(.v-btn--disabled):hover {
+  border-color: rgba(var(--v-theme-success), 0.42) !important;
+}
+
+.plugin-auth-btn {
+  border-color: rgba(var(--v-theme-primary), 0.24) !important;
+}
+
+.plugin-auth-btn:not(.v-btn--disabled):hover {
+  border-color: rgba(var(--v-theme-primary), 0.42) !important;
+}
+
+/* 错误提示 */
+.login-alert {
+  border-radius: 10px;
+}
+
+/* 浅色主题下 passkey 按钮保持绿色高对比辨识度 */
+.login-root[data-login-visual-profile='light'] .passkey-btn.v-btn--variant-tonal {
+  color: #15803d !important;
 }
 
 /* ===================== 入场动画 ===================== */
@@ -1198,12 +1373,12 @@ onUnmounted(() => {
 @keyframes login-enter {
   0% {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(10px) scale(0.992);
   }
 
   100% {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -1213,7 +1388,9 @@ onUnmounted(() => {
     animation: none !important;
   }
 
-  .login-submit {
+  .login-submit,
+  .passkey-btn,
+  .plugin-auth-btn {
     transition: none !important;
   }
 }
@@ -1227,26 +1404,32 @@ onUnmounted(() => {
 /* ===================== 小屏适配 ===================== */
 @media (width <= 600px) {
   .login-root {
-    padding-block: calc(env(safe-area-inset-top, 0px) + 16px) calc(env(safe-area-inset-bottom, 0px) + 20px);
+    padding-block: calc(env(safe-area-inset-top, 0px) + 18px) calc(env(safe-area-inset-bottom, 0px) + 22px);
   }
 
   .auth-wrapper {
-    padding-inline: 12px;
+    padding-inline: 14px;
   }
 
   .login-card {
-    border-radius: 12px !important;
-    padding: 1.25rem !important;
+    border-radius: 14px !important;
+    padding: 24px 20px 22px !important;
   }
 
   .login-brand {
-    gap: 0.5rem;
-    margin-block-end: 1.2rem;
+    gap: 0.65rem;
+    margin-block-end: 1.35rem;
+  }
+
+  .login-brand__mark-shell {
+    border-radius: 12px;
+    block-size: 48px;
+    inline-size: 48px;
   }
 
   .login-brand__mark {
-    block-size: 2.6rem;
-    inline-size: 2.6rem;
+    block-size: 1.7rem;
+    inline-size: 1.7rem;
   }
 
   .native-login-field {
@@ -1259,13 +1442,20 @@ onUnmounted(() => {
   }
 
   .login-submit {
+    block-size: 42px !important;
+    min-block-size: 42px !important;
+  }
+
+  .passkey-btn,
+  .plugin-auth-btn {
     block-size: 40px !important;
+    min-block-size: 40px !important;
   }
 }
 
 @media (width <= 480px) and (height <= 600px) {
   .login-card {
-    padding-block: 0.85rem !important;
+    padding-block: 16px !important;
   }
 }
 </style>

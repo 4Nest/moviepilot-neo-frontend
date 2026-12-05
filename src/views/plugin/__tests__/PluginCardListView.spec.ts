@@ -292,12 +292,14 @@ const NoDataFoundStub = defineComponent({
   template: '<section aria-label="插件空态">{{ errorTitle }} {{ errorDescription }}<slot name="button" /></section>',
 })
 
+let infiniteScrollInstanceSeed = 0
 const InfiniteScrollStub = defineComponent({
   name: 'VInfiniteScroll',
   emits: ['load'],
   setup(_props, { emit, slots }) {
+    const instanceId = ++infiniteScrollInstanceSeed
     return () =>
-      h('section', [
+      h('section', { 'data-scroll-instance': String(instanceId) }, [
         slots.default?.(),
         h('button', { onClick: () => emit('load', { done: mocks.infiniteDone }), type: 'button' }, 'load-more-market'),
       ])
@@ -311,12 +313,23 @@ const FieldStub = defineComponent({
   emits: ['keyup', 'update:modelValue'],
   setup(props, { emit }) {
     return () =>
-      h('input', {
-        'aria-label': props.label || props.placeholder,
-        value: props.modelValue,
-        onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value),
-        onKeyup: (event: KeyboardEvent) => emit('keyup', event),
-      })
+      h('div', [
+        h('input', {
+          'aria-label': props.label || props.placeholder,
+          value: props.modelValue ?? '',
+          onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value),
+          onKeyup: (event: KeyboardEvent) => emit('keyup', event),
+        }),
+        h(
+          'button',
+          {
+            'aria-label': `clear-${props.label || props.placeholder}`,
+            type: 'button',
+            onClick: () => emit('update:modelValue', null),
+          },
+          '清空',
+        ),
+      ])
   },
 })
 
@@ -1003,6 +1016,56 @@ describe('PluginCardListView market filtering and pagination', () => {
     marketFilterButton.action()
     await nextTick()
     expect(screen.queryByRole('group', { name: '仓库' })).not.toBeInTheDocument()
+    await waitForRequestsToFinish()
+  })
+
+  it('sorts add_time descending (newest first), resets VInfiniteScroll key after filter changes, and handles clearable null values', async () => {
+    const market = Array.from({ length: 24 }, (_, index) =>
+      createPlugin({
+        add_time: 1000 + index * 10,
+        id: `TimePlugin-${index}`,
+        plugin_name: index === 23 ? '最新上架插件' : index === 0 ? '最早历史插件' : `时序插件 ${index}`,
+      }),
+    )
+    await renderList({
+      market: () => market,
+      statistic: () => Object.fromEntries(market.map(plugin => [plugin.id, 1])),
+    })
+
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="market-"]')).toHaveLength(20))
+    getHeaderConfig().modelValue.value = 'market'
+    await nextTick()
+
+    const marketFilterButton = getHeaderConfig().appendButtons.find(button => button.dataAttr === 'market-filter-btn')
+    if (!marketFilterButton?.action) throw new Error('未注册市场过滤操作')
+    marketFilterButton.action()
+    await nextTick()
+
+    // 切换到「最新发布」排序（add_time），最新上架的插件应排在第 1 位（降序）
+    const beforeSortInstance = document.querySelector('[data-scroll-instance]')?.getAttribute('data-scroll-instance')
+    await fireEvent.click(screen.getByRole('button', { name: '最新发布' }))
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid^="market-"]')).toHaveTextContent('market:最新上架插件'),
+    )
+    const afterSortInstance = document.querySelector('[data-scroll-instance]')?.getAttribute('data-scroll-instance')
+    expect(Number(afterSortInstance)).toBeGreaterThan(Number(beforeSortInstance))
+
+    // 筛选仅剩 1 条后触发加载达到 empty，再用 clearable(null) 清空筛选，应重建 VInfiniteScroll 并可正常翻页加载剩余条目
+    const nameInput = screen.getByRole('textbox', { name: '名称' })
+    await fireEvent.update(nameInput, '最新上架')
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="market-"]')).toHaveLength(1))
+    await fireEvent.click(screen.getByRole('button', { name: 'load-more-market' }))
+    expect(mocks.infiniteDone).toHaveBeenLastCalledWith('empty')
+
+    const instanceBeforeClear = document.querySelector('[data-scroll-instance]')?.getAttribute('data-scroll-instance')
+    await fireEvent.click(screen.getByRole('button', { name: 'clear-名称' }))
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="market-"]')).toHaveLength(20))
+    const instanceAfterClear = document.querySelector('[data-scroll-instance]')?.getAttribute('data-scroll-instance')
+    expect(Number(instanceAfterClear)).toBeGreaterThan(Number(instanceBeforeClear))
+
+    await fireEvent.click(screen.getByRole('button', { name: 'load-more-market' }))
+    await waitFor(() => expect(document.querySelectorAll('[data-testid^="market-"]')).toHaveLength(24))
+    expect(mocks.infiniteDone).toHaveBeenLastCalledWith('ok')
     await waitForRequestsToFinish()
   })
 })

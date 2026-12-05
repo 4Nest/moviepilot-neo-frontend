@@ -259,4 +259,24 @@ describe('VerticalNavLayout sidebar collapse (rail mode)', () => {
     expect(defaultLayoutScss).toContain('.layout-app-mode & .footer-content-container')
     expect(defaultLayoutScss).toContain('calc(5.25rem + env(safe-area-inset-bottom, 0px))')
   })
+
+  it('applies semantic content width classes from route meta (default, focused, wide)', async () => {
+    mocks.routeMock.meta = {}
+    const defaultWrapper = mountLayout()
+    await nextTick()
+    expect(defaultWrapper.find('.layout-wrapper').classes()).toContain('layout-content-default')
+    defaultWrapper.unmount()
+
+    mocks.routeMock.meta = { contentWidth: 'focused' }
+    const focusedWrapper = mountLayout()
+    await nextTick()
+    expect(focusedWrapper.find('.layout-wrapper').classes()).toContain('layout-content-focused')
+    focusedWrapper.unmount()
+
+    mocks.routeMock.meta = { contentWidth: 'wide' }
+    const wideWrapper = mountLayout()
+    await nextTick()
+    expect(wideWrapper.find('.layout-wrapper').classes()).toContain('layout-content-wide')
+    wideWrapper.unmount()
+  })
 })

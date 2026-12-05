@@ -370,7 +370,7 @@ describe('TorrentCard display and interactions', () => {
     })
 
     moreDialog.events.detail(alternative)
-    expect(open).toHaveBeenCalledWith(alternative.torrent_info.page_url, '_blank')
+    expect(open).toHaveBeenCalledWith(alternative.torrent_info.page_url, '_blank', 'noopener,noreferrer')
     expect(container.querySelector('.torrent-card')).toBeInTheDocument()
   })
 
@@ -381,7 +381,7 @@ describe('TorrentCard display and interactions', () => {
 
     await fireEvent.click(getDetailButton(container))
 
-    expect(open).toHaveBeenCalledWith(context.torrent_info.page_url, '_blank')
+    expect(open).toHaveBeenCalledWith(context.torrent_info.page_url, '_blank', 'noopener,noreferrer')
     expect(mocks.openSharedDialog).not.toHaveBeenCalled()
   })
 })

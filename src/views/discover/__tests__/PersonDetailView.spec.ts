@@ -160,4 +160,35 @@ describe('PersonDetailView', () => {
     expect(container.querySelector('.person-story-block')).not.toBeInTheDocument()
     expect(container.querySelector('[role="button"][tabindex="-1"]')).not.toBeInTheDocument()
   })
+
+  it('guards against stale responses when switching personid and handles null payload safely (P1-17)', async () => {
+    let resolveFirst!: (value: unknown) => void
+    const firstPromise = new Promise(resolve => {
+      resolveFirst = resolve
+    })
+    mocks.apiGet
+      .mockReturnValueOnce(firstPromise)
+      .mockResolvedValueOnce({ id: 502, name: '最新人物' })
+      .mockResolvedValueOnce(null)
+
+    const view = await renderWithProviders(PersonDetailView, {
+      props: { personid: '501', source: 'themoviedb' },
+      global: { stubs: { MediaCardListView: MediaCardListViewStub } },
+    })
+
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('tmdb/person/501'))
+    await view.rerender({ personid: '502', source: 'themoviedb' })
+    expect(await screen.findByRole('heading', { name: '最新人物' })).toBeInTheDocument()
+
+    // 旧请求后到达不得覆盖最新人物
+    resolveFirst({ id: 501, name: '过期人物' })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(screen.getByRole('heading', { name: '最新人物' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '过期人物' })).not.toBeInTheDocument()
+
+    // 空响应安全进入空态而不抛出 TypeError
+    await view.rerender({ personid: '503', source: 'themoviedb' })
+    expect(await screen.findByText('出错啦！')).toBeInTheDocument()
+  })
 })

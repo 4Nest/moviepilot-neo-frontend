@@ -14,13 +14,17 @@ class RouteStateManager {
 
   // 保存当前路由
   saveCurrentRoute() {
-    const route = {
-      path: window.location.pathname,
-      search: window.location.search,
-      hash: window.location.hash,
-      timestamp: Date.now(),
+    try {
+      const route = {
+        path: window.location.pathname,
+        search: window.location.search,
+        hash: window.location.hash,
+        timestamp: Date.now(),
+      }
+      sessionStorage.setItem(this.STORAGE_KEY, JSON.stringify(route))
+    } catch {
+      // 忽略受限存储异常
     }
-    sessionStorage.setItem(this.STORAGE_KEY, JSON.stringify(route))
   }
 
   // 恢复路由
@@ -49,8 +53,9 @@ class RouteStateManager {
 
   // 初始化路由恢复
   init() {
-    // 监听路由变化，自动保存
+    // 监听历史栈与 HashHistory 路由变化，自动保存
     window.addEventListener('popstate', () => this.saveCurrentRoute())
+    window.addEventListener('hashchange', () => this.saveCurrentRoute())
 
     // 页面隐藏时保存
     document.addEventListener('visibilitychange', () => {
@@ -165,12 +170,20 @@ class StateRestore {
     }
   }
 
-  // 检查并恢复路由状态（不恢复标签页状态）
+  // 检查并恢复路由状态（兼容 Vue Router HashHistory，避免仅比对 pathname 导致冲突或错覆盖）
   private checkAndRestoreRoute() {
-    // 只恢复路由（如果当前路径与保存的不同）
     const savedRoute = this.route.restoreRoute()
-    if (savedRoute && savedRoute.path !== window.location.pathname) {
-      const fullPath = savedRoute.path + savedRoute.search + savedRoute.hash
+    const currentHash = window.location.hash || ''
+    const savedHash = typeof savedRoute?.hash === 'string' ? savedRoute.hash : ''
+    const isAtLandingHash = !currentHash || currentHash === '#' || currentHash === '#/'
+    const isRestorableHash = Boolean(
+      savedHash && savedHash !== '#' && savedHash !== '#/' && !savedHash.startsWith('#/login'),
+    )
+
+    if (savedRoute && isAtLandingHash && isRestorableHash && savedHash !== currentHash) {
+      const basePath = savedRoute.path || window.location.pathname
+      const baseSearch = savedRoute.search || ''
+      const fullPath = `${basePath}${baseSearch}${savedHash}`
       console.log('恢复路由:', fullPath)
       window.history.replaceState(null, '', fullPath)
     }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useToast } from 'vue-toastification'
 import router from '@/router'
-import api from '@/api'
+import api, { type ConnectionAwareRequestConfig } from '@/api'
 
 // 极简现代几何线性默认头像（深灰蓝圆底 + 柔和中性色人像轮廓）
 const DEFAULT_AVATAR_DATA_URI =
@@ -151,7 +151,11 @@ function closeRestartProgress() {
 // 检测服务状态
 async function checkServiceStatus(): Promise<boolean> {
   try {
-    const result: { [key: string]: any } = await api.get('system/ping', { timeout: 3000 })
+    const config: ConnectionAwareRequestConfig = {
+      timeout: 3000,
+      skipConnectionTracking: true,
+    }
+    const result: { [key: string]: any } = await api.get('system/ping', config)
     return result?.success === true
   } catch (error) {
     return false
@@ -543,7 +547,7 @@ function nativeProfilePanel(): NativePanelSource {
       title: t('user.helpDocs'),
       icon: 'mdi-help-circle-outline',
       invoke: () => {
-        window.open('https://github.com/4Nest/moviepilot-neo', '_blank')
+        window.open('https://github.com/4Nest/moviepilot-neo', '_blank', 'noopener,noreferrer')
       },
     },
     {
@@ -601,11 +605,12 @@ onMounted(() => {
   window.addEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeCustomizerSettingsChange)
 })
 
-// 组件卸载时清理轮询、延迟定时器与系统主题监听器
+// 组件卸载时清理轮询、延迟定时器、系统主题监听器与自定义 CSS
 onUnmounted(() => {
   clearRestartTimers()
   isRestarting.value = false
   closeRestartProgress()
+  removeCustomCssStyle()
   siteAuthDialogController?.close()
   customCssDialogController?.close()
   colorSchemeMediaQuery?.removeEventListener('change', handleSystemColorSchemeChange)
@@ -717,7 +722,13 @@ onUnmounted(() => {
           </VListItem>
 
           <!-- 👉 FAQ -->
-          <VListItem href="https://github.com/4Nest/moviepilot-neo" target="_blank" class="mb-1 rounded-lg" hover>
+          <VListItem
+            href="https://github.com/4Nest/moviepilot-neo"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="mb-1 rounded-lg"
+            hover
+          >
             <template #prepend>
               <VIcon icon="mdi-help-circle-outline" />
             </template>

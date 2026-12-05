@@ -191,4 +191,43 @@ describe('FileNavigator directory tree', () => {
     expect(wrapper.text()).not.toContain('local-dir')
     expect(wrapper.text()).toContain('cloud-dir')
   })
+
+  it('preserves Windows drive prefixes and ignores stale storage responses and mismatched items on storage switch', async () => {
+    let resolveOldStorage!: (value: FileItem[]) => void
+    const requestedPaths: string[] = []
+    const request = vi.fn().mockImplementation(({ data }: { data: FileItem }) => {
+      requestedPaths.push(`${data.storage}:${data.path}`)
+      if (data.storage === 'local' && data.path === '/') {
+        return new Promise<FileItem[]>(resolve => {
+          resolveOldStorage = resolve
+        })
+      }
+      if (data.storage === 'rclone' && data.path === '/') {
+        return Promise.resolve([{ name: 'remote-root', path: '/remote-root/', storage: 'rclone', type: 'dir' }])
+      }
+      return Promise.resolve([])
+    })
+
+    const wrapper = mountNavigator(request, { currentPath: 'C:\\Movies\\SciFi\\' })
+    await nextTick()
+
+    // 切换存储并传入旧存储的 items，旧 items 不应污染新存储缓存
+    await wrapper.setProps({
+      storage: 'rclone',
+      currentPath: '/',
+      items: [{ name: 'stale-local', path: '/stale-local/', storage: 'local', type: 'dir' }],
+    })
+    await nextTick()
+    await nextTick()
+
+    // 前一个存储的慢请求随后返回，应被代际守卫丢弃
+    resolveOldStorage([{ name: 'late-local', path: 'C:/Movies/', storage: 'local', type: 'dir' }])
+    await nextTick()
+    await nextTick()
+
+    expect(wrapper.text()).toContain('remote-root')
+    expect(wrapper.text()).not.toContain('late-local')
+    expect(wrapper.text()).not.toContain('stale-local')
+    expect(requestedPaths).not.toContain('local:/C:/Movies/')
+  })
 })

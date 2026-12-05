@@ -58,6 +58,9 @@ const isRefreshed = ref(false)
 
 // 只有成功取得合法表单响应时才允许展示空配置状态。
 const loadError = ref(false)
+// 联邦远程组件运行期渲染错误边界状态与重挂 key
+const remoteRenderError = ref<string | null>(null)
+const remoteRenderKey = ref(0)
 
 // 渲染模式: 'vuetify' 或 'vue'
 type PluginRenderMode = 'vue' | 'vuetify'
@@ -75,6 +78,9 @@ function isPluginRenderMode(value: unknown): value is PluginRenderMode {
   return value === 'vue' || value === 'vuetify'
 }
 
+// 记录异步加载阶段已由 useRetryableRemoteComponent 接管的错误，避免覆盖其内置重试 UI
+const asyncLoadErrors = new WeakSet<object>()
+
 // Vue 模式：动态加载的组件
 const dynamicComponent = useRetryableRemoteComponent(async () => {
   try {
@@ -88,16 +94,36 @@ const dynamicComponent = useRetryableRemoteComponent(async () => {
     // 直接返回加载的组件，无需再获取default
     return module
   } catch (error) {
+    if (error && typeof error === 'object') {
+      asyncLoadErrors.add(error)
+    }
     console.error('加载远程组件失败:', error)
     throw error
   }
 })
+
+// 捕获 Vue 联邦远程组件运行期错误，降级为可重试错误卡片而非弹窗白屏崩溃
+onErrorCaptured((error, _instance, info) => {
+  if (renderMode.value !== 'vue') return true
+  if (info === 'async component loader' || (error && typeof error === 'object' && asyncLoadErrors.has(error))) {
+    return false
+  }
+  console.error('插件配置远程组件渲染异常:', error)
+  remoteRenderError.value = error instanceof Error && error.message ? error.message : '插件配置界面渲染失败，请稍后重试'
+  return false
+})
+
+function retryRemoteComponent() {
+  remoteRenderError.value = null
+  remoteRenderKey.value += 1
+}
 
 //调用API读取UI和配置数据
 async function loadPluginUIData() {
   // 重置
   isRefreshed.value = false
   loadError.value = false
+  remoteRenderError.value = null
   pluginFormItems.value = []
   pluginConfigForm.value = {}
   renderMode.value = 'vuetify'
@@ -184,7 +210,7 @@ onBeforeMount(async () => {
 })
 </script>
 <template>
-  <VDialog scrollable :max-width="dialogMaxWidth" :fullscreen="!display.mdAndUp.value">
+  <VDialog scrollable :persistent="saving" :max-width="dialogMaxWidth" :fullscreen="!display.mdAndUp.value">
     <!-- Vuetify 渲染模式 -->
     <VCard v-if="renderMode === 'vuetify'" class="mp-dialog-card">
       <VCardItem class="mp-dialog-header">
@@ -245,10 +271,20 @@ onBeforeMount(async () => {
     </VCard>
     <!-- Vue 渲染模式 -->
     <VCard v-else-if="renderMode === 'vue'" class="plugin-vue-card">
-      <VDialogCloseBtn v-if="!display.mdAndUp.value" class="plugin-vue-fallback-close" @click="emit('close')" />
-      <VCardText class="pa-0">
+      <VDialogCloseBtn class="plugin-vue-fallback-close" :disabled="saving" @click="emit('close')" />
+      <VCardText v-if="remoteRenderError" class="mp-dialog-body" data-testid="remote-config-error-boundary">
+        <VAlert type="error" variant="tonal" title="插件配置渲染异常">
+          <div>{{ remoteRenderError }}</div>
+          <div class="d-flex align-center ga-2 mt-3">
+            <VBtn color="error" variant="tonal" size="small" @click="retryRemoteComponent">重试</VBtn>
+            <VBtn color="default" variant="text" size="small" @click="emit('close')">关闭</VBtn>
+          </div>
+        </VAlert>
+      </VCardText>
+      <VCardText v-else class="pa-0">
         <component
           :is="dynamicComponent"
+          :key="remoteRenderKey"
           :initial-config="pluginConfigForm"
           :api="api"
           :native-subscribe="nativeSubscribe"

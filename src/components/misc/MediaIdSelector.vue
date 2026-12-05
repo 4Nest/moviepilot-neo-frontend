@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import api from '@/api'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import type { MediaDataSource, MediaInfo } from '@/api/types'
 import { useI18n } from '@/composables/useChineseText'
 
@@ -52,9 +52,11 @@ function getW500Image(url = '') {
   return url.replace('original', 'w500')
 }
 
+const { fallbackImage } = useFallbackImage()
+
 function getPosterSrc(item: MediaSelectorItem) {
   const key = `${item.type || 'media'}-${item.id}`
-  if (!item.poster || failedPosters.value[key]) return noImage
+  if (!item.poster || failedPosters.value[key]) return fallbackImage.value
   return item.poster
 }
 

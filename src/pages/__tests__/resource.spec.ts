@@ -707,7 +707,7 @@ describe('resource page search flow', () => {
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => realNow.call(Date) + 11 * 60 * 1000)
     try {
       mocks.apiGet.mockResolvedValueOnce({ message: '静默刷新失败', success: false })
-      await expect(mocks.keepAliveRefresh()).rejects.toThrow('静默刷新失败')
+      await expect(mocks.keepAliveRefresh()).resolves.toBeUndefined()
       expect(screen.getByText('刷新前结果')).toBeInTheDocument()
 
       mocks.apiGet.mockResolvedValueOnce({ data: [], success: true })
@@ -770,7 +770,11 @@ describe('resource page search flow', () => {
     expect(mocks.openSharedDialog).toHaveBeenCalledWith(
       expect.any(Object),
       { torrents: [first.torrent_info, second.torrent_info] },
-      { done: expect.any(Function), error: expect.any(Function) },
+      expect.objectContaining({
+        close: expect.any(Function),
+        done: expect.any(Function),
+        error: expect.any(Function),
+      }),
       { closeOn: ['close', 'done', 'error'] },
     )
 
@@ -1120,5 +1124,116 @@ describe('resource page search flow', () => {
     await latestEventSource(2)
 
     expect(screen.getByText(/关键词:\s*tmdb:42/)).toBeInTheDocument()
+  })
+
+  it('ignores route query changes outside /resource, aborts SSE on deactivate, and does not wipe target route query', async () => {
+    const KeepAliveHarness = defineComponent({
+      components: { ResourcePage },
+      setup() {
+        const active = ref(true)
+        return { active }
+      },
+      template: `
+        <button type="button" @click="active = false">停用资源页</button>
+        <KeepAlive><ResourcePage v-if="active" /></KeepAlive>
+      `,
+    })
+    const rendered = await renderWithProviders(KeepAliveHarness, {
+      initialRoute: { path: '/resource', query: { keyword: '首轮搜索' } },
+      stubActions: false,
+      global: { stubs: pageStubs },
+    })
+    const firstSource = await latestEventSource(1)
+
+    await rendered.router.push({ path: '/subscribe-share', query: { keyword: '跨页关键词' } })
+    await flushAsyncWork()
+    expect(EventSourceFake.instances).toHaveLength(1)
+
+    // 停用资源页应中止在途 SSE，且保留目标路由参数
+    await fireEvent.click(screen.getByRole('button', { name: '停用资源页' }))
+    expect(firstSource.closed).toBe(true)
+
+    await rendered.router.push({ path: '/media', query: { mediaid: 'tmdb:999' } })
+    firstSource.message({ type: 'done', items: [] })
+    firstSource.fail()
+    await flushAsyncWork()
+    expect(rendered.router.currentRoute.value.path).toBe('/media')
+    expect(rendered.router.currentRoute.value.query).toEqual({ mediaid: 'tmdb:999' })
+  })
+
+  it('handles single-item batch done payloads of string or array without TypeError and prunes hidden selections on filter/view change', async () => {
+    localStorage.setItem('MPTorrentsViewType', 'card')
+    const torrentA = createTorrent({ name: '媒体A', title: '资源A', site: 'Site A', pageUrl: 'https://example.test/a' })
+    torrentA.torrent_info.enclosure = 'https://example.test/a.torrent'
+    const torrentB = createTorrent({ name: '媒体B', title: '资源B', site: 'Site B', pageUrl: 'https://example.test/b' })
+    torrentB.torrent_info.enclosure = 'https://example.test/b.torrent'
+
+    await renderResource({ path: '/resource', query: { keyword: '裁剪勾选' } })
+    finishStream(await latestEventSource(), [torrentA, torrentB])
+
+    await waitFor(() => expect(fabButton('批量选择')).toBeInTheDocument())
+    await fireEvent.click(fabButton('批量选择'))
+    await fireEvent.click(await screen.findByText('资源A'))
+    await fireEvent.click(screen.getByText('资源B'))
+    expect(fabButton('批量下载（2）')).toBeInTheDocument()
+
+    // 筛选仅保留 Site A，不可见的资源B应被同步裁剪出已选列表
+    await fireEvent.click(screen.getByRole('button', { name: '筛选 Site A' }))
+    await waitFor(() => expect(fabButton('批量下载（1）')).toBeInTheDocument())
+
+    mocks.openSharedDialog.mockClear()
+    await fireEvent.click(fabButton('批量下载（1）'))
+    expect(mocks.openSharedDialog).toHaveBeenCalledWith(
+      expect.any(Object),
+      { torrents: [torrentA.torrent_info] },
+      expect.any(Object),
+      expect.any(Object),
+    )
+
+    // 单条 done 返回字符串或数组均不应抛出 TypeError
+    const doneCallback = mocks.openSharedDialog.mock.calls[0][2].done as (payload: unknown) => void
+    expect(() => doneCallback('https://example.test/a.torrent')).not.toThrow()
+    await waitFor(() => expect(fabButton('批量选择')).toBeInTheDocument())
+  })
+
+  it('does not trigger unhandled rejection when stream and fallback both fail', async () => {
+    const unhandled = vi.fn()
+    window.addEventListener('unhandledrejection', unhandled)
+    mocks.apiGet.mockResolvedValueOnce({ success: false, message: '未搜索到任何资源' })
+    try {
+      await renderResource({ path: '/resource', query: { keyword: '无结果异常' } })
+      const source = await latestEventSource()
+      source.fail()
+      expect(await screen.findByTestId('no-data')).toBeInTheDocument()
+      await flushAsyncWork()
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('unhandledrejection', unhandled)
+    }
+  })
+
+  it('renders rejected items progressively in batches with a load-more button', async () => {
+    const manyRejected = Array.from({ length: 30 }, (_, index) => {
+      const item = createRejectedItem()
+      item.context.torrent_info.title = `过滤种子-${index + 1}`
+      item.context.torrent_info.page_url = `https://example.test/rejected-${index + 1}`
+      return item
+    })
+    await renderResource({ path: '/resource', query: { keyword: '大批量过滤' } })
+    const source = await latestEventSource()
+    source.message({
+      type: 'done',
+      diagnostics: createSearchDiagnostics(),
+      rejected_items: manyRejected,
+    })
+    source.fail()
+
+    await fireEvent.click(await screen.findByRole('button', { name: '显示过滤' }))
+    expect(screen.getAllByTestId('rejected-torrent-card')).toHaveLength(24)
+
+    const loadMoreBtn = screen.getByRole('button', { name: /加载更多.*6/ })
+    await fireEvent.click(loadMoreBtn)
+    expect(screen.getAllByTestId('rejected-torrent-card')).toHaveLength(30)
+    expect(screen.queryByRole('button', { name: /加载更多/ })).not.toBeInTheDocument()
   })
 })

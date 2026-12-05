@@ -233,4 +233,129 @@ describe('SubscribeAutoFillSetting', () => {
       expect(siteCallsAfter).toBeGreaterThan(siteCallsBefore)
     })
   })
+
+  it('disables browser autofill and surfaces custom option values in rule dialog', async () => {
+    mockApi([{ ...storedRules[0], resolution: '4K', effect: 'HDRVivid' }])
+    await renderWithProviders(SubscribeAutoFillSetting)
+
+    await fireEvent.click(await screen.findByTestId('category-rule'))
+    const includeInput = await screen.findByLabelText('包含')
+    expect(includeInput).toHaveAttribute('autocomplete', 'off')
+    expect(screen.getByLabelText('排除')).toHaveAttribute('autocomplete', 'off')
+    expect(document.querySelector('.auto-fill-dialog__form')).toHaveAttribute('autocomplete', 'off')
+    expect(document.body.textContent).toContain('4K（自定义）')
+    expect(document.body.textContent).toContain('HDRVivid（自定义）')
+  })
+
+  it('surfaces invalid categories/filter_groups, custom enums/downloaders, non-RssSites names, trimmed values, and anti-autofill attributes in cards and dialog', async () => {
+    mocks.apiGet.mockImplementation((url: string) => {
+      const responses: Record<string, unknown> = {
+        'system/setting/SubscribeCategoryRules': {
+          success: true,
+          data: {
+            value: [
+              {
+                id: 'r-dirty',
+                enabled: true,
+                type: '电视剧',
+                categories: ['日番', '已删旧分类', ''],
+                resolution: ' 4K ',
+                quality: ' BDRip ',
+                effect: ' HDRVivid ',
+                downloader: ' deleted-qb ',
+                sites: ['3', 5, null, 999],
+                filter_groups: [' 日番规则 ', '', null, '已删规则组'],
+              },
+            ],
+          },
+        },
+        'system/setting/SubscribeDownloadBackfill': { success: true, data: { value: [] } },
+        'media/category/config': { success: true, data: { movie: { 动画电影: {} }, tv: { 日番: {}, 国漫: {} } } },
+        'site/rss': [{ id: 3, name: '观众', is_active: true }],
+        'site/': [
+          { id: 3, name: '观众', is_active: true },
+          { id: 5, name: '非RSS启用站', is_active: true },
+        ],
+        'system/setting/UserFilterRuleGroups': { success: true, data: { value: [{ name: '日番规则' }] } },
+        'download/clients': [{ name: 'qb' }],
+        'system/setting/public/Directories': { success: true, data: { value: [] } },
+      }
+      return Promise.resolve(responses[url])
+    })
+    mocks.apiPost.mockResolvedValue({ success: true })
+
+    await renderWithProviders(SubscribeAutoFillSetting)
+
+    // 规则卡片同步标注失效分类、失效规则组、自定义枚举/下载器，并展示非 RssSites 启用站点原名、过滤 null
+    const card = await screen.findByTestId('category-rule')
+    await waitFor(() => {
+      expect(card.textContent).toContain('日番、已删旧分类（已失效）')
+      expect(card.textContent).toContain('4K（自定义）')
+      expect(card.textContent).toContain('BDRip（自定义）')
+      expect(card.textContent).toContain('HDRVivid（自定义）')
+      expect(card.textContent).toContain('deleted-qb（自定义）')
+      expect(card.textContent).toContain('已删规则组（已失效）')
+      expect(card.textContent).toContain('观众')
+      expect(card.textContent).toContain('非RSS启用站')
+      expect(card.textContent).toContain('已停用/移除站点 #999')
+    })
+    expect(card.textContent).not.toContain('观众（已停用）')
+    expect(card.textContent).not.toContain('#null')
+
+    // 打开编辑弹窗：失效分类/规则组与自定义选项准确回显，且表单及控件全部补齐防自动填充属性与非语义 name
+    await fireEvent.click(card)
+    const form = (await waitFor(() => document.querySelector('.auto-fill-dialog__form'))) as HTMLFormElement
+    expect(form).toHaveAttribute('autocomplete', 'off')
+    expect(form).toHaveAttribute('data-1p-ignore')
+    expect(form).toHaveAttribute('data-lpignore', 'true')
+    expect(form).toHaveAttribute('data-bwignore', 'true')
+    expect(form).toHaveAttribute('data-form-type', 'other')
+
+    expect(document.body.textContent).toContain('已删旧分类（已失效）')
+    expect(document.body.textContent).toContain('已删规则组（已失效）')
+    expect(document.body.textContent).toContain('deleted-qb（自定义）')
+
+    for (const [label, expectedName] of [
+      ['包含', 'mp-autofill-include'],
+      ['排除', 'mp-autofill-exclude'],
+      ['保存路径', 'mp-autofill-save-path'],
+    ] as const) {
+      const input = screen.getByLabelText(label)
+      expect(input).toHaveAttribute('autocomplete', 'off')
+      expect(input).toHaveAttribute('name', expectedName)
+    }
+
+    for (const expectedName of [
+      'mp-autofill-type',
+      'mp-autofill-categories',
+      'mp-autofill-resolution',
+      'mp-autofill-quality',
+      'mp-autofill-effect',
+      'mp-autofill-sites',
+      'mp-autofill-filter-groups',
+      'mp-autofill-downloader',
+    ]) {
+      const controlInput = form.querySelector<HTMLInputElement>(`input[name="${expectedName}"]`)
+      expect(controlInput).not.toBeNull()
+      expect(controlInput).toHaveAttribute('autocomplete', 'off')
+    }
+
+    // 确认保存时，脏数组与带空格枚举被干净规范化提交
+    await fireEvent.click(screen.getByRole('button', { name: /确认/ }))
+    await waitFor(() => expect(postedRules()).toBeDefined())
+    expect(postedRules()).toEqual([
+      {
+        id: 'r-dirty',
+        enabled: true,
+        type: '电视剧',
+        categories: ['日番', '已删旧分类'],
+        resolution: '4K',
+        quality: 'BDRip',
+        effect: 'HDRVivid',
+        downloader: 'deleted-qb',
+        sites: [3, 5, 999],
+        filter_groups: ['日番规则', '已删规则组'],
+      },
+    ])
+  })
 })

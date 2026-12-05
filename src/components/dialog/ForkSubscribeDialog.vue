@@ -382,7 +382,15 @@ onUnmounted(() => {
           @keydown.enter.prevent="viewMediaDetail"
           @keydown.space.prevent="viewMediaDetail"
         >
-          <VImg v-if="hasPoster" :src="posterUrl" aspect-ratio="2/3" cover @error="posterLoadFailed = true">
+          <VImg
+            v-if="hasPoster"
+            :src="posterUrl"
+            width="100%"
+            height="100%"
+            class="h-100 w-100"
+            cover
+            @error="posterLoadFailed = true"
+          >
             <template #placeholder>
               <VSkeletonLoader class="h-100 w-100" />
             </template>
@@ -563,7 +571,7 @@ onUnmounted(() => {
   border-radius: 14px !important;
 }
 
-/* ===== 顶部克制氛围底图（向下自然消融至表面底色） ===== */
+/* ===== 顶部克制氛围底图（通过透明遮罩平滑消融进任意表面底色，无色差断层） ===== */
 .share-backdrop {
   position: absolute;
   z-index: 0;
@@ -571,6 +579,8 @@ onUnmounted(() => {
   block-size: 13.5rem;
   inset-block-start: 0;
   inset-inline: 0;
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.42) 56%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.42) 56%, transparent 100%);
   pointer-events: none;
 }
 
@@ -586,12 +596,7 @@ onUnmounted(() => {
 
 .share-backdrop__scrim {
   position: absolute;
-  background: linear-gradient(
-    180deg,
-    rgba(var(--v-theme-surface), 0.18) 0%,
-    rgba(var(--v-theme-surface), 0.76) 65%,
-    rgb(var(--v-theme-surface)) 100%
-  );
+  background: transparent;
   inset: 0;
 }
 
@@ -601,7 +606,7 @@ onUnmounted(() => {
   z-index: 1;
   display: flex;
   flex-shrink: 0;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 1.25rem;
   padding-block: 1.375rem 1.125rem;
   padding-inline: 1.375rem;

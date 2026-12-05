@@ -20,11 +20,11 @@ const legacyDarkThemes = new Set(['glass', 'purple', 'transparent'])
 
 export const themeRootPalettes: Record<ResolvedThemeName, ThemeRootPalette> = {
   light: {
-    background: '#F1F2F6',
+    background: '#ECEEF4',
     primary: '#6E5DCF',
   },
   dark: {
-    background: '#16171D',
+    background: '#12141A',
     primary: '#8B7CF6',
   },
 }

@@ -8,6 +8,7 @@ import { getCachedSiteIcon } from '@/utils/siteIconCache'
 import { downloadedTorrentMap, markTorrentDownloaded } from '@/utils/torrentDownloadCache'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { getTorrentPromotionKind, type TorrentPromotionKind } from '@/utils/torrent'
+import { openSafeExternalUrl } from '@/utils/safeUrl'
 
 const AddDownloadDialog = defineAsyncComponent(() => import('../dialog/AddDownloadDialog.vue'))
 const TorrentMoreSourcesDialog = defineAsyncComponent(() => import('../dialog/TorrentMoreSourcesDialog.vue'))
@@ -111,9 +112,7 @@ function handleCardClick() {
 // 打开种子详情页面
 function openTorrentDetail(item: Context | null = null) {
   const pageUrl = item && !isNullOrEmptyObject(item) ? item.torrent_info?.page_url : torrent.value?.page_url
-  if (pageUrl) {
-    window.open(pageUrl, '_blank')
-  }
+  openSafeExternalUrl(pageUrl)
 }
 
 /** 为已确认的促销选择样式，未知倍率不落入免费颜色。 */

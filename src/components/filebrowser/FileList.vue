@@ -14,6 +14,7 @@ import { useAvailableHeight } from '@/composables/useAvailableHeight'
 import { useKeepAliveRefresh, type KeepAliveRefreshContext } from '@/composables/useKeepAliveRefresh'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useRangeSelection } from '@/composables/useRangeSelection'
+import { isWindowsDrivePath } from './types'
 
 const FileRenameDialog = defineAsyncComponent(() => import('../dialog/FileRenameDialog.vue'))
 const MediaInfoDialog = defineAsyncComponent(() => import('../dialog/MediaInfoDialog.vue'))
@@ -30,8 +31,9 @@ const display = useDisplay()
 
 const { appMode } = usePWA()
 
-// 计算列表可用高度
-const { availableHeight: listAvailableHeight } = useAvailableHeight(100, 300)
+// 计算列表可用高度（扣除顶栏 52px + 子工具栏 48px + 底部呼吸留白，与左侧目录树底边严丝合缝对齐）
+const { availableHeight: listAvailableHeight } = useAvailableHeight(154, 320)
+const listScrollContainerRef = ref<{ $el?: HTMLElement } | HTMLElement | null>(null)
 
 // 输入参数
 const inProps = defineProps({
@@ -95,8 +97,21 @@ const progressValue = ref(0)
 // 内容列表
 const items = ref<FileItem[]>([])
 
-// 过滤条件
-const filter = ref('')
+// 过滤条件（Vuetify clearable 点击清除可能写入 null，统一通过 normalizedFilter 判空并归一为 ''）
+const filter = ref<string | null>('')
+
+const normalizedFilter = computed(() => filter.value ?? '')
+const isWildcardFilter = computed(() => normalizedFilter.value.includes('*') || normalizedFilter.value.includes('?'))
+
+function handleFilterUpdate(value: string | null) {
+  filter.value = value ?? ''
+}
+
+watch(filter, value => {
+  if (value === null || value === undefined) {
+    filter.value = ''
+  }
+})
 
 // 是否忽略大小写
 const ignoreCase = ref(true)
@@ -193,7 +208,7 @@ function globToRegex(pattern: string, flags: string = ''): RegExp {
 
 // 通用过滤
 const filteredItems = computed(() => {
-  const filterValue = filter.value
+  const filterValue = normalizedFilter.value
   if (!filterValue) {
     return items.value
   }
@@ -223,13 +238,29 @@ const files = computed(() => filteredItems.value.filter(item => item.type === 'f
 // 虚拟列表数据，保持引用稳定，避免模板内联展开数组导致虚拟列表重算。
 const displayItems = computed(() => [...dirs.value, ...files.value])
 
+// 当前可见列表项中的已选集合，确保筛选、切目录或重载后不操作不可见隐藏条目。
+const visibleSelectedItems = computed(() => {
+  if (!selected.value.length) return []
+  const visibleKeys = new Set(displayItems.value.map(item => getFileItemKey(item)))
+  return dedupeFileItems(selected.value).filter(item => visibleKeys.has(getFileItemKey(item)))
+})
+
+// 筛选条件、可见列表或目录内容变化时同步裁剪不可见已勾选项，杜绝隐藏项误删。
+watch(displayItems, nextVisibleItems => {
+  if (!selected.value.length) return
+  syncSelectedItems(nextVisibleItems)
+  if (!selected.value.length) {
+    rangeSelection.reset()
+  }
+})
+
 // 目录原始统计（不受筛选词影响）
 const totalDirCount = computed(() => items.value.filter(item => item.type === 'dir').length)
 const totalFileCount = computed(() => items.value.filter(item => item.type === 'file').length)
 
 // 子工具栏紧凑统计文案
 const listStatsText = computed(() => {
-  if (filter.value) {
+  if (normalizedFilter.value) {
     return `匹配 ${displayItems.value.length} / ${items.value.length} 项`
   }
   return `${totalDirCount.value} 个文件夹 · ${totalFileCount.value} 个文件`
@@ -237,16 +268,19 @@ const listStatsText = computed(() => {
 
 // 当前目录是否可返回上级
 const canGoUp = computed(() => {
-  const path = inProps.item.path || '/'
+  const path = (inProps.item.path || '/').replace(/\\/g, '/')
   return path.split('/').filter(Boolean).length > 0
 })
 
 // 从空目录状态返回上级目录
 function goToParentDirectory() {
-  const parts = (inProps.item.path || '/').split('/').filter(Boolean)
+  const rawPath = (inProps.item.path || '/').replace(/\\/g, '/')
+  const isWinDrive = isWindowsDrivePath(rawPath)
+  const parts = rawPath.split('/').filter(Boolean)
   if (parts.length === 0) return
   const parentParts = parts.slice(0, -1)
-  const parentPath = parentParts.length === 0 ? '/' : `/${parentParts.join('/')}/`
+  const parentPath =
+    parentParts.length === 0 ? '/' : isWinDrive ? `${parentParts.join('/')}/` : `/${parentParts.join('/')}/`
   emit('pathchanged', {
     storage: inProps.item.storage,
     type: 'dir',
@@ -349,6 +383,11 @@ const rangeSelection = useRangeSelection<FileItem>({
 // 是否文件
 const isFile = computed(() => inProps.item.type == 'file')
 
+// 列表主体舞台高度：目录态下锁定高度，切换路径/空目录/加载中全程 0px 塌陷
+const stageHeight = computed(() =>
+  Math.max(260, listAvailableHeight.value - (display.mdAndUp.value && !isFile.value ? 36 : 0)),
+)
+
 // 需要整理的文件项
 const transferItems = ref<FileItem[]>([])
 
@@ -413,7 +452,19 @@ async function list_files(context: KeepAliveRefreshContext = {}) {
     if (requestSeed !== listRequestSeed) return
 
     items.value = data
-    syncSelectedItems(data)
+    syncSelectedItems(displayItems.value)
+
+    // 非静默刷新（如切换目录）返回新数据后异步复位列表滚动条，避免阻塞 loading/refreshed 收口
+    if (!silentRefresh) {
+      void nextTick(() => {
+        const containerEl =
+          listScrollContainerRef.value instanceof HTMLElement
+            ? listScrollContainerRef.value
+            : listScrollContainerRef.value?.$el
+        const scrollEl = containerEl?.querySelector?.('.v-virtual-scroll') as HTMLElement | null
+        if (scrollEl) scrollEl.scrollTop = 0
+      })
+    }
 
     // 通知父组件文件列表更新
     emit('items-updated', items.value)
@@ -474,11 +525,24 @@ async function deleteItem(item: FileItem, confirm: boolean = true) {
 
 // 批量删除
 async function batchDelete() {
-  if (!selected.value.length) return
+  const selectedItems = visibleSelectedItems.value
+  if (!selectedItems.length) {
+    selected.value = []
+    return
+  }
+
+  const previewNames = selectedItems
+    .slice(0, 3)
+    .map(item => item.name)
+    .filter(Boolean)
+    .join('、')
+  const targetSummary = selectedItems.length > 3 ? `${previewNames} 等 ${selectedItems.length} 项` : previewNames
+  const baseConfirmContent = t('file.confirmBatchDelete', { count: selectedItems.length })
+  const confirmContent = targetSummary ? `${baseConfirmContent}（${targetSummary}）` : baseConfirmContent
 
   const confirmed = await createConfirm({
     title: t('common.confirm'),
-    content: t('file.confirmBatchDelete', { count: selected.value.length }),
+    content: confirmContent,
   })
 
   if (!confirmed) return
@@ -489,7 +553,6 @@ async function batchDelete() {
   emit('loading', true)
 
   try {
-    const selectedItems = dedupeFileItems(selected.value)
     const failedItems: FileItem[] = []
 
     // 删除选中的项目
@@ -717,7 +780,9 @@ function showTransfer(item: FileItem) {
 
 // 显示批量整理对话框
 function showBatchTransfer() {
-  transferItems.value = dedupeFileItems(selected.value)
+  const targets = visibleSelectedItems.value
+  if (!targets.length) return
+  transferItems.value = targets
   openTransferDialog()
 }
 
@@ -766,10 +831,13 @@ watch(
 // 监听item变化
 watch(
   () => inProps.item,
-  async () => {
-    // 清空列表
-    items.value = []
+  async (nextItem, prevItem) => {
+    // 仅在切换存储或目录/文件形态互换时清空旧列表；同存储下切换目录保留旧列表直至新数据到达，消除清空塌陷闪烁
+    if (prevItem && (nextItem?.storage !== prevItem?.storage || nextItem?.type !== prevItem?.type)) {
+      items.value = []
+    }
     selected.value = []
+    rangeSelection.reset()
     // 关闭弹窗
     nameTestResult.value = undefined
     // 重置菜单
@@ -901,7 +969,7 @@ function showScrape(item: FileItem) {
 
 // 打开批量手动刮削弹窗。
 function showBatchScrape() {
-  openScrapeDialog(dedupeFileItems(selected.value))
+  openScrapeDialog(visibleSelectedItems.value)
 }
 
 // 打开手动刮削弹窗，并将确认结果交给文件列表执行。
@@ -969,9 +1037,9 @@ onUnmounted(() => {
 
 <template>
   <div class="file-list-host">
-    <VCard class="d-flex flex-column w-full h-full file-list">
-      <!-- 清爽过滤与操作子工具栏 -->
-      <div v-if="!loading" class="file-subtoolbar">
+    <div class="d-flex flex-column w-full h-full file-list">
+      <!-- 常驻过滤与操作子工具栏：切路径全程保持挂载不闪烁 -->
+      <div class="file-subtoolbar">
         <div class="file-subtoolbar__left">
           <IconBtn
             v-if="display.mdAndUp.value"
@@ -986,15 +1054,16 @@ onUnmounted(() => {
 
           <VTextField
             v-if="!isFile"
-            v-model="filter"
+            :model-value="normalizedFilter"
+            @update:model-value="handleFilterUpdate"
             hide-details
             density="compact"
-            variant="solo-filled"
-            flat
+            variant="outlined"
+            single-line
             clearable
             :placeholder="t('file.filterPlaceholder')"
-            :prepend-inner-icon="filter.includes('*') || filter.includes('?') ? 'mdi-asterisk' : 'mdi-magnify'"
-            class="mp-search-field file-subtoolbar__filter"
+            :prepend-inner-icon="isWildcardFilter ? 'mdi-asterisk' : 'mdi-magnify'"
+            class="file-subtoolbar__filter"
           />
 
           <button
@@ -1056,8 +1125,8 @@ onUnmounted(() => {
           </VBtn>
 
           <!-- 批量操作按钮组 -->
-          <template v-if="selected.length > 0">
-            <span class="file-selected-badge">已选 {{ selected.length }} 项</span>
+          <template v-if="visibleSelectedItems.length > 0">
+            <span class="file-selected-badge">已选 {{ visibleSelectedItems.length }} 项</span>
             <VBtn
               size="small"
               variant="tonal"
@@ -1108,29 +1177,91 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <LoadingBanner v-if="loading" />
-      <!-- 单文件详情 -->
-      <VCardText v-else-if="isFile && !isImage && items.length > 0" class="file-detail-card">
-        <div class="file-detail-panel mp-well">
-          <div v-if="items[0]?.thumbnail" class="file-detail-thumb">
-            <VImg max-width="15rem" cover :src="items[0]?.thumbnail" class="rounded-lg border">
-              <template #placeholder>
-                <VSkeletonLoader class="object-cover w-full h-full" />
-              </template>
-            </VImg>
-          </div>
-          <div v-else class="file-detail-hero-icon" :class="getItemIconKindClass(items[0])">
-            <VIcon
-              v-if="inProps.icons && items[0]?.extension"
-              size="28"
-              :icon="inProps.icons[items[0].extension.toLowerCase()] || inProps.icons?.other"
-            />
-            <VIcon v-else size="28" icon="mdi-file-outline" />
-          </div>
+      <!-- 桌面端常驻 36px 结构化列头（目录态下切路径不消失重现） -->
+      <div v-if="display.mdAndUp.value && !isFile" class="file-list-header" data-testid="file-list-header">
+        <button
+          type="button"
+          class="file-list-header__cell file-list-header__name file-list-header__sort-btn"
+          :class="{ 'is-active': sort !== 'time' }"
+          data-testid="sort-header-name"
+          @click="selectSort('name')"
+        >
+          <span>名称</span>
+          <VIcon v-if="sort !== 'time'" icon="mdi-arrow-up" size="13" class="file-list-header__sort-icon" />
+        </button>
+        <span class="file-list-header__cell file-list-header__size">大小</span>
+        <button
+          type="button"
+          class="file-list-header__cell file-list-header__time file-list-header__sort-btn"
+          :class="{ 'is-active': sort === 'time' }"
+          data-testid="sort-header-time"
+          @click="selectSort('time')"
+        >
+          <span>修改时间</span>
+          <VIcon v-if="sort === 'time'" icon="mdi-arrow-up" size="13" class="file-list-header__sort-icon" />
+        </button>
+        <span class="file-list-header__cell file-list-header__actions">操作</span>
+      </div>
 
-          <div class="file-detail-title">{{ items[0]?.name }}</div>
+      <!-- 固定高度内容舞台：消除切路径 543px 塌陷与 LoadingBanner 闪屏 -->
+      <div
+        class="file-list-stage"
+        :class="{ 'is-reloading': loading && (dirs.length || files.length) }"
+        :style="{
+          height: `${stageHeight}px`,
+          maxHeight: `${stageHeight}px`,
+        }"
+      >
+        <!-- 单文件详情 -->
+        <div v-if="isFile && !isImage && items.length > 0" class="file-detail-card">
+          <div class="file-detail-panel mp-well">
+            <div v-if="items[0]?.thumbnail" class="file-detail-thumb">
+              <VImg max-width="15rem" cover :src="items[0]?.thumbnail" class="rounded-lg border">
+                <template #placeholder>
+                  <VSkeletonLoader class="object-cover w-full h-full" />
+                </template>
+              </VImg>
+            </div>
+            <div v-else class="file-detail-hero-icon" :class="getItemIconKindClass(items[0])">
+              <VIcon
+                v-if="inProps.icons && items[0]?.extension"
+                size="28"
+                :icon="inProps.icons[items[0].extension.toLowerCase()] || inProps.icons?.other"
+              />
+              <VIcon v-else size="28" icon="mdi-file-outline" />
+            </div>
 
-          <dl class="file-detail-meta" data-testid="file-detail-meta">
+            <div class="file-detail-title">{{ items[0]?.name }}</div>
+
+            <dl class="file-detail-meta" data-testid="file-detail-meta">
+              <div class="file-detail-meta__row">
+                <dt>文件名</dt>
+                <dd>{{ items[0]?.name || '—' }}</dd>
+              </div>
+              <div class="file-detail-meta__row">
+                <dt>{{ t('file.size') }}</dt>
+                <dd class="file-tabular">{{ items[0]?.size ? formatBytes(items[0].size) : '—' }}</dd>
+              </div>
+              <div class="file-detail-meta__row">
+                <dt>{{ t('file.modifyTime') }}</dt>
+                <dd class="file-tabular">
+                  {{ items[0]?.modify_time ? formatTime(items[0].modify_time) : '—' }}
+                </dd>
+              </div>
+              <div class="file-detail-meta__row">
+                <dt>完整路径</dt>
+                <dd>{{ items[0]?.path || inProps.item.path || '—' }}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <!-- 图片预览 -->
+        <div v-else-if="isFile && isImage && items.length > 0" class="file-image-preview">
+          <div class="file-image-preview__stage mp-well">
+            <VImg :src="currentImgLink" max-width="100%" max-height="100%" />
+          </div>
+          <dl class="file-detail-meta file-detail-meta--compact" data-testid="file-image-meta">
             <div class="file-detail-meta__row">
               <dt>文件名</dt>
               <dd>{{ items[0]?.name || '—' }}</dd>
@@ -1151,73 +1282,16 @@ onUnmounted(() => {
             </div>
           </dl>
         </div>
-      </VCardText>
 
-      <!-- 图片预览 -->
-      <VCardText v-else-if="isFile && isImage && items.length > 0" class="file-image-preview">
-        <div class="file-image-preview__stage mp-well">
-          <VImg :src="currentImgLink" max-width="100%" max-height="100%" />
-        </div>
-        <dl class="file-detail-meta file-detail-meta--compact" data-testid="file-image-meta">
-          <div class="file-detail-meta__row">
-            <dt>文件名</dt>
-            <dd>{{ items[0]?.name || '—' }}</dd>
-          </div>
-          <div class="file-detail-meta__row">
-            <dt>{{ t('file.size') }}</dt>
-            <dd class="file-tabular">{{ items[0]?.size ? formatBytes(items[0].size) : '—' }}</dd>
-          </div>
-          <div class="file-detail-meta__row">
-            <dt>{{ t('file.modifyTime') }}</dt>
-            <dd class="file-tabular">
-              {{ items[0]?.modify_time ? formatTime(items[0].modify_time) : '—' }}
-            </dd>
-          </div>
-          <div class="file-detail-meta__row">
-            <dt>完整路径</dt>
-            <dd>{{ items[0]?.path || inProps.item.path || '—' }}</dd>
-          </div>
-        </dl>
-      </VCardText>
-
-      <!-- 目录和文件列表 -->
-      <VCardText v-else-if="dirs.length || files.length" class="p-0 flex-grow-1 overflow-hidden d-flex flex-column">
-        <!-- 桌面端结构化列头 -->
-        <div v-if="display.mdAndUp.value" class="file-list-header" data-testid="file-list-header">
-          <button
-            type="button"
-            class="file-list-header__cell file-list-header__name file-list-header__sort-btn"
-            :class="{ 'is-active': sort !== 'time' }"
-            data-testid="sort-header-name"
-            @click="selectSort('name')"
-          >
-            <span>名称</span>
-            <VIcon v-if="sort !== 'time'" icon="mdi-arrow-up" size="13" class="file-list-header__sort-icon" />
-          </button>
-          <span class="file-list-header__cell file-list-header__size">大小</span>
-          <button
-            type="button"
-            class="file-list-header__cell file-list-header__time file-list-header__sort-btn"
-            :class="{ 'is-active': sort === 'time' }"
-            data-testid="sort-header-time"
-            @click="selectSort('time')"
-          >
-            <span>修改时间</span>
-            <VIcon v-if="sort === 'time'" icon="mdi-arrow-up" size="13" class="file-list-header__sort-icon" />
-          </button>
-          <span class="file-list-header__cell file-list-header__actions">操作</span>
-        </div>
-
+        <!-- 目录和文件列表 -->
         <VList
-          class="text-high-emphasis file-list-container py-1"
-          :style="{
-            height: `${Math.max(240, listAvailableHeight - (display.mdAndUp.value ? 32 : 0))}px`,
-            maxHeight: `${Math.max(240, listAvailableHeight - (display.mdAndUp.value ? 32 : 0))}px`,
-          }"
+          v-else-if="dirs.length || files.length"
+          ref="listScrollContainerRef"
+          class="text-high-emphasis file-list-container py-0"
         >
           <VVirtualScroll
             :items="displayItems"
-            :item-height="display.smAndDown.value ? 50 : 42"
+            :item-height="display.smAndDown.value ? 52 : 44"
             style="block-size: 100%"
           >
             <template #default="{ item }">
@@ -1334,48 +1408,55 @@ onUnmounted(() => {
             </template>
           </VVirtualScroll>
         </VList>
-      </VCardText>
-      <VCardText v-else-if="filter" class="file-list-empty">
-        <VIcon icon="mdi-file-search-outline" size="34" class="file-list-empty__icon" />
-        <div class="file-list-empty__title">{{ t('file.noFiles') }}</div>
-        <div class="file-list-empty__actions">
-          <button
-            type="button"
-            class="file-empty-btn file-empty-btn--primary"
-            data-testid="clear-filter-btn"
-            @click="clearFilter"
-          >
-            <VIcon icon="mdi-filter-remove-outline" size="15" />
-            <span>清除筛选</span>
-          </button>
+
+        <div v-else-if="!loading && filter" class="file-list-empty">
+          <VIcon icon="mdi-file-search-outline" size="34" class="file-list-empty__icon" />
+          <div class="file-list-empty__title">{{ t('file.noFiles') }}</div>
+          <div class="file-list-empty__actions">
+            <button
+              type="button"
+              class="file-empty-btn file-empty-btn--primary"
+              data-testid="clear-filter-btn"
+              @click="clearFilter"
+            >
+              <VIcon icon="mdi-filter-remove-outline" size="15" />
+              <span>清除筛选</span>
+            </button>
+          </div>
         </div>
-      </VCardText>
-      <VCardText v-else-if="!loading" class="file-list-empty">
-        <VIcon icon="mdi-folder-open-outline" size="34" class="file-list-empty__icon" />
-        <div class="file-list-empty__title">{{ t('file.emptyDirectory') }}</div>
-        <div class="file-list-empty__actions">
-          <button
-            v-if="canGoUp"
-            type="button"
-            class="file-empty-btn"
-            data-testid="empty-go-up-btn"
-            @click="goToParentDirectory"
-          >
-            <VIcon icon="mdi-arrow-up" size="15" />
-            <span>返回上级</span>
-          </button>
-          <button
-            type="button"
-            class="file-empty-btn file-empty-btn--primary"
-            data-testid="empty-new-folder-btn"
-            @click="emit('create-folder')"
-          >
-            <VIcon icon="mdi-folder-plus-outline" size="15" />
-            <span>新建文件夹</span>
-          </button>
+
+        <div v-else-if="!loading" class="file-list-empty">
+          <VIcon icon="mdi-folder-open-outline" size="34" class="file-list-empty__icon" />
+          <div class="file-list-empty__title">{{ t('file.emptyDirectory') }}</div>
+          <div class="file-list-empty__actions">
+            <button
+              v-if="canGoUp"
+              type="button"
+              class="file-empty-btn"
+              data-testid="empty-go-up-btn"
+              @click="goToParentDirectory"
+            >
+              <VIcon icon="mdi-arrow-up" size="15" />
+              <span>返回上级</span>
+            </button>
+            <button
+              type="button"
+              class="file-empty-btn file-empty-btn--primary"
+              data-testid="empty-new-folder-btn"
+              @click="emit('create-folder')"
+            >
+              <VIcon icon="mdi-folder-plus-outline" size="15" />
+              <span>新建文件夹</span>
+            </button>
+          </div>
         </div>
-      </VCardText>
-    </VCard>
+
+        <!-- 延迟悬浮加载层：快目录不闪转圈，慢网盘超过 180ms 才柔和淡出 -->
+        <div v-if="loading" class="file-list-loading-overlay">
+          <LoadingBanner />
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1385,32 +1466,30 @@ onUnmounted(() => {
 }
 
 .file-list {
-  border-radius: 0 !important;
-  background: rgb(var(--v-theme-surface)) !important;
-  box-shadow: none !important;
+  background: transparent;
 }
 
 .file-tabular {
   font-variant-numeric: tabular-nums;
 }
 
-/* ===== 44px 清爽过滤与操作子工具栏 ===== */
+/* ===== 48px 清爽过滤与操作子工具栏（对齐媒体整理页顶栏） ===== */
 .file-subtoolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
-  border-block-end: 1px solid var(--mp-hairline);
+  padding: 8px 16px;
+  border-block-end: 1px solid var(--mp-border-subtle);
   gap: 8px;
-  min-block-size: 44px;
+  min-block-size: 48px;
 }
 
 .file-subtoolbar__left {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-inline-size: 0;
 }
 
@@ -1437,40 +1516,52 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   padding: 0 !important;
-  border-radius: 7px !important;
-  block-size: 30px !important;
-  color: rgba(var(--v-theme-on-surface), 0.68) !important;
-  inline-size: 30px !important;
-  min-inline-size: 30px !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  block-size: 32px !important;
+  color: rgba(var(--v-theme-on-surface), 0.7) !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
   transition:
-    background-color 0.14s ease,
-    color 0.14s ease;
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
 }
 
 .file-subtoolbar__icon-btn:hover {
-  background: rgba(var(--v-theme-on-surface), 0.06) !important;
+  background: var(--mp-tile-hover-bg) !important;
   color: rgb(var(--v-theme-on-surface)) !important;
 }
 
 .file-subtoolbar__icon-btn.is-active {
-  background: var(--mp-nav-pill-active-bg, rgba(var(--v-theme-on-surface), 0.08)) !important;
-  color: rgb(var(--v-theme-on-surface)) !important;
+  border-color: var(--mp-tile-selected-border) !important;
+  background: var(--mp-tile-selected-bg) !important;
+  color: rgb(var(--v-theme-primary)) !important;
 }
 
 .file-subtoolbar__filter {
-  flex: 1 1 180px;
-  max-inline-size: 260px;
+  flex: 1 1 200px;
+  max-inline-size: 280px;
 }
 
 .file-subtoolbar__filter :deep(.v-field) {
   border-radius: 8px;
+  background: var(--mp-surface-recessed);
   font-size: 13px;
-  min-block-size: 30px !important;
-  padding-inline: 8px;
+  min-block-size: 32px !important;
+  padding-inline: 10px 8px;
+}
+
+.file-subtoolbar__filter :deep(.v-field__outline) {
+  --v-field-border-opacity: 0.18;
+}
+
+.file-subtoolbar__filter :deep(.v-field--focused .v-field__outline) {
+  --v-field-border-opacity: 0.72;
 }
 
 .file-subtoolbar__filter :deep(.v-field__input) {
-  min-block-size: 30px !important;
+  min-block-size: 32px !important;
   padding-block: 0 !important;
 }
 
@@ -1485,13 +1576,13 @@ onUnmounted(() => {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border: 1px solid transparent;
-  border-radius: var(--app-control-radius);
-  background: var(--mp-tile-bg);
-  block-size: 30px;
-  color: rgba(var(--v-theme-on-surface), 0.62);
+  border: 1px solid var(--mp-border-subtle);
+  border-radius: 8px;
+  background: var(--mp-surface-recessed);
+  block-size: 32px;
+  color: rgba(var(--v-theme-on-surface), 0.64);
   cursor: pointer;
-  inline-size: 30px;
+  inline-size: 32px;
   transition:
     background-color 0.16s var(--mp-motion-ease-standard),
     border-color 0.16s var(--mp-motion-ease-standard),
@@ -1499,6 +1590,7 @@ onUnmounted(() => {
 }
 
 .file-case-pill:hover {
+  border-color: var(--mp-border-hover);
   background: var(--mp-tile-hover-bg);
   color: rgb(var(--v-theme-on-surface));
 }
@@ -1512,7 +1604,7 @@ onUnmounted(() => {
 .file-selected-badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 6px;
   background: var(--mp-tile-bg);
   color: rgba(var(--v-theme-on-surface), 0.78);
@@ -1523,21 +1615,64 @@ onUnmounted(() => {
 }
 
 .file-batch-btn {
-  block-size: 28px !important;
+  block-size: 30px !important;
   font-size: 12.5px !important;
   padding-inline: 10px !important;
 }
 
-/* ===== 桌面端 32px 结构化列头 ===== */
+/* ===== 桌面端 36px 结构化列头（对齐媒体整理页表头质感） ===== */
 .file-list-header {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  padding-inline: 16px 14px;
-  border-block-end: 1px solid var(--mp-hairline);
-  background: var(--mp-surface-recessed);
-  block-size: 32px;
+  padding-inline: 16px;
+  border-block-end: 1px solid var(--mp-border-subtle);
+  background: transparent;
+  block-size: 36px;
   gap: 12px;
+}
+
+/* ===== 固定高度列表舞台与延迟加载浮层 ===== */
+.file-list-stage {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.file-list-stage.is-reloading .file-list-container {
+  opacity: 0.62;
+  transition: opacity 0.18s var(--mp-motion-ease-standard) 160ms;
+}
+
+.file-list-loading-overlay {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: file-list-loading-reveal 160ms var(--mp-motion-ease-standard) 180ms backwards;
+  background: rgba(var(--v-theme-surface), 0.45);
+  inset: 0;
+  pointer-events: none;
+}
+
+@keyframes file-list-loading-reveal {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-list-loading-overlay {
+    animation: none;
+  }
 }
 
 .file-list-header__cell {
@@ -1600,7 +1735,7 @@ onUnmounted(() => {
   text-align: end;
 }
 
-/* ===== 结构化文件行 ===== */
+/* ===== 结构化文件行（与媒体整理页 1px 发丝线表格风格一致） ===== */
 .file-list-container {
   overflow: hidden auto;
   border-radius: 0 !important;
@@ -1610,21 +1745,21 @@ onUnmounted(() => {
 }
 
 .file-list-row {
-  border-radius: 7px !important;
-  block-size: 40px !important;
-  margin-block: 1px !important;
-  margin-inline: 6px !important;
-  min-block-size: 40px !important;
-  padding-inline: 10px 8px !important;
+  border-block-end: 1px solid var(--mp-hairline);
+  border-radius: 0 !important;
+  block-size: 44px !important;
+  margin: 0 !important;
+  min-block-size: 44px !important;
+  padding-inline: 16px !important;
   transition: background-color 0.12s ease;
 }
 
 .file-list-row:hover {
-  background: rgba(var(--v-theme-on-surface), 0.045) !important;
+  background: var(--mp-item-bg) !important;
 }
 
 .file-list-row--selected {
-  background: rgba(var(--v-theme-primary), 0.08) !important;
+  background: var(--mp-tile-selected-bg) !important;
 }
 
 .file-list-row :deep(.v-list-item__content) {

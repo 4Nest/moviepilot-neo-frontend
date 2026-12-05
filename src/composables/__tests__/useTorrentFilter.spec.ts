@@ -349,4 +349,63 @@ describe('useTorrentFilter', () => {
       },
     )
   })
+
+  it('respects sortType for default card sorting, reselects group primary card, and guards against NaN values', () => {
+    const filter = useTorrentFilter()
+    const lowSeed = createTorrent({
+      name: '同组电影',
+      pageUrl: 'https://example.test/low',
+      priOrder: 10,
+      publishTime: 'not-a-date',
+      seeders: 5,
+      size: 100,
+      title: '低做种同组',
+    })
+    const highSeed = createTorrent({
+      name: '同组电影',
+      pageUrl: 'https://example.test/high',
+      priOrder: 50,
+      publishTime: '2025-05-01 12:00:00',
+      seeders: 200,
+      size: 100,
+      title: '高做种同组',
+    })
+    const otherGroup = createTorrent({
+      name: '另一电影',
+      pageUrl: 'https://example.test/other',
+      priOrder: 30,
+      publishTime: '2025-04-01T00:00:00Z',
+      seeders: Number.NaN,
+      size: 200,
+      title: '非法做种数',
+    })
+
+    // default 降序应遵循 pri_order 且重选组内主卡
+    filter.sortField.value = 'default'
+    filter.sortType.value = 'desc'
+    const defaultDesc = filter.filterCardData([lowSeed, highSeed, otherGroup])
+    expect(defaultDesc.map(item => item.torrent_info.title)).toEqual(['高做种同组', '非法做种数'])
+    expect(defaultDesc[0].more?.map(item => item.torrent_info.title)).toEqual(['低做种同组'])
+    // 不污染原始输入对象
+    expect((highSeed as Context & { more?: Context[] }).more).toBeUndefined()
+
+    // 仅切换排序方向为升序走纯排序，组内主卡与组顺序都同步翻转
+    filter.sortType.value = 'asc'
+    const defaultAsc = filter.resortCardData(defaultDesc)
+    expect(defaultAsc.map(item => item.torrent_info.title)).toEqual(['低做种同组', '非法做种数'])
+    expect(defaultAsc[0].more?.map(item => item.torrent_info.title)).toEqual(['高做种同组'])
+
+    // 按做种降序，高做种为主卡，NaN 安全落为 0
+    filter.sortField.value = 'seeder'
+    filter.sortType.value = 'desc'
+    const seederDesc = filter.resortCardData(defaultAsc)
+    expect(seederDesc.map(item => item.torrent_info.title)).toEqual(['高做种同组', '非法做种数'])
+
+    // 非标准空格日期与非法日期安全排序
+    filter.sortField.value = 'publishTime'
+    filter.sortType.value = 'desc'
+    const timeDesc = filter.resortCardData(seederDesc)
+    expect(timeDesc[0].torrent_info.title).toBe('高做种同组')
+    expect(timeDesc[0].more?.[0].torrent_info.title).toBe('低做种同组')
+  })
 })

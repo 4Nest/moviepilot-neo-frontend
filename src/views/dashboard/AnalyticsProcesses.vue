@@ -23,9 +23,9 @@ const processList = ref<Process[]>([])
 // 调用API加载数据
 async function loadProcessList() {
   try {
-    const res: Process[] = await api.get('dashboard/processes')
+    const res = await api.get('dashboard/processes')
 
-    processList.value = res
+    processList.value = Array.isArray(res) ? (res as Process[]).filter(Boolean) : []
   } catch (e) {
     console.log(e)
   }
@@ -65,9 +65,9 @@ useDataRefresh(
               {{ row.name }}
             </span>
           </td>
-          <td class="process-tabular process-muted">{{ formatSeconds(row.run_time) }}</td>
+          <td class="process-tabular process-muted">{{ formatSeconds(row.run_time ?? 0) }}</td>
           <td class="process-tabular">
-            <span class="process-memory-badge">{{ row.memory }} MB</span>
+            <span class="process-memory-badge">{{ row.memory ?? 0 }} MB</span>
           </td>
         </tr>
       </tbody>

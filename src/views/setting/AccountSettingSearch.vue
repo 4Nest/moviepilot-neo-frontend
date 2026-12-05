@@ -4,6 +4,7 @@ import api, { getApiErrorMessage } from '@/api'
 import type { FilterRuleGroup, Site } from '@/api/types'
 import { useI18n } from '@/composables/useChineseText'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
+import { syncStableList } from '@/utils/stableListSync'
 
 // 国际化
 const { t } = useI18n()
@@ -63,6 +64,35 @@ const selectedFilterGroup = ref<string[]>([])
 const savingSearchSetting = ref(false)
 const savingSites = ref(false)
 
+// 初始加载成功守卫，防止 GET 失败时用默认值或空数组覆写服务端配置
+const searchSourceLoaded = ref(false)
+const searchFilterGroupLoaded = ref(false)
+const systemEnvLoaded = ref(false)
+const selectedSitesLoaded = ref(false)
+const searchSettingsReady = computed(
+  () => searchSourceLoaded.value && searchFilterGroupLoaded.value && systemEnvLoaded.value,
+)
+
+// 已保存快照，用于在脏态时跳过静默刷新
+const savedSearchSnapshot = ref('')
+
+function computeSearchSnapshot() {
+  return JSON.stringify({
+    systemSettings: SystemSettings.value,
+    selectedMediaSource: selectedMediaSource.value,
+    selectedFilterGroup: selectedFilterGroup.value,
+    selectedSites: selectedSites.value,
+  })
+}
+
+function markSearchClean() {
+  savedSearchSnapshot.value = computeSearchSnapshot()
+}
+
+const isSearchDirty = computed(
+  () => Boolean(savedSearchSnapshot.value) && computeSearchSnapshot() !== savedSearchSnapshot.value,
+)
+
 // 过滤规则组选择项
 const filterRuleGroupOptions = computed(() => {
   return filterRuleGroups.value.map(item => ({
@@ -80,7 +110,10 @@ async function querySites() {
     const data: Site[] = await api.get('site/')
 
     // 过滤站点，只有启用的站点才显示
-    allSites.value = (Array.isArray(data) ? data : []).filter(item => item.is_active)
+    syncStableList(
+      allSites,
+      (Array.isArray(data) ? data : []).filter(item => item.is_active),
+    )
   } catch (error) {
     console.log(error)
   }
@@ -90,7 +123,7 @@ async function querySites() {
 async function queryFilterRuleGroups() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/UserFilterRuleGroups')
-    filterRuleGroups.value = Array.isArray(result.data?.value) ? result.data.value : []
+    syncStableList(filterRuleGroups, Array.isArray(result.data?.value) ? result.data.value : [])
   } catch (error) {
     console.log(error)
   }
@@ -100,9 +133,14 @@ async function queryFilterRuleGroups() {
 async function querySelectedSites() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/public/IndexerSites')
-
-    selectedSites.value = Array.isArray(result.data?.value) ? result.data.value : []
+    if (result && result.success !== false && 'data' in result) {
+      selectedSites.value = Array.isArray(result.data?.value) ? result.data.value : []
+      selectedSitesLoaded.value = true
+    } else {
+      selectedSitesLoaded.value = false
+    }
   } catch (error) {
+    selectedSitesLoaded.value = false
     console.log(error)
   }
 }
@@ -119,13 +157,19 @@ function toggleSelectedSite(siteId: number) {
 // 保存用户选中的站点
 async function saveSelectedSites() {
   if (savingSites.value) return
+  if (!selectedSitesLoaded.value) {
+    $toast.error('搜索站点配置尚未加载成功，请刷新后重试')
+    return
+  }
   savingSites.value = true
   try {
     const sitesPayload = Array.isArray(selectedSites.value) ? selectedSites.value : []
     const result: { [key: string]: any } = await api.post('system/setting/IndexerSites', sitesPayload)
 
-    if (result.success) $toast.success('搜索站点保存成功')
-    else $toast.error(result.message || '搜索站点保存失败！')
+    if (result?.success) {
+      markSearchClean()
+      $toast.success('搜索站点保存成功')
+    } else $toast.error(result?.message || '搜索站点保存失败！')
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || '搜索站点保存失败！')
@@ -138,7 +182,7 @@ async function saveSelectedSites() {
 async function loadSearchSetting() {
   try {
     const result1: { [key: string]: any } = await api.get('system/setting/SEARCH_SOURCE')
-    if (result1.success) {
+    if (result1?.success) {
       const rawSource = result1.data?.value
       selectedMediaSource.value =
         typeof rawSource === 'string'
@@ -149,12 +193,25 @@ async function loadSearchSetting() {
           : Array.isArray(rawSource)
             ? rawSource.filter(Boolean)
             : []
-    }
-    const result2: { [key: string]: any } = await api.get('system/setting/SearchFilterRuleGroups')
-    if (result2.success) {
-      selectedFilterGroup.value = Array.isArray(result2.data?.value) ? result2.data.value : []
+      searchSourceLoaded.value = true
+    } else {
+      searchSourceLoaded.value = false
     }
   } catch (error) {
+    searchSourceLoaded.value = false
+    console.log(error)
+  }
+
+  try {
+    const result2: { [key: string]: any } = await api.get('system/setting/SearchFilterRuleGroups')
+    if (result2?.success) {
+      selectedFilterGroup.value = Array.isArray(result2.data?.value) ? result2.data.value : []
+      searchFilterGroupLoaded.value = true
+    } else {
+      searchFilterGroupLoaded.value = false
+    }
+  } catch (error) {
+    searchFilterGroupLoaded.value = false
     console.log(error)
   }
 }
@@ -176,6 +233,10 @@ async function saveSystemSetting(value: { [key: string]: any }) {
 // 调用API保存设置
 async function saveSearchSetting() {
   if (savingSearchSetting.value) return
+  if (!searchSettingsReady.value) {
+    $toast.error('搜索配置尚未加载成功，请刷新后重试')
+    return
+  }
   savingSearchSetting.value = true
   try {
     const mediaSourceStr = (Array.isArray(selectedMediaSource.value) ? selectedMediaSource.value : [])
@@ -197,7 +258,8 @@ async function saveSearchSetting() {
 
     const result3 = await saveSystemSetting(SystemSettings.value.Basic)
 
-    if (result2.success && result3) {
+    if (result2?.success && result3) {
+      markSearchClean()
       $toast.success('搜索基础设置保存成功')
     } else {
       $toast.error('搜索基础设置保存失败！')
@@ -214,15 +276,20 @@ async function saveSearchSetting() {
 async function loadSystemSettings() {
   try {
     const result: { [key: string]: any } = await api.get('system/env')
-    if (result.success) {
+    if (result?.success && result.data && typeof result.data === 'object') {
       // 将API返回的值赋值给SystemSettings
       for (const sectionKey of Object.keys(SystemSettings.value) as Array<keyof typeof SystemSettings.value>) {
         Object.keys(SystemSettings.value[sectionKey]).forEach((key: string) => {
-          if (result.data.hasOwnProperty(key)) (SystemSettings.value[sectionKey] as any)[key] = result.data[key]
+          if (Object.prototype.hasOwnProperty.call(result.data, key))
+            (SystemSettings.value[sectionKey] as any)[key] = result.data[key]
         })
       }
+      systemEnvLoaded.value = true
+    } else {
+      systemEnvLoaded.value = false
     }
   } catch (error) {
+    systemEnvLoaded.value = false
     console.log(error)
   }
 }
@@ -235,6 +302,7 @@ async function loadPageData() {
     loadSearchSetting(),
     loadSystemSettings(),
   ])
+  markSearchClean()
 }
 
 onMounted(() => {
@@ -248,6 +316,7 @@ useSilentSettingRefresh(
   },
   {
     active: computed(() => props.active),
+    isDirty: isSearchDirty,
   },
 )
 </script>
@@ -337,7 +406,7 @@ useSilentSettingRefresh(
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingSearchSetting"
-            :disabled="savingSearchSetting"
+            :disabled="savingSearchSetting || !searchSettingsReady"
             class="px-4"
             @click="saveSearchSetting"
           >
@@ -400,7 +469,7 @@ useSilentSettingRefresh(
             rounded="lg"
             prepend-icon="mdi-content-save-outline"
             :loading="savingSites"
-            :disabled="savingSites"
+            :disabled="savingSites || !selectedSitesLoaded"
             class="px-4"
             @click="saveSelectedSites"
           >

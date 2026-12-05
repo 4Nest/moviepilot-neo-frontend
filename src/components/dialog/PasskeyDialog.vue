@@ -41,8 +41,6 @@ const passkeyRegistering = ref(false)
 // PassKey名称
 const passkeyName = ref('')
 
-const passkeyTransactionToken = ref('')
-
 // 拆分包含 {domain} 占位符的域名安全警告文案，兼容无状态中文翻译器并加粗关键词
 const domainWarningParts = computed(() => {
   const raw = t('profile.passkeyDomainWarning')
@@ -103,6 +101,9 @@ async function fetchPassKeyList() {
 
 // 注册PassKey
 async function registerPassKey() {
+  // 入口防并发锁，避免回车或重复点击触发两次 register/start 覆写事务令牌
+  if (passkeyRegistering.value) return
+
   const trimmedName = passkeyName.value.trim()
   if (!trimmedName) {
     $toast.error(t('profile.passkeyNameRequired'))
@@ -129,7 +130,6 @@ async function registerPassKey() {
 
     const { options, transaction_token: transactionToken } = startResult.data
     const publicKeyOptions = JSON.parse(options)
-    passkeyTransactionToken.value = transactionToken
 
     // 2. 调用WebAuthn API
     const credential = (await navigator.credentials.create({
@@ -165,10 +165,10 @@ async function registerPassKey() {
       },
     }
 
-    // 4. 完成注册
+    // 4. 完成注册（严格绑定本次调用局部 transactionToken，防止并发串写）
     const finishResult = (await api.post('mfa/passkey/register/finish', {
       credential: credentialJSON,
-      transaction_token: passkeyTransactionToken.value,
+      transaction_token: transactionToken,
       name: trimmedName,
     })) as ApiResponse
 
@@ -241,7 +241,6 @@ watch(
     } else {
       // 弹窗关闭时，清空数据
       passkeyName.value = ''
-      passkeyTransactionToken.value = ''
       passkeyList.value = []
     }
   },
@@ -291,6 +290,7 @@ watch(
               v-model="passkeyName"
               :label="t('profile.passkeyName')"
               :placeholder="t('profile.passkeyNamePlaceholder')"
+              :disabled="passkeyRegistering"
               variant="solo-filled"
               flat
               density="compact"
@@ -304,6 +304,7 @@ watch(
                 size="small"
                 type="submit"
                 :loading="passkeyRegistering"
+                :disabled="passkeyRegistering"
                 prepend-icon="mdi-plus"
                 class="px-4"
               >

@@ -1,5 +1,5 @@
 import { useVueFlow } from '@vue-flow/core'
-import { ref, watch } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import { cloneDeep } from 'lodash-es'
 
 /**
@@ -29,8 +29,20 @@ export default function useDragAndDrop() {
   const { addNodes, screenToFlowCoordinate, onNodesInitialized, updateNode } = useVueFlow()
 
   watch(isDragging, dragging => {
-    document.body.style.userSelect = dragging ? 'none' : ''
+    if (typeof document !== 'undefined') {
+      document.body.style.userSelect = dragging ? 'none' : ''
+    }
   })
+
+  function cleanupDragListeners() {
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('drop', onDragEnd)
+      document.removeEventListener('dragend', onDragEnd)
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('blur', onDragEnd)
+    }
+  }
 
   function onDragStart(event: any, data: any) {
     if (event.dataTransfer) {
@@ -41,7 +53,15 @@ export default function useDragAndDrop() {
     draggedData.value = data
     isDragging.value = true
 
-    document.addEventListener('drop', onDragEnd)
+    // 同时监听 dragend/drop/blur，避免在画布外取消拖拽导致全页 userSelect 永久锁死
+    cleanupDragListeners()
+    if (typeof document !== 'undefined') {
+      document.addEventListener('drop', onDragEnd)
+      document.addEventListener('dragend', onDragEnd)
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('blur', onDragEnd)
+    }
   }
 
   /**
@@ -69,7 +89,10 @@ export default function useDragAndDrop() {
     isDragging.value = false
     isDragOver.value = false
     draggedData.value = null
-    document.removeEventListener('drop', onDragEnd)
+    if (typeof document !== 'undefined') {
+      document.body.style.userSelect = ''
+    }
+    cleanupDragListeners()
   }
 
   /**
@@ -78,6 +101,8 @@ export default function useDragAndDrop() {
    * @param {DragEvent} event
    */
   function onDrop(event: any) {
+    if (!draggedData.value) return
+
     const position = screenToFlowCoordinate({
       x: event.clientX,
       y: event.clientY,
@@ -110,11 +135,18 @@ export default function useDragAndDrop() {
     addNodes(newNode)
   }
 
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      onDragEnd()
+    })
+  }
+
   return {
     draggedData,
     isDragOver,
     isDragging,
     onDragStart,
+    onDragEnd,
     onDragLeave,
     onDragOver,
     onDrop,

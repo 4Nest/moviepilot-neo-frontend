@@ -176,6 +176,9 @@ async function renderDetail(options: RenderDetailOptions = {}) {
 
   const result = await renderWithProviders(MediaDetailView, {
     initialState: {
+      user: {
+        superUser: true,
+      },
       globalSettings: {
         data: {
           GLOBAL_IMAGE_CACHE: false,
@@ -731,6 +734,7 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
     const media = createSubscribeTv({
       season_info: [
         createMediaSeason({ episode_count: 2, name: '特别篇', season_number: 0 }),
+        createMediaSeason({ episode_count: 2, season_number: 3 }),
         createMediaSeason({ episode_count: 2, season_number: 2 }),
         createMediaSeason({ episode_count: 2, season_number: 1 }),
       ],
@@ -746,10 +750,11 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
 
     await waitFor(() => {
       const panels = [...container.querySelectorAll<HTMLElement>('.v-expansion-panel')]
-      expect(panels).toHaveLength(3)
+      expect(panels).toHaveLength(4)
       expect(panels.map(panel => panel.textContent)).toEqual([
         expect.stringMatching(/第 1 季.*部分缺失/s),
-        expect.stringMatching(/第 2 季.*已入库/s),
+        expect.stringMatching(/第 2 季.*缺失/s),
+        expect.stringMatching(/第 3 季.*已入库/s),
         expect.stringMatching(/特别篇.*缺失/s),
       ])
     })
@@ -1637,5 +1642,157 @@ describe('MediaDetailView subscriptions, seasons, and episode groups', () => {
     )
     expect(roles).toEqual(['联合导演', '主创'])
     expect(screen.getByText('独立主创').closest('a')).toHaveAttribute('href', '')
+  })
+
+  it('passes selectedEpisodeGroup from the main subscribe button and subscribes a custom group without readonly computed warnings', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const createdPayloads: Record<string, unknown>[] = []
+    const media = createSubscribeTv({
+      season_info: [createMediaSeason({ episode_count: 12, season_number: 1 })],
+      title: '剧集组主按钮继承测试剧',
+      tmdb_id: 8930,
+    })
+    const customGroup = { episode_count: 24, group_count: 1, id: 'eg-custom-8930', name: 'BD 排序' }
+    const customSeasons = [createMediaSeason({ episode_count: 24, season_number: 2 })]
+
+    const { container } = await renderDetail({
+      episodeGroups: [customGroup],
+      media,
+      setupHandlers: () => {
+        server.use(
+          mediaGroupSeasonsHandler(customGroup.id, customSeasons),
+          defaultSubscribeConfigHandler('电视剧', {}),
+          createSubscribeHandler({ data: { id: 98930 }, success: true }, 200, payload => {
+            createdPayloads.push(payload)
+          }),
+        )
+      },
+      type: '电视剧',
+    })
+
+    // 切换到自定义剧集组
+    await fireEvent.click(await screen.findByRole('button', { name: /BD 排序/ }))
+    await waitFor(() => expect(container.querySelector('.v-expansion-panel')).toHaveTextContent('第 2 季'))
+
+    // 点击顶部主订阅按钮，应透传当前选中的剧集组 ID
+    mocks.openSharedDialog.mockClear()
+    await fireEvent.click(screen.getByRole('button', { name: /^订阅$/ }))
+    await waitFor(() => expect(mocks.openSharedDialog).toHaveBeenCalledOnce())
+    const [, dialogProps, dialogEvents] = mocks.openSharedDialog.mock.calls[0] as [
+      unknown,
+      { initialEpisodeGroup: string; selectedSeason?: number },
+      {
+        subscribe: (
+          seasons: ReturnType<typeof createMediaSeason>[],
+          exists: Record<number, number>,
+          groupId: string,
+          mode: string,
+          visible: number[],
+        ) => Promise<void>
+      },
+    ]
+    expect(dialogProps.initialEpisodeGroup).toBe('eg-custom-8930')
+    expect(dialogProps.selectedSeason).toBeUndefined()
+
+    // 在非默认剧集组执行季订阅后更新状态，不得触发只读 computed 写入告警
+    await dialogEvents.subscribe(customSeasons, {}, 'eg-custom-8930', 'normal', [2])
+    await waitFor(() => expect(createdPayloads).toHaveLength(1))
+    expect(createdPayloads[0]).toMatchObject({ episode_group: 'eg-custom-8930', season: 2 })
+    expect(warnSpy.mock.calls.flat().join(' ')).not.toContain('computed value is readonly')
+    warnSpy.mockRestore()
+  })
+
+  it('ignores stale secondary responses when rapidly switching media via detailRequestGeneration (P1-17)', async () => {
+    const oldExistsGate = createDeferred<Response>()
+    const oldMovieSubscribeGate = createDeferred<Response>()
+    const oldMovie = createMediaInfo({ title: '旧电影', tmdb_id: 9901, type: '电影' })
+    const newMovie = createMediaInfo({ title: '新电影', tmdb_id: 9902, type: '电影' })
+
+    server.use(
+      mediaDetailsHandler('tmdb:9901', oldMovie),
+      mediaDetailsHandler('tmdb:9902', newMovie),
+      http.get(mediaApiUrls.exists, ({ request }) => {
+        const tmdbid = new URL(request.url).searchParams.get('tmdbid')
+        if (tmdbid === '9901') return oldExistsGate.promise
+        return HttpResponse.json({ data: { item: {} }, success: false })
+      }),
+      http.get(
+        new URL('subscribe/media/tmdb:9901', 'http://localhost/api/v1/').href,
+        () => oldMovieSubscribeGate.promise,
+      ),
+      querySubscribeByMediaHandler('tmdb:9902', {}),
+    )
+    installSiteHandlers([], [])
+
+    const view = await renderWithProviders(MediaDetailView, {
+      initialState: {
+        user: { superUser: true },
+        globalSettings: {
+          data: {
+            GLOBAL_IMAGE_CACHE: false,
+            TMDB_IMAGE_DOMAIN: 'image.tmdb.example.com',
+          },
+        },
+      },
+      props: { mediaid: 'tmdb:9901', title: '旧电影', type: '电影', year: '2026' },
+      global: {
+        stubs: {
+          MediaCardSlideView: MediaCardSlideViewStub,
+          PersonCardSlideView: PersonCardSlideViewStub,
+          SearchSiteDialog: SearchSiteDialogStub,
+          VImg: VImgStub,
+        },
+      },
+    })
+
+    expect(await screen.findByRole('heading', { name: /旧电影/ })).toBeInTheDocument()
+
+    // 切到新电影（未入库、未订阅）
+    await view.rerender({ mediaid: 'tmdb:9902', title: '新电影', type: '电影', year: '2026' })
+    expect(await screen.findByRole('heading', { name: /新电影/ })).toBeInTheDocument()
+
+    // 旧电影迟到的已入库与已订阅响应必须被代次守卫拦截，不得串写到新电影
+    oldExistsGate.resolve(HttpResponse.json({ data: { item: { id: 'stale-item' } }, success: true }))
+    oldMovieSubscribeGate.resolve(HttpResponse.json({ id: 777 }))
+    await flushPromises()
+
+    expect(screen.queryByText('已入库')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^订阅$/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /已订阅/ })).not.toBeInTheDocument()
+  })
+
+  it('shows retryable error state when loading season episodes fails instead of spinning forever (P1-17)', async () => {
+    const media = createSubscribeTv({
+      season_info: [createMediaSeason({ episode_count: 1, season_number: 1 })],
+      title: '季展开重试剧',
+      tmdb_id: 8931,
+    })
+    let attempts = 0
+    const { container } = await renderDetail({
+      media,
+      setupHandlers: () => {
+        server.use(
+          mediaRemoteExistsHandler({}),
+          http.get(new URL('tmdb/8931/1', 'http://localhost/api/v1/').href, () => {
+            attempts += 1
+            if (attempts === 1) return HttpResponse.json({ detail: 'boom' }, { status: 500 })
+            return HttpResponse.json([createTmdbEpisode({ episode_number: 1, name: '重试恢复的第 1 集' })])
+          }),
+        )
+      },
+      type: '电视剧',
+    })
+
+    const panelHeader = container.querySelector<HTMLButtonElement>('.v-expansion-panel-title')
+    expect(panelHeader).not.toBeNull()
+    await fireEvent.click(panelHeader as HTMLButtonElement)
+
+    const retryBtn = await screen.findByRole('button', { name: '重试' })
+    expect(retryBtn).toBeInTheDocument()
+    expect(attempts).toBe(1)
+
+    await fireEvent.click(retryBtn)
+    expect(await screen.findByText(/1 - 重试恢复的第 1 集/)).toBeInTheDocument()
+    expect(attempts).toBe(2)
   })
 })

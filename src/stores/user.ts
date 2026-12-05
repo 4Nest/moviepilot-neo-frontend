@@ -3,7 +3,7 @@ import type { userState } from '@/stores/types'
 
 export const useUserStore = defineStore('user', {
   state: (): Required<userState> => ({
-    superUser: true,
+    superUser: false,
     userID: -1,
     userName: '',
     avatar: '',
@@ -13,7 +13,7 @@ export const useUserStore = defineStore('user', {
   }),
   persist: true,
   actions: {
-    setSuperUser(superUser = true) {
+    setSuperUser(superUser = false) {
       this.superUser = superUser
     },
     setUserID(userID: number) {
@@ -35,7 +35,7 @@ export const useUserStore = defineStore('user', {
       this.permissions = { ...permissions }
     },
     loginUser(payload: userState) {
-      this.setSuperUser(payload.superUser ?? true)
+      this.setSuperUser(Boolean(payload.superUser))
       this.setUserID(payload.userID)
       this.setUserName(payload.userName)
       this.setAvatar(payload.avatar)
@@ -44,7 +44,7 @@ export const useUserStore = defineStore('user', {
       this.setPermissions(payload.permissions ?? {})
     },
     reset() {
-      this.setSuperUser(true)
+      this.setSuperUser(false)
       this.setUserID(-1)
       this.setUserName('')
       this.setAvatar('')

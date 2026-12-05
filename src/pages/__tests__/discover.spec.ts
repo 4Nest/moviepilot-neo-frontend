@@ -599,4 +599,16 @@ describe('discover page', () => {
 
     expect(mocks.controllers[1].close).not.toHaveBeenCalled()
   })
+
+  it('closes the shared tab order dialog when deactivated in KeepAlive (P2-24)', async () => {
+    server.use(discoverSourcesHandler([]))
+    await renderDiscover()
+    await waitFor(() => expect(getHeaderItems().length).toBeGreaterThan(0))
+
+    getHeaderConfig().appendButtons[0].action()
+    expect(mocks.controllers).toHaveLength(1)
+
+    await fireEvent.click(screen.getByRole('button', { name: '停用发现页' }))
+    expect(mocks.controllers[0].close).toHaveBeenCalledOnce()
+  })
 })

@@ -10,6 +10,7 @@ import { useI18n } from '@/composables/useChineseText'
 import { useConfirm } from '@/composables/useConfirm'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { openSharedDialog } from '@/composables/useSharedDialog'
+import { syncStableList } from '@/utils/stableListSync'
 
 // 国际化
 const { t } = useI18n()
@@ -58,6 +59,25 @@ const savingCustomRules = ref(false)
 const savingRuleGroups = ref(false)
 const savingTorrentPriority = ref(false)
 
+// 已保存快照，用于脏态跳过静默刷新
+const savedRuleSnapshot = ref('')
+
+function computeRuleSnapshot() {
+  return JSON.stringify({
+    customRules: customRules.value,
+    filterRuleGroups: filterRuleGroups.value,
+    selectedTorrentPriority: selectedTorrentPriority.value,
+  })
+}
+
+function markRuleClean() {
+  savedRuleSnapshot.value = computeRuleSnapshot()
+}
+
+const isRuleSettingDirty = computed(
+  () => Boolean(savedRuleSnapshot.value) && computeRuleSnapshot() !== savedRuleSnapshot.value,
+)
+
 // 种子优先规则下拉框
 const TorrentPriorityItems = [
   { title: t('setting.rule.resourcePriority'), value: 'torrent' },
@@ -78,19 +98,19 @@ async function loadMediaCategories() {
 // 保存自定义规则
 async function saveCustomRules() {
   if (savingCustomRules.value) return
-  // 检查是否存在空id规则
-  if (customRules.value.some(item => !item.id)) {
+  // 检查是否存在空或纯空白 id 规则
+  if (customRules.value.some(item => !String(item.id ?? '').trim())) {
     $toast.error(t('setting.rule.emptyIdError'))
     return
   }
-  // 检查是否存在空的规则名称
-  if (customRules.value.some(item => !item.name)) {
+  // 检查是否存在空或纯空白规则名称
+  if (customRules.value.some(item => !String(item.name ?? '').trim())) {
     $toast.error(t('setting.rule.emptyNameError'))
     return
   }
-  // 获取所有规则ID和名称
-  const ids = customRules.value.map(item => item.id)
-  const names = customRules.value.map(item => item.name)
+  // 获取所有规范化后的规则ID和名称
+  const ids = customRules.value.map(item => String(item.id).trim())
+  const names = customRules.value.map(item => String(item.name).trim())
   // 检查是否存在重名的规则ID
   if (new Set(ids).size !== ids.length) {
     $toast.error(t('setting.rule.duplicateIdError'))
@@ -104,8 +124,10 @@ async function saveCustomRules() {
   savingCustomRules.value = true
   try {
     const result: { [key: string]: any } = await api.post('system/setting/CustomFilterRules', customRules.value)
-    if (result.success) $toast.success(t('setting.rule.customRuleSaveSuccess'))
-    else $toast.error(result.message || t('setting.rule.customRuleSaveFailed'))
+    if (result?.success) {
+      markRuleClean()
+      $toast.success(t('setting.rule.customRuleSaveSuccess'))
+    } else $toast.error(result?.message || t('setting.rule.customRuleSaveFailed'))
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.rule.customRuleSaveFailed'))
@@ -140,7 +162,10 @@ function removeCustomRule(rule: CustomRule) {
 async function queryFilterRuleGroups() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/UserFilterRuleGroups')
-    filterRuleGroups.value = result.data?.value ?? []
+    syncStableList(filterRuleGroups, result.data?.value ?? [], {
+      keyMap: filterRuleGroupKeys,
+      getStableId: item => item.name ?? '',
+    })
   } catch (error) {
     console.log(error)
   }
@@ -149,13 +174,13 @@ async function queryFilterRuleGroups() {
 // 保存规则组
 async function saveFilterRuleGroups() {
   if (savingRuleGroups.value) return
-  // 检查是否存在空的规则组名称
-  if (filterRuleGroups.value.some(item => !item.name)) {
+  // 检查是否存在空或纯空白的规则组名称
+  if (filterRuleGroups.value.some(item => !String(item.name ?? '').trim())) {
     $toast.error(t('setting.rule.emptyGroupNameError'))
     return
   }
   // 检查是否存在重名规则组
-  const names = filterRuleGroups.value.map(item => item.name)
+  const names = filterRuleGroups.value.map(item => String(item.name).trim())
   if (new Set(names).size !== names.length) {
     $toast.error(t('setting.rule.duplicateGroupNameError'))
     return
@@ -163,8 +188,10 @@ async function saveFilterRuleGroups() {
   savingRuleGroups.value = true
   try {
     const result: { [key: string]: any } = await api.post('system/setting/UserFilterRuleGroups', filterRuleGroups.value)
-    if (result.success) $toast.success(t('setting.rule.ruleGroupSaveSuccess'))
-    else $toast.error(result.message || t('setting.rule.ruleGroupSaveFailed'))
+    if (result?.success) {
+      markRuleClean()
+      $toast.success(t('setting.rule.ruleGroupSaveSuccess'))
+    } else $toast.error(result?.message || t('setting.rule.ruleGroupSaveFailed'))
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.rule.ruleGroupSaveFailed'))
@@ -328,13 +355,20 @@ function extractFilterRuleGroups(value: any) {
   }
 }
 
-// 根据ID简单区分规则与规则组
+// 根据ID简单区分规则与规则组，严格校验数组及元素结构，防止导入 [null] 或非对象抛出 TypeError
 function checkValueValidity(values: any, type: string): boolean {
   try {
-    if (!values) return true
+    if (!Array.isArray(values)) {
+      $toast.error(t('setting.rule.importFailed'))
+      return false
+    }
     if (!type) return false
 
     for (const value of values) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        $toast.error(t('setting.rule.importFailed'))
+        return false
+      }
       if (!isValidValue(value, type)) return false
     }
     return true
@@ -437,7 +471,7 @@ async function queryTorrentPriority() {
 async function queryCustomRules() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/CustomFilterRules')
-    customRules.value = Array.isArray(result.data?.value) ? result.data.value : []
+    syncStableList(customRules, Array.isArray(result.data?.value) ? result.data.value : [])
   } catch (error) {
     console.log(error)
   }
@@ -450,8 +484,10 @@ async function saveTorrentPriority() {
   try {
     const priorityPayload = Array.isArray(selectedTorrentPriority.value) ? selectedTorrentPriority.value : []
     const result: { [key: string]: any } = await api.post('system/setting/TorrentsPriority', priorityPayload)
-    if (result.success) $toast.success('优先规则保存成功')
-    else $toast.error(result.message || '优先规则保存失败！')
+    if (result?.success) {
+      markRuleClean()
+      $toast.success('优先规则保存成功')
+    } else $toast.error(result?.message || '优先规则保存失败！')
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || '优先规则保存失败！')
@@ -462,6 +498,7 @@ async function saveTorrentPriority() {
 
 async function loadPageData() {
   await Promise.all([loadMediaCategories(), queryCustomRules(), queryFilterRuleGroups(), queryTorrentPriority()])
+  markRuleClean()
 }
 
 // 加载数据
@@ -476,6 +513,7 @@ useSilentSettingRefresh(
   },
   {
     active: computed(() => props.active),
+    isDirty: isRuleSettingDirty,
   },
 )
 </script>

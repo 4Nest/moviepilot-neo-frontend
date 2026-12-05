@@ -118,4 +118,67 @@ describe('AccountSettingSubscribe', () => {
     await fireEvent.click(saveButtons[0])
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('环境变量写入受限'))
   })
+
+  it('hardens #sec-sub-basic form and all select/autocomplete controls against browser and password-manager autofill', async () => {
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'site/') return Promise.resolve([])
+      if (url === 'system/env') {
+        return Promise.resolve({
+          success: true,
+          data: { SUBSCRIBE_MODE: 'spider', SUBSCRIBE_SEARCH: true, SUBSCRIBE_SEARCH_INTERVAL: 24 },
+        })
+      }
+      return Promise.resolve({ success: true, data: { value: [] } })
+    })
+
+    const { container } = await renderWithProviders(AccountSettingSubscribe)
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/env'))
+
+    const basicCard = container.querySelector('#sec-sub-basic') as HTMLElement
+    expect(basicCard).not.toBeNull()
+    const basicForm = basicCard.querySelector('form') as HTMLFormElement
+    expect(basicForm).toHaveAttribute('autocomplete', 'off')
+    expect(basicForm).toHaveAttribute('data-1p-ignore')
+    expect(basicForm).toHaveAttribute('data-lpignore', 'true')
+    expect(basicForm).toHaveAttribute('data-bwignore', 'true')
+    expect(basicForm).toHaveAttribute('data-form-type', 'other')
+
+    for (const expectedName of [
+      'mp-subscribe-setting-mode',
+      'mp-subscribe-setting-rss-interval',
+      'mp-subscribe-setting-filter-groups',
+      'mp-subscribe-setting-best-version-groups',
+      'mp-subscribe-setting-search-interval',
+    ]) {
+      const input = basicForm.querySelector<HTMLInputElement>(`input[name="${expectedName}"]`)
+      expect(input).not.toBeNull()
+      expect(input).toHaveAttribute('autocomplete', 'off')
+    }
+  })
+
+  it('disables saving when SubscribeFilterRuleGroups or RssSites fails to load to prevent empty overwrites', async () => {
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'site/') return Promise.resolve([])
+      if (url === 'system/setting/SubscribeFilterRuleGroups') return Promise.reject(new Error('rule load failed'))
+      if (url === 'system/setting/RssSites') return Promise.reject(new Error('rss sites failed'))
+      if (url === 'system/env') return Promise.resolve({ success: true, data: {} })
+      return Promise.resolve({ success: true, data: { value: [] } })
+    })
+
+    try {
+      await renderWithProviders(AccountSettingSubscribe)
+      await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/SubscribeFilterRuleGroups'))
+      await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/RssSites'))
+
+      const saveButtons = screen.getAllByRole('button', { name: '保存' })
+      expect(saveButtons[0]).toBeDisabled()
+      expect(saveButtons[1]).toBeDisabled()
+      await fireEvent.click(saveButtons[0])
+      await fireEvent.click(saveButtons[1])
+      expect(mocks.apiPost).not.toHaveBeenCalled()
+    } finally {
+      consoleLog.mockRestore()
+    }
+  })
 })

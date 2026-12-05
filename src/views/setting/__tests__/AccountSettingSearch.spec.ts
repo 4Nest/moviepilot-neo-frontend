@@ -107,4 +107,30 @@ describe('AccountSettingSearch', () => {
       expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/SearchFilterRuleGroups', [])
     })
   })
+
+  it('blocks saving and disables save buttons when SEARCH_SOURCE or IndexerSites GET requests fail', async () => {
+    const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
+    mocks.apiGet.mockImplementation((path: string) => {
+      if (path === 'site/') return Promise.resolve([])
+      if (path === 'system/setting/SEARCH_SOURCE') return Promise.reject(new Error('source load failed'))
+      if (path === 'system/setting/public/IndexerSites') return Promise.reject(new Error('indexer load failed'))
+      if (path === 'system/env') return Promise.resolve({ success: true, data: {} })
+      return Promise.resolve({ success: true, data: { value: [] } })
+    })
+
+    try {
+      await renderWithProviders(AccountSettingSearch)
+      await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/SEARCH_SOURCE'))
+      await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/public/IndexerSites'))
+
+      const saveButtons = screen.getAllByRole('button', { name: '保存' })
+      expect(saveButtons[0]).toBeDisabled()
+      expect(saveButtons[1]).toBeDisabled()
+      await fireEvent.click(saveButtons[0])
+      await fireEvent.click(saveButtons[1])
+      expect(mocks.apiPost).not.toHaveBeenCalled()
+    } finally {
+      consoleLog.mockRestore()
+    }
+  })
 })

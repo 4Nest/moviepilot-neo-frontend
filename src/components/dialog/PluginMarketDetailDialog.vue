@@ -8,6 +8,7 @@ import { useToast } from 'vue-toastification'
 import { useI18n } from '@/composables/useChineseText'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useConfirm } from '@/composables/useConfirm'
+import { openSafeExternalUrl } from '@/utils/safeUrl'
 
 const ProgressDialog = defineAsyncComponent(() => import('@/components/dialog/ProgressDialog.vue'))
 const PluginVersionHistoryDialog = defineAsyncComponent(
@@ -107,9 +108,7 @@ function visitPluginPage() {
   if (!repoUrl) {
     repoUrl = props.plugin?.author_url
   }
-  if (repoUrl) {
-    window.open(repoUrl, '_blank')
-  }
+  openSafeExternalUrl(repoUrl)
 }
 
 /** 安装插件并通知父级刷新市场列表。 */

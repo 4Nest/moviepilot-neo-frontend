@@ -591,4 +591,34 @@ describe('SubscribeVersionsDialog', () => {
     expect(progress).toHaveAttribute('aria-valuenow', '25')
     expect(progress.querySelector('.v-progress-linear__buffer')).toHaveStyle({ width: '100%' })
   })
+
+  it('locks concurrent delete confirmations and guards against deleting the last remaining version', async () => {
+    let resolveConfirm!: (value: boolean) => void
+    mocks.confirm.mockImplementationOnce(
+      () =>
+        new Promise<boolean>(resolve => {
+          resolveConfirm = resolve
+        }),
+    )
+    const updated = vi.fn()
+    server.use(updateSubscribeHandler({ success: true }, 200, updated))
+    const { rerender, subscribe } = await renderDialog([makeRule('v-a', '版本A'), makeRule('v-b', '版本B')])
+
+    const deleteBtns = await screen.findAllByRole('button', { name: '删除版本' })
+    await fireEvent.click(deleteBtns[0])
+
+    // 确认框挂起期间，另一个删除按钮应已被锁禁，强行触发点击也不会弹出第二个确认框
+    expect(deleteBtns[1]).toBeDisabled()
+    deleteBtns[1].removeAttribute('disabled')
+    await fireEvent.click(deleteBtns[1])
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+
+    // 模拟在确认框等待期间，列表因外部同步已缩减为仅剩 1 个版本
+    await rerender({ subscribe: { ...subscribe, version_rules: [makeRule('v-a', '版本A')] } })
+
+    // 即使用户点击确认，二次剩余数量守卫也必须阻断删空最后一个版本
+    resolveConfirm(true)
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('至少保留一个版本'))
+    expect(updated).not.toHaveBeenCalled()
+  })
 })

@@ -48,8 +48,43 @@ interface CircuitSiteItem {
 const abnormalCircuitSites = ref<CircuitSiteItem[]>([])
 
 const isPasswordVisible = ref(false)
-
+const isCookieCloudKeyVisible = ref(false)
 const isCookieCloudAuthHeaderVisible = ref(false)
+
+const optionalHttpUrlRules = [
+  (v: unknown) => {
+    const text = String(v ?? '').trim()
+    return !text || /^https?:\/\//i.test(text) || '请输入以 http:// 或 https:// 开头的有效地址'
+  },
+]
+
+const circuitThresholdRules = [
+  (v: unknown) => {
+    const num = Number(v)
+    return (Number.isInteger(num) && num >= 1 && num <= 20) || '阈值必须为 1 到 20 之间的整数'
+  },
+]
+
+const circuitCooldownRules = [
+  (v: unknown) => {
+    const num = Number(v)
+    return (Number.isInteger(num) && num >= 1 && num <= 1440) || '冷却时间必须为 1 到 1440 分钟之间的整数'
+  },
+]
+
+const savedSiteSnapshot = ref('')
+
+function computeSiteSnapshot() {
+  return JSON.stringify(siteSetting.value)
+}
+
+function markSiteClean() {
+  savedSiteSnapshot.value = computeSiteSnapshot()
+}
+
+const isSiteSettingDirty = computed(
+  () => Boolean(savedSiteSnapshot.value) && computeSiteSnapshot() !== savedSiteSnapshot.value,
+)
 
 interface SiteSettingState {
   CookieCloud: {
@@ -163,6 +198,7 @@ async function loadSiteSettings() {
           }
         })
       }
+      markSiteClean()
     }
   } catch (error) {
     console.log(error)
@@ -260,13 +296,14 @@ async function saveSiteSetting(value: Record<string, unknown>, section: 'cookieC
       }
     }
     const result: ApiResponse = await api.post('system/env', payload)
-    if (result.success) {
+    if (result?.success) {
+      markSiteClean()
       $toast.success(t('setting.site.saveSuccess'))
       if (section === 'sentinel') {
         await loadCircuitStatuses()
       }
     } else {
-      $toast.error(result.message || t('setting.site.saveFailed'))
+      $toast.error(result?.message || t('setting.site.saveFailed'))
     }
   } catch (error) {
     console.log(error)
@@ -289,6 +326,7 @@ useSilentSettingRefresh(
   },
   {
     active: computed(() => props.active),
+    isDirty: isSiteSettingDirty,
   },
 )
 </script>
@@ -328,6 +366,7 @@ useSilentSettingRefresh(
                 :label="t('setting.site.serviceAddress')"
                 :placeholder="t('setting.site.serviceAddressPlaceholder')"
                 :disabled="siteSetting.CookieCloud.COOKIECLOUD_ENABLE_LOCAL"
+                :rules="optionalHttpUrlRules"
                 :hint="t('setting.site.serviceAddressHint')"
                 prepend-inner-icon="mdi-server"
               />
@@ -335,6 +374,9 @@ useSilentSettingRefresh(
             <VCol cols="12" md="6">
               <VTextField
                 v-model="siteSetting.CookieCloud.COOKIECLOUD_KEY"
+                :type="isCookieCloudKeyVisible ? 'text' : 'password'"
+                :append-inner-icon="isCookieCloudKeyVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+                @click:append-inner="isCookieCloudKeyVisible = !isCookieCloudKeyVisible"
                 :label="t('setting.site.userKey')"
                 :hint="t('setting.site.userKeyHint')"
                 prepend-inner-icon="mdi-key"
@@ -439,6 +481,7 @@ useSilentSettingRefresh(
                 v-model="siteSetting.Site.OCR_HOST"
                 :label="t('setting.site.ocrHost')"
                 placeholder="https://movie-pilot.org"
+                :rules="optionalHttpUrlRules"
                 :hint="t('setting.site.ocrHostHint')"
                 prepend-inner-icon="mdi-text-recognition"
               />
@@ -448,6 +491,7 @@ useSilentSettingRefresh(
                 v-model="siteSetting.Site.FLARESOLVERR_URL"
                 :label="t('setting.site.flaresolverrUrl')"
                 :placeholder="'http://127.0.0.1:8191'"
+                :rules="optionalHttpUrlRules"
                 :hint="t('setting.site.flaresolverrUrlHint')"
                 prepend-inner-icon="mdi-server"
               />
@@ -533,6 +577,8 @@ useSilentSettingRefresh(
                 type="number"
                 min="1"
                 max="20"
+                step="1"
+                :rules="circuitThresholdRules"
                 :disabled="!siteSetting.Sentinel.SITE_CIRCUIT_BREAKER_ENABLED"
                 :label="t('setting.site.circuitBreakerThreshold')"
                 :hint="t('setting.site.circuitBreakerThresholdHint')"
@@ -545,6 +591,8 @@ useSilentSettingRefresh(
                 type="number"
                 min="1"
                 max="1440"
+                step="1"
+                :rules="circuitCooldownRules"
                 :disabled="!siteSetting.Sentinel.SITE_CIRCUIT_BREAKER_ENABLED"
                 :label="t('setting.site.circuitBreakerCooldown')"
                 :hint="t('setting.site.circuitBreakerCooldownHint')"

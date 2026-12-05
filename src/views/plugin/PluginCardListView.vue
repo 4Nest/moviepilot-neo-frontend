@@ -9,6 +9,7 @@ import { useI18n } from '@/composables/useChineseText'
 import PluginMixedSortCard from '@/components/cards/PluginMixedSortCard.vue'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
 import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
+import { useTabWindowMotion } from '@/composables/useTabWindowMotion'
 import { useKeepAliveRefresh, type KeepAliveRefreshContext } from '@/composables/useKeepAliveRefresh'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useConfirm } from '@/composables/useConfirm'
@@ -19,6 +20,8 @@ const { t } = useI18n()
 const createConfirm = useConfirm()
 
 const route = useRoute()
+const ownerRoutePath = route.path || '/plugins'
+const isViewActive = ref(true)
 const pluginSidebarNavStore = usePluginSidebarNavStore()
 
 /** 用户保存的插件与文件夹混合顺序。 */
@@ -68,7 +71,7 @@ const enabledFilter = ref(false)
 
 // 当前是否存在激活的已安装插件筛选条件
 const hasInstalledActiveFilter = computed(() =>
-  Boolean(installedFilter.value || hasUpdateFilter.value || enabledFilter.value),
+  Boolean((installedFilter.value ?? '') || hasUpdateFilter.value || enabledFilter.value),
 )
 
 watch(hasInstalledActiveFilter, active => {
@@ -79,6 +82,10 @@ watch(hasInstalledActiveFilter, active => {
 
 // 获取插件标签页
 const pluginTabs = computed(() => getPluginTabs(t))
+const { windowMotionClasses } = useTabWindowMotion(
+  activeTab,
+  computed(() => pluginTabs.value.map(item => item.tab)),
+)
 
 // 本地插件来源显示名称
 const localRepoLabel = computed(() => t('plugin.local'))
@@ -233,6 +240,9 @@ const sortedUninstalledList = ref<Plugin[]>([])
 // 显示的未安装插件列表
 const displayUninstalledList = ref<Plugin[]>([])
 
+// 插件市场无限滚动重建键：筛选或排序重置列表时重建 VInfiniteScroll，避免卡在 empty 终态
+const marketScrollKey = ref(0)
+
 // 是否刷新过
 const isRefreshed = ref(false)
 
@@ -304,7 +314,10 @@ const defaultColor = 'primary'
 // 计算过滤表单是否全部为空
 const isFilterFormEmpty = computed(() => {
   return (
-    !filterForm.name && filterForm.author.length === 0 && filterForm.label.length === 0 && filterForm.repo.length === 0
+    !(filterForm.name ?? '') &&
+    filterForm.author.length === 0 &&
+    filterForm.label.length === 0 &&
+    filterForm.repo.length === 0
   )
 })
 
@@ -430,9 +443,9 @@ const installedScrollToIndex = computed(() => {
 function matchesInstalledPluginFilter(plugin: Plugin): boolean {
   if (hasUpdateFilter.value && !plugin.has_update) return false
   if (enabledFilter.value && !plugin.state) return false
-  if (installedFilter.value) {
-    const keywordText = String(installedFilter.value).toLowerCase()
-    if (!plugin.plugin_name?.toLowerCase().includes(keywordText)) return false
+  const filterKeyword = normalizeMarketText(installedFilter.value ?? '').toLowerCase()
+  if (filterKeyword) {
+    if (!normalizeMarketText(plugin.plugin_name).toLowerCase().includes(filterKeyword)) return false
   }
   return true
 }
@@ -1267,6 +1280,22 @@ function handleRemoveInstalledPlugin(removedPluginId?: string) {
   void refreshData({ silent: true })
 }
 
+/** 解析插件市场 add_time 字段为可比较的时间戳数值，非法或缺失值垫底。 */
+function parsePluginAddTime(value: unknown): number {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (!trimmed) return Number.NEGATIVE_INFINITY
+    const numeric = Number(trimmed)
+    if (Number.isFinite(numeric)) return numeric
+    const timestamp = Date.parse(trimmed)
+    return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY
+  }
+  return Number.NEGATIVE_INFINITY
+}
+
 // 对uninstalledList进行排序到sortedUninstalledList
 watch([marketList, filterForm, activeSort, PluginStatistics, PluginRatings], () => {
   // 匹配过滤函数
@@ -1277,10 +1306,11 @@ watch([marketList, filterForm, activeSort, PluginStatistics, PluginRatings], () 
   }
   const matchMultiple = (filter: Array<string>, value: unknown) =>
     filter.length === 0 || splitMarketValues(value).some(v => filter.includes(v))
-  const filterText = (filter: string, value: unknown) => {
+  const filterText = (filter: string | null | undefined, value: unknown) => {
+    const keywordText = normalizeMarketText(filter ?? '').toLowerCase()
     const text = normalizeMarketText(value).toLowerCase()
 
-    return !filter || (!!text && text.includes(filter.toLowerCase()))
+    return !keywordText || (!!text && text.includes(keywordText))
   }
 
   sortedUninstalledList.value = []
@@ -1290,7 +1320,7 @@ watch([marketList, filterForm, activeSort, PluginStatistics, PluginRatings], () 
     if (value) {
       if (
         filterText(
-          filterForm.name,
+          filterForm.name ?? '',
           `${normalizeMarketText(value.plugin_name)} ${normalizeMarketText(value.plugin_desc)}`,
         ) &&
         match(filterForm.author, value.plugin_author) &&
@@ -1314,20 +1344,23 @@ watch([marketList, filterForm, activeSort, PluginStatistics, PluginRatings], () 
       const bRating = PluginRatings.value[b.id]?.average_rating ?? b.average_rating ?? 0
       return bRating - aRating
     })
+  } else if (sortKey === 'add_time') {
+    // 最新排序按 add_time 降序，最新上架的插件排在最前
+    sortedUninstalledList.value = sortedUninstalledList.value.sort((a, b) => {
+      return parsePluginAddTime(b.add_time) - parsePluginAddTime(a.add_time)
+    })
   } else {
     sortedUninstalledList.value = sortedUninstalledList.value.sort((a, b) => {
-      if (sortKey === 'add_time') {
-        return a.add_time !== undefined && b.add_time !== undefined && a.add_time > b.add_time ? 1 : -1
-      }
-
-      const aValue = a[sortKey]
-      const bValue = b[sortKey]
-      return aValue !== undefined && bValue !== undefined && aValue > bValue ? 1 : -1
+      const aValue = normalizeMarketText(a[sortKey])
+      const bValue = normalizeMarketText(b[sortKey])
+      if (aValue === bValue) return 0
+      return aValue > bValue ? 1 : -1
     })
   }
 
-  // 显示前20个
+  // 显示前20个，并递增 key 重置无限滚动状态，防止筛选重置后 VInfiniteScroll 停留在 empty 终态
   displayUninstalledList.value = sortedUninstalledList.value.splice(0, 20)
+  marketScrollKey.value += 1
 })
 
 // 新安装了插件
@@ -1459,9 +1492,22 @@ onMounted(async () => {
 watch(
   () => route.query.id,
   nextId => {
+    if (!isViewActive.value || route.path !== ownerRoutePath) return
     void openTargetPluginByQuery(nextId, true)
   },
 )
+
+onActivated(() => {
+  isViewActive.value = true
+  if (route.path === ownerRoutePath) {
+    void openTargetPluginByQuery(route.query.id, true)
+  }
+})
+
+onDeactivated(() => {
+  isViewActive.value = false
+  filterInstalledPluginDialog.value = false
+})
 
 const { refresh: refreshKeepAliveData } = useKeepAliveRefresh(refreshActiveTabData)
 
@@ -1600,9 +1646,13 @@ async function savePluginFolders() {
   }
 }
 
+// 文件夹写操作互斥锁，防止并发创建/重命名/删除导致快照回滚错乱
+const folderMutating = ref(false)
+
 // 创建新文件夹
 async function createNewFolder() {
-  const folderName = newFolderName.value.trim()
+  if (folderMutating.value) return
+  const folderName = (newFolderName.value ?? '').trim()
   if (!folderName) {
     $toast.error(t('plugin.folderNameEmpty'))
     return
@@ -1613,6 +1663,7 @@ async function createNewFolder() {
     return
   }
 
+  folderMutating.value = true
   const snapshot = captureFolderState()
 
   try {
@@ -1641,6 +1692,8 @@ async function createNewFolder() {
     console.error(error)
     restoreFolderState(snapshot)
     $toast.error(t('plugin.operationFailed'))
+  } finally {
+    folderMutating.value = false
   }
 }
 
@@ -1656,27 +1709,35 @@ function backToMain() {
 
 // 重命名文件夹
 async function renameFolder(oldName: string, newName: string) {
-  if (pluginFolders.value[newName]) {
+  if (folderMutating.value) return
+  const trimmedNewName = (newName ?? '').trim()
+  if (!trimmedNewName) {
+    $toast.error(t('plugin.folderNameEmpty'))
+    return
+  }
+  if (trimmedNewName === oldName) return
+  if (pluginFolders.value[trimmedNewName]) {
     $toast.error(t('plugin.folderExists'))
     return
   }
 
+  folderMutating.value = true
   const snapshot = captureFolderState()
   try {
     // 更新本地状态
     const folderData = pluginFolders.value[oldName] || { plugins: [] }
-    pluginFolders.value[newName] = folderData
+    pluginFolders.value[trimmedNewName] = folderData
     delete pluginFolders.value[oldName]
 
     // 更新排序列表
     const orderIndex = folderOrder.value.indexOf(oldName)
     if (orderIndex >= 0) {
-      folderOrder.value[orderIndex] = newName
+      folderOrder.value[orderIndex] = trimmedNewName
     }
 
     // 如果正在查看该文件夹，更新当前文件夹名
     if (currentFolder.value === oldName) {
-      currentFolder.value = newName
+      currentFolder.value = trimmedNewName
     }
 
     // 保存到后端
@@ -1687,11 +1748,15 @@ async function renameFolder(oldName: string, newName: string) {
     console.error(error)
     restoreFolderState(snapshot)
     $toast.error(t('plugin.folderRenameFailed'))
+  } finally {
+    folderMutating.value = false
   }
 }
 
 // 删除文件夹
 async function deleteFolder(folderName: string) {
+  if (folderMutating.value || !(folderName in pluginFolders.value)) return
+  folderMutating.value = true
   const snapshot = captureFolderState()
   try {
     delete pluginFolders.value[folderName]
@@ -1712,6 +1777,8 @@ async function deleteFolder(folderName: string) {
     console.error(error)
     restoreFolderState(snapshot)
     $toast.error(t('plugin.folderDeleteFailed'))
+  } finally {
+    folderMutating.value = false
   }
 }
 
@@ -1940,7 +2007,7 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
           <!-- 名称搜索 -->
           <div class="pa-3">
             <VCombobox
-              v-model="installedFilter"
+              :model-value="installedFilter"
               :items="installedPluginNames"
               :placeholder="t('plugin.name')"
               prepend-inner-icon="mdi-magnify"
@@ -1950,6 +2017,7 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
               hide-details
               clearable
               class="mp-search-field"
+              @update:model-value="val => (installedFilter = val ?? '')"
               @keyup.enter="submitInstalledNameFilter"
             />
           </div>
@@ -1980,9 +2048,9 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
       </VMenu>
     </Teleport>
 
-    <VWindow v-model="activeTab" class="disable-tab-transition" :touch="false">
+    <VWindow v-model="activeTab" class="disable-tab-transition" :class="windowMotionClasses" :touch="false">
       <!-- 我的插件 -->
-      <VWindowItem value="installed">
+      <VWindowItem value="installed" :transition="false" :reverse-transition="false">
         <div>
           <LoadingBanner v-if="!isRefreshed && !installedLoadError" class="mt-12" />
           <NoDataFound
@@ -2158,7 +2226,7 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
         </div>
       </VWindowItem>
       <!-- 插件市场 -->
-      <VWindowItem value="market">
+      <VWindowItem value="market" :transition="false" :reverse-transition="false">
         <div>
           <!-- 页内可折叠无框筛选条：取代菜单内套娃多选下拉框 -->
           <section
@@ -2168,7 +2236,7 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
           >
             <div class="market-filter-bar__top">
               <VTextField
-                v-model="filterForm.name"
+                :model-value="filterForm.name ?? ''"
                 :placeholder="t('plugin.name')"
                 :aria-label="t('plugin.name')"
                 prepend-inner-icon="mdi-magnify"
@@ -2178,6 +2246,7 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
                 hide-details
                 clearable
                 class="mp-search-field market-filter-bar__search"
+                @update:model-value="val => (filterForm.name = val ?? '')"
                 @keyup.enter="submitMarketNameFilter"
               />
 
@@ -2299,6 +2368,7 @@ function onDragStartPlugin(evt: { oldIndex?: number; item?: HTMLElement }) {
           <!-- 资源列表 -->
           <VInfiniteScroll
             v-if="isAppMarketLoaded && !(isMarketRefreshing && displayUninstalledList.length === 0)"
+            :key="marketScrollKey"
             mode="intersect"
             side="end"
             :items="displayUninstalledList"

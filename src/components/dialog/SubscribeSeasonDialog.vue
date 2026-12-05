@@ -2,7 +2,7 @@
 import api from '@/api'
 import { MediaInfo, MediaSeason, NotExistMediaInfo } from '@/api/types'
 import { PropType } from 'vue'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import { useI18n } from '@/composables/useChineseText'
 import { useGlobalSettingsStore, useUserStore } from '@/stores'
@@ -350,9 +350,11 @@ function getExistHint(season: number) {
 }
 
 // 获取季海报地址，数据源未提供季海报时使用主海报。
+const { fallbackImage } = useFallbackImage()
+
 function getSeasonPoster(posterPath?: string) {
   const resolvedPosterPath = posterPath?.trim() || props.media?.poster_path?.trim()
-  if (!resolvedPosterPath) return noImage
+  if (!resolvedPosterPath) return fallbackImage.value
 
   const posterUrl = resolvedPosterPath.startsWith('/')
     ? `https://${globalSettings.TMDB_IMAGE_DOMAIN}/t/p/w500${resolvedPosterPath}`

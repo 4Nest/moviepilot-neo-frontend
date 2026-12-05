@@ -148,4 +148,25 @@ describe('AccountSettingSite', () => {
     })
     expect(await screen.findByText(/所有站点运行健康/)).toBeInTheDocument()
   })
+
+  it('masks COOKIECLOUD_KEY as password by default and clamps invalid circuit breaker thresholds', async () => {
+    mocks.apiPost.mockResolvedValue({ success: true })
+    const { container } = await renderWithProviders(AccountSettingSite)
+
+    // COOKIECLOUD_KEY（用户KEY）默认采用密文输入框
+    const keyInputs = (await screen.findAllByLabelText(/用户KEY/i)) as HTMLInputElement[]
+    expect(keyInputs[0].type).toBe('password')
+
+    // 熔断阈值输入非法值 0 时，提交不会向后端发送 0（前端安全收口到合法区间）
+    const sentinelInputs = container.querySelectorAll<HTMLInputElement>('input[type="number"]')
+    expect(sentinelInputs.length).toBeGreaterThanOrEqual(1)
+    await fireEvent.update(sentinelInputs[0], '0')
+    const saveButtons = screen.getAllByRole('button', { name: '保存' })
+    await fireEvent.click(saveButtons[2])
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith('system/env', expect.any(Object)))
+    expect(mocks.apiPost).not.toHaveBeenCalledWith(
+      'system/env',
+      expect.objectContaining({ SITE_CIRCUIT_BREAKER_THRESHOLD: 0 }),
+    )
+  })
 })

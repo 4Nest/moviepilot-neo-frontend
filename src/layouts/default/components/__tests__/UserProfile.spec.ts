@@ -75,7 +75,11 @@ describe('UserProfile.vue custom CSS singleton & cleanup', () => {
   })
 
   it('reuses singleton #mp-user-custom-css, updates DOM on save, removes on logout, and cleans up matchMedia on unmount', async () => {
-    const view1 = await renderWithProviders(UserProfile, { global: { stubs: { VImg: true } } })
+    const adminRenderOptions = {
+      global: { stubs: { VImg: true } },
+      initialState: { user: { superUser: true } },
+    }
+    const view1 = await renderWithProviders(UserProfile, adminRenderOptions)
     const userStore = useUserStore()
     userStore.setSuperUser(true)
 
@@ -86,9 +90,11 @@ describe('UserProfile.vue custom CSS singleton & cleanup', () => {
 
     view1.unmount()
     expect(mocks.removeMqlListener).toHaveBeenCalledWith('change', expect.any(Function))
+    // 卸载后应清理 #mp-user-custom-css，避免切回登录页或切换账号时样式残留
+    expect(document.getElementById('mp-user-custom-css')).toBeNull()
 
     // 再次挂载仍复用同一个 #mp-user-custom-css 单例
-    const view2 = await renderWithProviders(UserProfile, { global: { stubs: { VImg: true } } })
+    const view2 = await renderWithProviders(UserProfile, adminRenderOptions)
     await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledTimes(2))
     expect(document.querySelectorAll('#mp-user-custom-css')).toHaveLength(1)
 

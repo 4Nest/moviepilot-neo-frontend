@@ -1,4 +1,4 @@
-import { defineAsyncComponent, ref, type Ref } from 'vue'
+import { defineAsyncComponent, getCurrentInstance, onDeactivated, onUnmounted, ref, type Ref } from 'vue'
 import { useToast } from 'vue-toastification'
 import { useChineseText } from '@/composables/useChineseText'
 import api, { getApiErrorMessage, isRequestCanceledError } from '@/api'
@@ -218,6 +218,24 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
   const route = useRoute()
   const userStore = useUserStore()
   let activeResolvedMedia: { origin: MediaInfo; resolved: MediaInfo } | null = null
+  const activeDialogControllers = new Set<ReturnType<typeof openSharedDialog>>()
+
+  function closeActiveDialogs() {
+    activeDialogControllers.forEach(controller => controller.close())
+    activeDialogControllers.clear()
+  }
+
+  function trackDialogController(controller: ReturnType<typeof openSharedDialog>) {
+    activeDialogControllers.add(controller)
+    return () => {
+      activeDialogControllers.delete(controller)
+    }
+  }
+
+  if (getCurrentInstance()) {
+    onDeactivated(closeActiveDialogs)
+    onUnmounted(closeActiveDialogs)
+  }
 
   function getActiveSeasonsByGroupRef() {
     return options.subscribedSeasonsByGroup ?? (hasInternalGroupTracking ? internalSeasonsByGroup : undefined)
@@ -276,7 +294,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
           year: origin.year,
         },
       })
-      if (hasAuthoritativeMediaId(resolved)) {
+      if (resolved && typeof resolved === 'object' && hasAuthoritativeMediaId(resolved)) {
         const merged = mergeResolvedMedia(origin, resolved)
         activeResolvedMedia = { origin, resolved: merged }
 
@@ -420,11 +438,14 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
 
   // 打开已创建订阅的编辑弹窗。
   function openSubscribeEditDialog(subid: number, season: number | null, mode: SubscribeMode, groupId = '') {
-    openSharedDialog(
+    let releaseController = () => {}
+    const controller = openSharedDialog(
       SubscribeEditDialog,
       { subid },
       {
+        close: () => releaseController(),
         save: (subscribe?: Subscribe) => {
+          releaseController()
           const savedSeason = currentMedia()?.type === '电影' ? null : (subscribe?.season ?? season)
           const savedGroup = normalizeEpisodeGroup(subscribe?.episode_group ?? groupId)
           if (savedSeason !== season || savedGroup !== normalizeEpisodeGroup(groupId)) {
@@ -433,12 +454,14 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
           updateSubscribeStatus(savedSeason, true, subscribe ? getSubscribeMode(subscribe) : mode, savedGroup)
         },
         remove: () => {
+          releaseController()
           updateSubscribeStatus(season, false, mode, groupId)
           options.onEditRemove?.()
         },
       },
       { closeOn: ['close', 'save', 'remove'] },
     )
+    releaseController = trackDialogController(controller)
   }
 
   // 打开订阅模式选择弹窗并转换选择结果。
@@ -446,14 +469,20 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     modes: SubscribeMode[],
     choose: (payload: SubscribePayload, mode: SubscribeMode) => void,
   ) {
-    openSharedDialog(
+    let releaseController = () => {}
+    const controller = openSharedDialog(
       SubscribeModeDialog,
       { modes, type: currentMedia()?.type },
       {
-        choose: (mode: SubscribeMode) => choose(getSubscribePayload(mode), mode),
+        close: () => releaseController(),
+        choose: (mode: SubscribeMode) => {
+          releaseController()
+          choose(getSubscribePayload(mode), mode)
+        },
       },
       { closeOn: ['close', 'choose'] },
     )
+    releaseController = trackDialogController(controller)
   }
 
   // 打开季订阅弹窗，并保留发起入口当前使用的剧集组。
@@ -470,7 +499,8 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
     const seasonsByGroupRef = getActiveSeasonsByGroupRef()
     const modesByGroupRef = getActiveSeasonModesByGroupRef()
 
-    openSharedDialog(
+    let releaseController = () => {}
+    const controller = openSharedDialog(
       SubscribeSeasonDialog,
       {
         media,
@@ -487,10 +517,15 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
         defaultSubscribeMode: getSubscribeConfigMode(defaultSubscribeConfig),
       },
       {
-        subscribe: subscribeSeasons,
+        close: () => releaseController(),
+        subscribe: (...args: Parameters<typeof subscribeSeasons>) => {
+          releaseController()
+          return subscribeSeasons(...args)
+        },
       },
       { closeOn: ['close', 'subscribe'] },
     )
+    releaseController = trackDialogController(controller)
   }
 
   // 查询系统默认订阅配置。
@@ -503,7 +538,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
           : 'system/setting/public/DefaultTvSubscribeConfig'
       const result: { [key: string]: any } = await api.get(subscribeConfigUrl)
 
-      return result.data?.value
+      return result?.data?.value
     } catch (error) {
       console.log(error)
     }
@@ -565,28 +600,28 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
 
       const subscribeSeason = media.type === '电影' ? null : season
       const subscribeMode = getSubscribeMode(payload)
-      if (result.success && result.data?.pending_approval) {
+      if (result?.success && result.data?.pending_approval) {
         let pendingTitle = media.title ?? ''
         if (subscribeSeason !== null) pendingTitle = `${pendingTitle} ${formatSeason(subscribeSeason.toString())}`
         $toast.info(`${pendingTitle} ${result.message || '已提交订阅审批，等待管理员审核'}`)
         return
       }
-      if (result.success) {
+      if (result?.success) {
         updateSubscribeStatus(subscribeSeason, true, subscribeMode, targetEpisodeGroup)
         notifySubscribeChanged()
       }
 
       showSubscribeAddToast(
-        result.success,
+        Boolean(result?.success),
         media.title ?? '',
         season,
-        result.message ?? t('subscribe.requestFailed'),
+        result?.message ?? t('subscribe.requestFailed'),
         payload.best_version ?? 0,
       )
 
       if (
         userStore.superUser &&
-        result.success &&
+        result?.success &&
         route.fullPath === originPath &&
         (addOptions.openEditDialog ?? true)
       ) {
@@ -642,13 +677,13 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
         params,
       })
 
-      if (result.success) {
+      if (result?.success) {
         updateSubscribeStatus(media.type === '电影' ? null : season, false, 'normal', targetEpisodeGroup)
         notifySubscribeChanged()
         $toast.success(`${title} ${t('subscribe.cancelSuccess')}`)
       } else {
         $toast.error(
-          `${title} ${t('subscribe.cancelFailed', { message: result.message ?? t('subscribe.requestFailed') })}`,
+          `${title} ${t('subscribe.cancelFailed', { message: result?.message ?? t('subscribe.requestFailed') })}`,
         )
       }
     } catch (error) {
@@ -676,11 +711,11 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
       if (origin?.type !== '电影' && targetEpisodeGroup !== undefined) {
         params.episode_group = normalizeEpisodeGroup(targetEpisodeGroup)
       }
-      const result: Subscribe = await api.get(`subscribe/media/${getOriginMediaId()}`, {
+      const result: Subscribe | null | undefined = await api.get(`subscribe/media/${getOriginMediaId()}`, {
         params,
       })
 
-      return Boolean(result.id)
+      return Boolean(result?.id)
     } catch (error: any) {
       if (error?.response?.status === 404) return false
 
@@ -700,11 +735,11 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
       if (media?.type !== '电影') {
         params.episode_group = normalizeEpisodeGroup(targetEpisodeGroup ?? episodeGroup.value)
       }
-      const result: Subscribe = await api.get(`subscribe/media/${getMediaId()}`, {
+      const result: Subscribe | null | undefined = await api.get(`subscribe/media/${getMediaId()}`, {
         params,
       })
 
-      return result.id ? result : null
+      return result?.id ? result : null
     } catch (error: any) {
       if (error?.response?.status === 404) return null
 
@@ -755,7 +790,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
         ...(syncedVersionRules ? { version_rules: syncedVersionRules } : {}),
       })
 
-      if (result.success) {
+      if (result?.success) {
         updateSubscribeStatus(season, true, mode, targetEpisodeGroup)
         notifySubscribeChanged()
         $toast.success(`${title} ${t('subscribe.modeUpdateSuccess', { mode: getModeName(t, mode) })}`)
@@ -763,7 +798,7 @@ export function useMediaSubscribe(options: UseMediaSubscribeOptions) {
         $toast.error(
           `${title} ${t('subscribe.addFailed', {
             name: getModeName(t, mode),
-            message: result.message ?? t('subscribe.requestFailed'),
+            message: result?.message ?? t('subscribe.requestFailed'),
           })}`,
         )
       }

@@ -43,6 +43,8 @@ const seenKeys = new Set<string>()
 
 // 保存本次列表生命周期内已经处理过的原始页签名。
 const seenPageSignatures = new Set<string>()
+const MAX_AUTO_FILL_PAGES = 20
+let isUnmounted = false
 
 // 拼装参数
 function getParams() {
@@ -88,9 +90,10 @@ function appendData(items: MediaInfo[]) {
 }
 
 async function loadPageData() {
-  const rawData: MediaInfo[] = await api.get(props.apipath, {
+  const res = await api.get(props.apipath, {
     params: getParams(),
   })
+  const rawData = Array.isArray(res) ? (res as MediaInfo[]).filter(Boolean) : []
   const pageSignature = [...new Set(rawData.map(getMediaIdentity))].sort().join('\n')
   const isTerminal = rawData.length === 0 || seenPageSignatures.has(pageSignature)
 
@@ -104,6 +107,11 @@ async function loadPageData() {
 
 // 获取列表数据
 async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading' | 'ok') => void }) {
+  if (!props.apipath) {
+    done('empty')
+    return
+  }
+
   if (loading.value) {
     done('ok')
     return
@@ -114,8 +122,11 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading
   try {
     // 未形成滚动区域时连续填页；已有滚动区域时每次只消费一页。
     if (!hasScroll()) {
-      while (!hasScroll()) {
+      let autoFillCount = 0
+      while (!hasScroll() && !isUnmounted && autoFillCount < MAX_AUTO_FILL_PAGES) {
+        autoFillCount += 1
         const { isTerminal, uniqueData } = await loadPageData()
+        if (isUnmounted) return
         isRefreshed.value = true
         if (isTerminal) {
           done('empty')
@@ -127,6 +138,7 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading
       }
     } else {
       const { isTerminal, uniqueData } = await loadPageData()
+      if (isUnmounted) return
       isRefreshed.value = true
       if (isTerminal) {
         done('empty')
@@ -138,6 +150,7 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading
     }
     done('ok')
   } catch (error) {
+    if (isUnmounted) return
     console.error(error)
     loadFailed.value = true
     done('error')
@@ -145,6 +158,10 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading
     loading.value = false
   }
 }
+
+onUnmounted(() => {
+  isUnmounted = true
+})
 </script>
 
 <template>

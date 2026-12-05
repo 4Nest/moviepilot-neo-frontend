@@ -90,10 +90,20 @@ const ListItemStub = defineComponent({
 })
 
 const TextFieldStub = defineComponent({
-  props: ['modelValue', 'placeholder'],
+  props: {
+    clearable: { type: Boolean, default: false },
+    modelValue: { default: '' },
+    placeholder: { type: String, default: '' },
+  },
   emits: ['update:modelValue'],
-  template:
-    '<input :placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />',
+  template: `
+    <div>
+      <input :placeholder="placeholder" :value="modelValue ?? ''" @input="$emit('update:modelValue', $event.target.value)" />
+      <button v-if="clearable" type="button" data-testid="clear-filter-input" @click="$emit('update:modelValue', null)">
+        clear
+      </button>
+    </div>
+  `,
 })
 
 const ImageStub = defineComponent({
@@ -931,5 +941,82 @@ describe('FileList enhanced interactions and layout', () => {
     expect(container.querySelector('.file-item-icon--other')).not.toBeNull()
     expect(container.textContent).toContain('今天 ')
     expect(container.textContent).toContain(`${now.getFullYear() - 1}-06-10`)
+  })
+
+  it('normalizes clearable null filter updates without crashing and restores all entries', async () => {
+    await renderList(() =>
+      Promise.resolve([
+        createItem({ name: 'Alpha.mkv', path: '/media/Alpha.mkv' }),
+        createItem({ name: 'Beta.mkv', path: '/media/Beta.mkv' }),
+      ]),
+    )
+    await screen.findByText('Alpha.mkv')
+
+    const filterInput = screen.getByPlaceholderText(/搜索/)
+    await fireEvent.update(filterInput, 'alpha')
+    expect(screen.getByText('Alpha.mkv')).toBeInTheDocument()
+    expect(screen.queryByText('Beta.mkv')).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getByTestId('clear-filter-input'))
+    await nextTick()
+    expect(screen.getByText('Alpha.mkv')).toBeInTheDocument()
+    expect(screen.getByText('Beta.mkv')).toBeInTheDocument()
+    expect(screen.getByTestId('file-list-stats').textContent?.trim()).toBe('0 个文件夹 · 2 个文件')
+  })
+
+  it('prunes hidden selections when filtering and deletes only currently visible selected items', async () => {
+    const first = createItem({ name: 'alpha.mkv', path: '/media/alpha.mkv' })
+    const second = createItem({ name: 'beta.mkv', path: '/media/beta.mkv' })
+    const deletedNames: string[] = []
+    const request = vi.fn((config: AxiosRequestConfig) => {
+      if (config.url === '/storage/delete') {
+        deletedNames.push((config.data as FileItem).name)
+        return Promise.resolve({ success: true })
+      }
+      return Promise.resolve(deletedNames.includes('alpha.mkv') ? [second] : [first, second])
+    })
+
+    await renderList(request)
+    await screen.findByText('alpha.mkv')
+
+    await fireEvent.click(getIconButton('mdi-select'))
+    await fireEvent.click(screen.getByText('alpha.mkv').closest('[role="button"]') as Element)
+    await fireEvent.click(screen.getByText('beta.mkv').closest('[role="button"]') as Element)
+    expect(screen.getByText('已选 2 项')).toBeInTheDocument()
+
+    // 过滤后 beta.mkv 不可见，选中集合应自动裁剪为仅剩可见的 alpha.mkv
+    await fireEvent.update(screen.getByPlaceholderText(/搜索/), 'alpha')
+    await waitFor(() => expect(screen.getByText('已选 1 项')).toBeInTheDocument())
+
+    await fireEvent.click(getIconButton('mdi-delete-outline'))
+    await waitFor(() => expect(deletedNames).toEqual(['alpha.mkv']))
+    const confirmArg = mocks.confirm.mock.calls.at(-1)?.[0] as { content?: string } | undefined
+    expect(confirmArg?.content).toContain('alpha.mkv')
+    expect(confirmArg?.content).not.toContain('beta.mkv')
+  })
+
+  it('keeps subtoolbar, column headers, and previous entries mounted while loading another directory in the same storage', async () => {
+    const nextDirLoad = deferred<FileItem[]>()
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce([createItem({ name: 'parent-file.mkv', path: '/media/parent-file.mkv' })])
+      .mockReturnValueOnce(nextDirLoad.promise)
+
+    const { container, rerender } = await renderList(request)
+    await screen.findByText('parent-file.mkv')
+
+    // 同存储切入子目录期间，子工具栏、列头和旧条目均保持挂载，避免页面塌陷闪烁
+    await rerender({
+      item: createItem({ name: 'sub', path: '/media/sub/', type: 'dir' }),
+    })
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2))
+
+    expect(container.querySelector('.file-subtoolbar')).not.toBeNull()
+    expect(container.querySelector('[data-testid="file-list-header"]')).not.toBeNull()
+    expect(screen.getByText('parent-file.mkv')).toBeInTheDocument()
+
+    nextDirLoad.resolve([createItem({ name: 'child-file.mkv', path: '/media/sub/child-file.mkv' })])
+    expect(await screen.findByText('child-file.mkv')).toBeInTheDocument()
+    expect(screen.queryByText('parent-file.mkv')).not.toBeInTheDocument()
   })
 })

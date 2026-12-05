@@ -12,11 +12,18 @@ import { useDisplay } from 'vuetify'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
 import RecognitionCachePanel from '@/components/cache/RecognitionCachePanel.vue'
 import { getCacheDescriptionText } from '@/utils/cacheDisplay'
+import { openSafeExternalUrl } from '@/utils/safeUrl'
 
 const CacheReidentifyDialog = defineAsyncComponent(() => import('@/components/dialog/CacheReidentifyDialog.vue'))
 
 type InfiniteScrollStatus = 'ok' | 'empty' | 'loading' | 'error'
 type CacheManagerType = 'torrent' | 'recognition'
+type TorrentCacheRow = TorrentCacheItem & { row_key: string }
+
+/** 生成稳定的跨站点种子缓存行标识，避免不同站点同 hash 冲突。 */
+function getTorrentRowKey(item: Pick<TorrentCacheItem, 'domain' | 'hash'>): string {
+  return `${item.domain ?? ''}:${item.hash ?? ''}`
+}
 
 const MOBILE_CACHE_PAGE_SIZE = 20
 
@@ -43,7 +50,7 @@ const createConfirm = useConfirm()
 const $toast = useToast()
 
 // 缓存数据
-const cacheData = ref<TorrentCacheData>({
+const cacheData = ref<Omit<TorrentCacheData, 'data'> & { data: TorrentCacheRow[] }>({
   count: 0,
   sites: 0,
   data: [],
@@ -66,8 +73,13 @@ const siteOptions = computed(() => {
 
 // 筛选后的数据
 const filteredData = computed(() => {
+  const keyword = (titleFilter.value ?? '').trim().toLowerCase()
   return cacheData.value.data.filter(item => {
-    const titleMatch = !titleFilter.value || item.title?.toLowerCase().includes(titleFilter.value?.toLowerCase())
+    const titleMatch =
+      !keyword ||
+      String(item.title ?? '')
+        .toLowerCase()
+        .includes(keyword)
     const siteMatch = !siteFilter.value || item.site_name === siteFilter.value
     return titleMatch && siteMatch
   })
@@ -102,8 +114,8 @@ const mobileInfiniteKey = ref(0)
 /** 同步清理不在当前过滤结果中的已选缓存项，防止残留不可见选择。 */
 function syncSelectedItems() {
   if (selectedItems.value.length === 0) return
-  const visibleHashes = new Set(filteredData.value.map(item => item.hash))
-  selectedItems.value = selectedItems.value.filter(hash => visibleHashes.has(hash))
+  const visibleKeys = new Set(filteredData.value.map(item => item.row_key))
+  selectedItems.value = selectedItems.value.filter(key => visibleKeys.has(key))
 }
 
 /** 重置移动端分页，让筛选或刷新后的列表从第一页开始展示。 */
@@ -119,8 +131,9 @@ async function loadCacheData() {
     const res = (await api.get('torrent/cache')) as { data: TorrentCacheData }
     cacheData.value = {
       ...res.data,
-      data: res.data.data.map((item: TorrentCacheItem) => ({
+      data: (res.data?.data ?? []).map((item: TorrentCacheItem) => ({
         ...item,
+        row_key: getTorrentRowKey(item),
         description: getCacheDescriptionText(item.description),
       })),
     }
@@ -161,7 +174,11 @@ async function clearAllCache() {
   if (!isConfirmed) return
   try {
     loading.value = true
-    await api.delete('torrent/cache')
+    const res = (await api.delete('torrent/cache')) as { success?: boolean; message?: string }
+    if (!res?.success) {
+      $toast.error(res?.message || t('setting.cache.clearFailed'))
+      return
+    }
     $toast.success(t('setting.cache.clearSuccess'))
     await loadCacheData()
     selectedItems.value = []
@@ -177,7 +194,11 @@ async function clearAllCache() {
 async function refreshCache() {
   try {
     loading.value = true
-    const res = (await api.post('torrent/cache/refresh')) as { message?: string }
+    const res = (await api.post('torrent/cache/refresh')) as { success?: boolean; message?: string }
+    if (!res?.success) {
+      $toast.error(res?.message || t('setting.cache.refreshFailed'))
+      return
+    }
     $toast.success(res.message || t('setting.cache.refreshSuccess'))
     await loadCacheData()
   } catch (e) {
@@ -202,32 +223,40 @@ async function deleteSelectedItems() {
   })
   if (!isConfirmed) return
 
+  let failedKeys: string[] = []
   try {
     loading.value = true
     const targets = [...selectedItems.value]
-    const results = await Promise.all(
-      targets.map(async hash => {
-        const item = cacheData.value.data.find(d => d.hash === hash)
-        if (!item) return { hash, success: false }
-        const res = (await api.delete(`torrent/cache/${item.domain}/${hash}`)) as { success?: boolean }
-        return { hash, success: Boolean(res?.success) }
+    const rowByKey = new Map(cacheData.value.data.map(item => [item.row_key, item]))
+    const settled = await Promise.allSettled(
+      targets.map(async rowKey => {
+        const item = rowByKey.get(rowKey)
+        if (!item) return { rowKey, success: false }
+        const res = (await api.delete(
+          `torrent/cache/${encodeURIComponent(item.domain)}/${encodeURIComponent(item.hash)}`,
+        )) as { success?: boolean }
+        return { rowKey, success: Boolean(res?.success) }
       }),
     )
 
-    const failedHashes = results.filter(r => !r.success).map(r => r.hash)
-    const successCount = results.length - failedHashes.length
+    failedKeys = settled.reduce<string[]>((acc, outcome, index) => {
+      if (outcome.status === 'fulfilled' && outcome.value.success) return acc
+      acc.push(targets[index])
+      return acc
+    }, [])
+    const successCount = targets.length - failedKeys.length
 
-    if (failedHashes.length > 0) {
+    if (failedKeys.length > 0) {
       $toast.error(t('setting.cache.deleteSelectedFailed'))
     } else {
       $toast.success(t('setting.cache.deleteSelectedSuccess', { count: successCount }))
     }
-    await loadCacheData()
-    selectedItems.value = failedHashes.filter(hash => filteredData.value.some(item => item.hash === hash))
   } catch (e) {
     console.log(e)
     $toast.error(t('setting.cache.deleteSelectedFailed'))
   } finally {
+    await loadCacheData()
+    selectedItems.value = failedKeys.filter(key => filteredData.value.some(item => item.row_key === key))
     loading.value = false
   }
 }
@@ -236,18 +265,21 @@ async function deleteSelectedItems() {
 async function deleteSingleItem(item: TorrentCacheItem) {
   try {
     loading.value = true
-    const res = (await api.delete(`torrent/cache/${item.domain}/${item.hash}`)) as {
+    const res = (await api.delete(
+      `torrent/cache/${encodeURIComponent(item.domain)}/${encodeURIComponent(item.hash)}`,
+    )) as {
       success?: boolean
       message?: string
     }
-    if (res?.success === false) {
+    if (!res?.success) {
       $toast.error(res?.message || t('setting.cache.deleteFailed'))
       return
     }
     $toast.success(t('setting.cache.deleteSuccess'))
     await loadCacheData()
     // 从选中列表中移除
-    const index = selectedItems.value.indexOf(item.hash)
+    const rowKey = getTorrentRowKey(item)
+    const index = selectedItems.value.indexOf(rowKey)
     if (index > -1) {
       selectedItems.value.splice(index, 1)
     }
@@ -295,12 +327,17 @@ async function performReidentify(payload: { mediaSource?: string; mediaId?: stri
     if (payload.mediaId) params.media_id = payload.mediaId
 
     const res = (await api.post(
-      `torrent/cache/reidentify/${currentReidentifyItem.value.domain}/${currentReidentifyItem.value.hash}`,
+      `torrent/cache/reidentify/${encodeURIComponent(currentReidentifyItem.value.domain)}/${encodeURIComponent(currentReidentifyItem.value.hash)}`,
       null,
       {
         params,
       },
-    )) as { message?: string }
+    )) as { success?: boolean; message?: string }
+
+    if (!res?.success) {
+      $toast.error(res?.message || t('setting.cache.reidentifyFailed'))
+      return
+    }
 
     $toast.success(res.message || t('setting.cache.reidentifySuccess'))
     await loadCacheData()
@@ -345,7 +382,8 @@ function getMobileMediaTypeChipClass(type: string): string {
 
 /** 生成移动端缓存卡片的稳定渲染键。 */
 function getMobileCacheItemKey(item: TorrentCacheItem, index: number): string {
-  return item.hash || [item.domain, item.title, index].join('-')
+  if (item.domain || item.hash) return getTorrentRowKey(item)
+  return [item.title, index].join('-')
 }
 
 /** 获取移动端缓存卡片使用的媒体标题。 */
@@ -365,7 +403,7 @@ function getMobileResourceMeta(item: TorrentCacheItem): string {
 
 /** 打开缓存项的站点详情页面。 */
 function openPageUrl(url: string) {
-  window.open(url, '_blank')
+  openSafeExternalUrl(url)
 }
 
 onMounted(() => {
@@ -720,7 +758,7 @@ watch([titleFilter, siteFilter], () => {
             ]"
             :items="filteredData"
             :loading="loading"
-            item-value="hash"
+            item-value="row_key"
             show-select
             hover
             fixed-header
@@ -1024,7 +1062,7 @@ watch([titleFilter, siteFilter], () => {
   border-block-end: 1px solid var(--mp-hairline) !important;
 }
 
-.cache-desktop-page :deep(.v-data-table tbody td) {
+.cache-desktop-page :deep(.v-data-table tbody tr:not(.v-data-table-rows-no-data):not(.v-data-table-rows-loading) td) {
   border-block-end: 1px solid var(--mp-hairline) !important;
 }
 

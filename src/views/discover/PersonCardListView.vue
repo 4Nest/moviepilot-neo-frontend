@@ -37,83 +37,102 @@ const loadFailed = ref(false)
 // 使用 shallowRef 避免长列表中的深层代理开销
 const dataList = shallowRef<Person[]>([])
 
+// 防止重复人物项和相同分页反复触发无限请求
+const seenKeys = new Set<string>()
+const seenPageSignatures = new Set<string>()
+const MAX_AUTO_FILL_PAGES = 20
+let isUnmounted = false
+
+function getPersonIdentity(item: Person) {
+  return JSON.stringify([item?.source ?? null, item?.id ?? null, item?.name ?? null])
+}
+
+function deduplicate(items: Person[]): Person[] {
+  return items.filter(item => {
+    const key = getPersonIdentity(item)
+    if (seenKeys.has(key)) {
+      return false
+    }
+    seenKeys.add(key)
+    return true
+  })
+}
+
 function appendData(items: Person[]) {
+  if (!items.length) return
   dataList.value = dataList.value.concat(items)
 }
 
 async function loadPageData() {
-  return api.get(props.apipath!, {
+  const res = await api.get(props.apipath!, {
     params: getParams(),
-  }) as Promise<Person[]>
+  })
+  const rawData = Array.isArray(res) ? (res as Person[]).filter(Boolean) : []
+  const pageSignature = [...new Set(rawData.map(getPersonIdentity))].sort().join('\n')
+  const isTerminal = rawData.length === 0 || seenPageSignatures.has(pageSignature)
+
+  if (!isTerminal) seenPageSignatures.add(pageSignature)
+
+  return {
+    isTerminal,
+    uniqueData: isTerminal ? [] : deduplicate(rawData),
+  }
 }
 
-// 拼装参数
+// 拼装参数：组件自维护递增 page 始终优先于透传的 route query.page
 function getParams() {
-  let params = {
+  return {
+    ...props.params,
     page: page.value,
   }
-  if (props.params) params = { ...params, ...props.params }
-
-  return params
 }
 
 // 获取列表数据
 async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading' | 'ok') => void }) {
+  if (!props.apipath) {
+    done('empty')
+    return
+  }
+
+  // 如果正在加载中，直接返回
+  if (loading.value) {
+    done('ok')
+    return
+  }
+
+  loading.value = true
+  loadFailed.value = false
   try {
-    if (!props.apipath) return
-    loadFailed.value = false
-
-    // 如果正在加载中，直接返回
-    if (loading.value) {
-      done('ok')
-      return
-    }
-
     // 加载到满屏或者加载出错
     if (!hasScroll()) {
-      // 加载多次
-      while (!hasScroll()) {
-        // 设置加载中
-        loading.value = true
-        // 请求API
-        const currentData = await loadPageData()
-        // 标计为已请求完成
+      let autoFillCount = 0
+      while (!hasScroll() && !isUnmounted && autoFillCount < MAX_AUTO_FILL_PAGES) {
+        autoFillCount += 1
+        const { isTerminal, uniqueData } = await loadPageData()
+        if (isUnmounted) return
         isRefreshed.value = true
-        if (currentData.length === 0) {
-          // 如果没有数据，跳出
+        if (isTerminal) {
           done('empty')
           return
-        } else {
-          // 合并数据
-          appendData(currentData)
-          // 页码+1
-          page.value++
-          // 返回加载成功
-          done('ok')
-          await nextTick()
         }
+        appendData(uniqueData)
+        page.value++
+        await nextTick()
       }
     } else {
-      // 加载一次
-      // 设置加载中
-      loading.value = true
-      // 请求API
-      const currentData = await loadPageData()
-      // 标计为已请求完成
+      const { isTerminal, uniqueData } = await loadPageData()
+      if (isUnmounted) return
       isRefreshed.value = true
-      if (currentData.length === 0) {
-        // 如果没有数据，跳出
+      if (isTerminal) {
         done('empty')
-      } else {
-        // 合并数据
-        appendData(currentData)
-        // 页码+1
-        page.value++
-        // 返回加载成功
-        done('ok')
+        return
       }
+      appendData(uniqueData)
+      page.value++
     }
+    done('ok')
   } catch (error) {
+    if (isUnmounted) return
     console.error(error)
     loadFailed.value = true
     // 返回加载失败
@@ -122,6 +141,10 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading
     loading.value = false
   }
 }
+
+onUnmounted(() => {
+  isUnmounted = true
+})
 </script>
 
 <template>
@@ -150,7 +173,7 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'loading
       :min-item-width="gridMinItemWidth"
       :gap="gridGap"
       :item-aspect-ratio="1.5"
-      :get-item-key="item => item.id"
+      :get-item-key="getPersonIdentity"
       tabindex="0"
     >
       <template #default="{ item }">

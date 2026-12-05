@@ -409,8 +409,8 @@ async function addDownload() {
               title: effectiveTorrent?.title,
             }),
       )
-      // 下载成功，返回链接
-      emit('done', effectiveTorrent?.enclosure)
+      // 批量数组入口统一返回 TorrentInfo[]，单条入口保持返回链接字符串
+      emit('done', props.torrents?.length ? (effectiveTorrent ? [effectiveTorrent] : []) : effectiveTorrent?.enclosure)
     } else {
       // 添加下载失败
       $toast.error(
@@ -427,6 +427,18 @@ async function addDownload() {
     }
   } catch (error) {
     console.error(error)
+    const responseMessage = (error as { response?: { data?: { message?: string } } })?.response?.data?.message
+    const message = responseMessage || (error instanceof Error ? error.message : String(error || ''))
+    $toast.error(
+      isManualMode.value
+        ? t('dialog.addDownload.manualFailed', { message })
+        : t('dialog.addDownload.downloadFailed', {
+            site: effectiveTorrent?.site_name,
+            title: effectiveTorrent?.title,
+            message,
+          }),
+    )
+    emit('error', message)
   } finally {
     loading.value = false
     if (progressActive) doneNProgress()

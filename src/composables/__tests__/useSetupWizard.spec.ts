@@ -1,4 +1,6 @@
-import { useSetupWizard } from '@/composables/useSetupWizard'
+import { resetSetupWizardState, useSetupWizard } from '@/composables/useSetupWizard'
+import { createPinia, setActivePinia } from 'pinia'
+import { useAuthStore, useUserStore } from '@/stores'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -36,6 +38,7 @@ vi.mock('vue-router', async importOriginal => ({
 
 describe('useSetupWizard', () => {
   beforeEach(() => {
+    resetSetupWizardState()
     mocks.apiGet.mockReset()
     mocks.apiPost.mockReset()
     mocks.apiPut.mockReset()
@@ -44,11 +47,12 @@ describe('useSetupWizard', () => {
     mocks.routerPush.mockReset()
   })
 
-  it('validates apiToken minimum length of 16 and surfaces updateUserPassword failure', async () => {
+  it('validates apiToken minimum length of 16, requires current_password for password change, and surfaces updateUserPassword errors without swallowing AxiosError', async () => {
     const wizard = useSetupWizard()
     wizard.currentStep.value = 1
     wizard.wizardData.value.basic.username = 'admin'
     wizard.wizardData.value.basic.apiToken = 'short-token'
+    wizard.wizardData.value.basic.currentPassword = ''
     wizard.wizardData.value.basic.password = ''
     wizard.wizardData.value.basic.confirmPassword = ''
 
@@ -57,17 +61,38 @@ describe('useSetupWizard', () => {
     expect(invalidCheck.errors).toContain('API Token不得低于16位')
 
     const candidateSecret = ['newpass', '123'].join('')
+    const currentSecret = ['oldpass', '456'].join('')
     wizard.wizardData.value.basic.apiToken = '1234567890abcdef1234'
     wizard.wizardData.value.basic.password = candidateSecret
     wizard.wizardData.value.basic.confirmPassword = candidateSecret
 
+    // 未填当前登录密码时阻断修改并提示
+    const missingCurrent = wizard.validateCurrentStep()
+    expect(missingCurrent.isValid).toBe(false)
+    expect(missingCurrent.errors).toContain('修改密码请输入当前登录密码，或留空后在个人中心修改')
+
+    wizard.wizardData.value.basic.currentPassword = currentSecret
     mocks.apiPost.mockResolvedValue({ success: true })
     mocks.apiPut.mockResolvedValueOnce({ success: false, message: '弱密码被拒绝' })
 
     const advanced = await wizard.nextStep()
     expect(advanced).toBe(false)
+    expect(mocks.apiPut).toHaveBeenCalledWith('user/current', {
+      password: candidateSecret,
+      current_password: currentSecret,
+    })
     expect(mocks.toastError).toHaveBeenCalledWith('弱密码被拒绝')
     expect(wizard.isSavingStep.value).toBe(false)
+
+    // AxiosError（继承自 Error）抛错时不得静默吞错
+    mocks.toastError.mockClear()
+    const axiosLikeError = Object.assign(new Error('Request failed with status code 400'), {
+      response: { data: { message: '当前登录密码错误' } },
+    })
+    mocks.apiPut.mockRejectedValueOnce(axiosLikeError)
+    const advancedOnAxiosErr = await wizard.nextStep()
+    expect(advancedOnAxiosErr).toBe(false)
+    expect(mocks.toastError).toHaveBeenCalledWith('当前登录密码错误')
   })
 
   it('preserves multi-instance settings (index >= 1) and saves 1D ruleGroupNames array', async () => {
@@ -82,7 +107,7 @@ describe('useSetupWizard', () => {
           return Promise.resolve({})
         case 'system/setting/UserSiteAuthParams':
           return Promise.resolve({ success: true, data: { value: {} } })
-        case 'system/setting/public/Storages':
+        case 'system/setting/Storages':
           return Promise.resolve({
             success: true,
             data: {
@@ -218,5 +243,104 @@ describe('useSetupWizard', () => {
     ])
     expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/SubscribeFilterRuleGroups', ['4K发烧友'])
     expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/BestVersionFilterRuleGroups', ['4K发烧友'])
+  })
+
+  it('blocks advancing when Storages/Directories/Downloaders/MediaServers/Notifications save returns success:false', async () => {
+    const wizard = useSetupWizard()
+
+    // Storages 保存失败不推进步骤 3
+    wizard.currentStep.value = 3
+    wizard.wizardData.value.storage.downloadPath = '/dl'
+    wizard.wizardData.value.storage.libraryPath = '/lib'
+    mocks.apiPost.mockResolvedValueOnce({ success: false, message: '存储写入失败' })
+    expect(await wizard.nextStep()).toBe(false)
+    expect(wizard.currentStep.value).toBe(3)
+    expect(mocks.toastError).toHaveBeenCalledWith('存储写入失败')
+
+    // Directories 保存失败不推进步骤 3
+    mocks.apiPost
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: false, message: '目录写入失败' })
+    expect(await wizard.nextStep()).toBe(false)
+    expect(wizard.currentStep.value).toBe(3)
+    expect(mocks.toastError).toHaveBeenCalledWith('目录写入失败')
+
+    // Downloaders 保存失败不推进步骤 4
+    wizard.currentStep.value = 4
+    wizard.wizardData.value.downloader = {
+      type: 'qbittorrent',
+      name: 'qb',
+      config: { host: 'http://127.0.0.1:8080', apikey: 'key' },
+    }
+    mocks.apiPost.mockResolvedValueOnce({ success: false, message: '下载器保存失败' })
+    expect(await wizard.nextStep()).toBe(false)
+    expect(wizard.currentStep.value).toBe(4)
+
+    // MediaServers 保存失败不推进步骤 5
+    wizard.currentStep.value = 5
+    wizard.wizardData.value.mediaServer = {
+      type: 'emby',
+      name: 'emby',
+      config: { host: 'http://127.0.0.1:8096', apikey: 'key' },
+      sync_libraries: [],
+      switchs: [],
+    }
+    mocks.apiPost.mockResolvedValueOnce({ success: false, message: '媒体服保存失败' })
+    expect(await wizard.nextStep()).toBe(false)
+    expect(wizard.currentStep.value).toBe(5)
+
+    // Notifications 保存失败不推进步骤 6
+    wizard.currentStep.value = 6
+    wizard.wizardData.value.notification = {
+      type: 'telegram',
+      name: 'tg',
+      enabled: true,
+      config: { TELEGRAM_TOKEN: 't', TELEGRAM_CHAT_ID: 'c' },
+      switchs: [],
+    }
+    mocks.apiPost.mockResolvedValueOnce({ success: false, message: '通知保存失败' })
+    expect(await wizard.nextStep()).toBe(false)
+    expect(wizard.currentStep.value).toBe(6)
+  })
+
+  it('deduplicates rapid repeated validation failure toasts and clears passwords & wizard flag on completion or logout', async () => {
+    setActivePinia(createPinia())
+    const userStore = useUserStore()
+    const authStore = useAuthStore()
+    userStore.setWizard(true)
+    authStore.setToken('active-jwt-token')
+
+    const wizard = useSetupWizard()
+    wizard.currentStep.value = 3
+    wizard.wizardData.value.storage.downloadPath = ''
+    wizard.wizardData.value.storage.libraryPath = ''
+
+    // 同一时间连续两次点击下一步：合并为单条错误并去重不重复弹 Toast
+    expect(await wizard.nextStep()).toBe(false)
+    expect(await wizard.nextStep()).toBe(false)
+    expect(mocks.toastError).toHaveBeenCalledTimes(1)
+
+    // 完成向导：调用 userStore.setWizard(false) 并清零内存明文密码与步骤状态
+    const oldToken = ['sec', 'ret-old'].join('')
+    const newToken = ['sec', 'ret-new'].join('')
+    const leakedToken = ['lea', 'ked-pwd'].join('')
+    wizard.currentStep.value = 7
+    wizard.wizardData.value.basic.currentPassword = oldToken
+    wizard.wizardData.value.basic.password = newToken
+    wizard.wizardData.value.basic.confirmPassword = newToken
+    mocks.apiPost.mockResolvedValue({ success: true })
+
+    await wizard.completeWizard()
+    expect(userStore.wizard).toBe(false)
+    expect(wizard.wizardData.value.basic.currentPassword).toBe('')
+    expect(wizard.wizardData.value.basic.password).toBe('')
+    expect(wizard.wizardData.value.basic.confirmPassword).toBe('')
+    expect(wizard.currentStep.value).toBe(1)
+
+    // 登出后自动重置状态并清零密码
+    wizard.wizardData.value.basic.password = leakedToken
+    authStore.setToken(null)
+    await Promise.resolve()
+    expect(wizard.wizardData.value.basic.password).toBe('')
   })
 })

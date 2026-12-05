@@ -202,8 +202,9 @@ const episodeGroups = ref<{ [key: string]: any }[]>([])
 // 剧集组加载状态
 const episodeGroupLoading = ref(false)
 
-// 剧集组查询防抖句柄
+// 剧集组查询防抖句柄与代际令牌，防止慢响应覆盖已清空或已切换的剧集组列表
 let episodeGroupQueryTimer: ReturnType<typeof setTimeout> | undefined
+let episodeGroupRequestGeneration = 0
 
 // 查询存储
 async function loadStorages() {
@@ -281,20 +282,27 @@ const episodeGroupOptions = computed<EpisodeGroupOption[]>(() => {
 
 // 查询指定 TMDB 剧集的所有剧集组。
 async function getEpisodeGroups(tmdbid?: number | string) {
+  const generation = ++episodeGroupRequestGeneration
   const normalizedTmdbId = Number(tmdbid)
   if (!Number.isInteger(normalizedTmdbId) || normalizedTmdbId <= 0) {
     episodeGroups.value = []
+    episodeGroupLoading.value = false
     return
   }
 
   episodeGroupLoading.value = true
   try {
-    episodeGroups.value = await api.get(`media/groups/${normalizedTmdbId}`)
+    const groups = await api.get(`media/groups/${normalizedTmdbId}`)
+    if (generation !== episodeGroupRequestGeneration) return
+    episodeGroups.value = Array.isArray(groups) ? groups : []
   } catch (error) {
+    if (generation !== episodeGroupRequestGeneration) return
     console.error(error)
     episodeGroups.value = []
   } finally {
-    episodeGroupLoading.value = false
+    if (generation === episodeGroupRequestGeneration) {
+      episodeGroupLoading.value = false
+    }
   }
 }
 
@@ -331,6 +339,7 @@ const transferForm = reactive<TransferForm>({
   logid: 0,
   target_storage: initialTargetPath ? (props.target_storage ?? 'local') : null,
   target_path: initialTargetPath,
+  type_name: '',
   media_source: getDefaultMediaSource(),
   media_id: null,
   transfer_type: null,
@@ -461,6 +470,8 @@ watch(
 watch(
   () => transferForm.media_id,
   mediaId => {
+    episodeGroupRequestGeneration++
+    episodeGroupLoading.value = false
     transferForm.episode_group = null
     episodeGroups.value = []
     if (episodeGroupQueryTimer) clearTimeout(episodeGroupQueryTimer)
@@ -471,6 +482,7 @@ watch(
 
 // 切换媒体类型或识别源时，非 TMDB 电视剧不保留剧集组选择；切回自动媒体类型时清空残留媒体ID。
 watch([() => transferForm.type_name, () => mediaSource.value], ([typeName, source]) => {
+  if (episodeGroupQueryTimer) clearTimeout(episodeGroupQueryTimer)
   if (!typeName) {
     transferForm.media_id = null
     mediaSelectorDialog.value = false
@@ -479,6 +491,8 @@ watch([() => transferForm.type_name, () => mediaSource.value], ([typeName, sourc
     getEpisodeGroups(transferForm.media_id)
     return
   }
+  episodeGroupRequestGeneration++
+  episodeGroupLoading.value = false
   transferForm.episode_group = null
   episodeGroups.value = []
 })
@@ -1483,14 +1497,17 @@ const optionalNumberValidator = (val: unknown) =>
 // 整理文件
 async function transfer(background: boolean = false) {
   if ((!props.logids?.length && !normalizedItems.value.length) || transferSubmitting.value) return
-  const { valid } = (await reorganizeFormRef.value?.validate()) || { valid: true }
-  if (!valid) return
-
   transferSubmitting.value = true
-  progressDialog.value = true
-  let allSucceeded = true
+  let startedProgress = false
 
   try {
+    const { valid } = (await reorganizeFormRef.value?.validate()) || { valid: true }
+    if (!valid) return
+
+    progressDialog.value = true
+    startedProgress = true
+    let allSucceeded = true
+
     // 文件整理
     if (normalizedItems.value.length) {
       if (shouldUseBatchFileItems(normalizedItems.value)) {
@@ -1523,7 +1540,7 @@ async function transfer(background: boolean = false) {
 
     if (allSucceeded) emit('done')
   } finally {
-    if (!background) stopLoadingProgress()
+    if (startedProgress && !background) stopLoadingProgress()
     progressDialog.value = false
     transferSubmitting.value = false
   }
@@ -1536,6 +1553,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  episodeGroupRequestGeneration++
   stopLoadingProgress()
   debouncedPreviewTransfer.cancel()
   abortPreviewRequest()
@@ -1545,6 +1563,7 @@ onUnmounted(() => {
 
 <template>
   <VDialog
+    :persistent="transferSubmitting"
     :scrollable="!previewVisible || !display.mdAndUp.value"
     :max-width="dialogMaxWidth"
     :fullscreen="!display.mdAndUp.value"
@@ -1631,14 +1650,14 @@ onUnmounted(() => {
                     <VCol cols="12">
                       <VTextField
                         v-model="transferForm.media_id"
-                        :disabled="transferForm.type_name === ''"
+                        :disabled="!transferForm.type_name"
                         :label="mediaIdLabel"
                         :placeholder="t('dialog.reorganize.mediaIdPlaceholder')"
                         :rules="[optionalNumberValidator]"
                         append-inner-icon="mdi-magnify"
                         :hint="t('dialog.reorganize.mediaIdHint')"
                         prepend-inner-icon="mdi-identifier"
-                        @click:append-inner="mediaSelectorDialog = true"
+                        @click:append-inner="transferForm.type_name && (mediaSelectorDialog = true)"
                       />
                     </VCol>
                   </VRow>

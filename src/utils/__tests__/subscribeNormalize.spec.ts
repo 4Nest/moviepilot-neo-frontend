@@ -20,6 +20,9 @@ import {
   normalizeOptionalEpisode,
   normalizeOptionalPositiveInt,
   normalizeSubscribeFlags,
+  normalizeSubscribeSiteId,
+  normalizeSubscribeSiteIds,
+  normalizeSubscribeStringList,
   resolveEffectiveDecisionSummary,
   resolveSubscribeDownloadedEpisode,
   resolveSubscribeEffectiveLackEpisode,
@@ -173,6 +176,38 @@ describe('subscribeNormalize', () => {
 
     // 纯空白 save_path 归一化为 null
     expect(buildDefaultSubscribeConfigPayload({ save_path: '   ' }).save_path).toBeNull()
+
+    // 电影默认规则与未开启洗版时强制 best_version_full=false，并清洗 sites / filter_groups 与枚举空格
+    const moviePayload = buildDefaultSubscribeConfigPayload(
+      {
+        best_version: true,
+        best_version_full: true,
+        downloader: '  qb-main  ',
+        filter_groups: ['  优选组 ', '', '   ', null, '优选组'],
+        quality: '  WEB-?DL|WEB-?RIP  ',
+        sites: ['3', 1, null, 0, -5, 'abc', 3],
+      } as Record<string, unknown>,
+      { mediaType: '电影' },
+    )
+    expect(moviePayload.best_version).toBe(true)
+    expect(moviePayload.best_version_full).toBe(false)
+    expect(moviePayload.sites).toEqual([3, 1])
+    expect(moviePayload.filter_groups).toEqual(['优选组'])
+    expect(moviePayload.quality).toBe('WEB-?DL|WEB-?RIP')
+    expect(moviePayload.downloader).toBe('qb-main')
+
+    const tvNoWashPayload = buildDefaultSubscribeConfigPayload(
+      { best_version: false, best_version_full: true } as Record<string, unknown>,
+      { mediaType: '电视剧' },
+    )
+    expect(tvNoWashPayload.best_version_full).toBe(false)
+
+    // 站点 ID 与字符串列表清洗纯函数校验
+    expect(normalizeSubscribeSiteId(' 12 ')).toBe(12)
+    expect(normalizeSubscribeSiteId(0)).toBeNull()
+    expect(normalizeSubscribeSiteId(null)).toBeNull()
+    expect(normalizeSubscribeSiteIds(['3', 3, null, '', -1, 7])).toEqual([3, 7])
+    expect(normalizeSubscribeStringList([' A ', '', null, 'A', 'B'])).toEqual(['A', 'B'])
   })
 
   it('formats decision summary and falls back to the latest enabled version summary', () => {

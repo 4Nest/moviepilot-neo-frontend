@@ -10,11 +10,11 @@ import { describe, expect, it, vi } from 'vitest'
 describe('theme palette', () => {
   it('defines Antigravity Dark and Light launch palettes and migrates legacy themes seamlessly to dark', () => {
     expect(themeRootPalettes.dark).toEqual({
-      background: '#16171D',
+      background: '#12141A',
       primary: '#8B7CF6',
     })
     expect(themeRootPalettes.light).toEqual({
-      background: '#F1F2F6',
+      background: '#ECEEF4',
       primary: '#6E5DCF',
     })
 
@@ -41,7 +41,7 @@ describe('theme palette', () => {
 
     try {
       const result = applyDocumentThemeChrome('dark', {
-        background: '#16171D',
+        background: '#12141A',
         primary: '#00BCD4',
       })
       const event = handleFaviconChange.mock.calls[0]?.[0] as CustomEvent<{ color: string }>
@@ -57,13 +57,13 @@ describe('theme palette', () => {
 
   it('persists the resolved auto theme for the next PWA resume', () => {
     applyDocumentThemeChrome('auto', {
-      background: '#16171D',
+      background: '#12141A',
       persistLoaderColors: true,
       primary: '#8B7CF6',
       resolvedTheme: 'dark',
     })
 
-    expect(localStorage.getItem('materio-initial-loader-bg')).toBe('#16171D')
+    expect(localStorage.getItem('materio-initial-loader-bg')).toBe('#12141A')
     expect(localStorage.getItem('materio-initial-resolved-theme')).toBe('dark')
   })
 
@@ -71,7 +71,7 @@ describe('theme palette', () => {
     localStorage.setItem('materio-initial-resolved-theme', 'dark')
 
     applyDocumentThemeChrome('light', {
-      background: '#F1F2F6',
+      background: '#ECEEF4',
       persistLoaderColors: true,
       primary: '#6E5DCF',
       resolvedTheme: 'light',

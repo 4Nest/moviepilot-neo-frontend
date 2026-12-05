@@ -2,6 +2,7 @@
 import { useToast } from 'vue-toastification'
 import api, { getApiErrorMessage } from '@/api'
 import type {
+  ApiResponse,
   NotificationChannelType,
   NotificationConf,
   NotificationConfigDiagnostic,
@@ -13,6 +14,7 @@ import { notificationSwitchDict } from '@/api/constants'
 import { useTheme } from 'vuetify'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { openSharedDialog } from '@/composables/useSharedDialog'
+import { syncStableList } from '@/utils/stableListSync'
 
 // 国际化
 const { t } = useI18n()
@@ -135,6 +137,25 @@ const notificationTime = ref({
   end: '23:59',
 })
 
+// 已保存通知配置快照，用于在脏态时阻止静默刷新覆写未保存编辑
+const savedNotificationSnapshot = ref('')
+
+function computeNotificationSnapshot() {
+  return JSON.stringify({
+    notifications: notifications.value,
+    notificationSwitchs: notificationSwitchs.value,
+    notificationTime: notificationTime.value,
+  })
+}
+
+function markNotificationClean() {
+  savedNotificationSnapshot.value = computeNotificationSnapshot()
+}
+
+const isNotificationDirty = computed(
+  () => Boolean(savedNotificationSnapshot.value) && computeNotificationSnapshot() !== savedNotificationSnapshot.value,
+)
+
 let editorDialogController: ReturnType<typeof openSharedDialog> | null = null
 
 // 关闭通知模板共享弹窗，并同步本页的弹窗占用状态。
@@ -245,11 +266,15 @@ function removeNotification(notification: NotificationConf) {
 // 调用API查询通知渠道设置
 async function loadNotificationSetting() {
   try {
-    const result: { [key: string]: any } = await api.get('system/setting/Notifications')
-    notifications.value = (result.data?.value ?? [])
+    const result = (await api.get('system/setting/Notifications')) as unknown as ApiResponse<{
+      value?: NotificationConf[]
+      invalid?: NotificationConfigDiagnostic[]
+    }>
+    const nextNotifications = (result?.data?.value ?? [])
       .filter((item: NotificationConf) => ['wechat', 'telegram', 'apppush'].includes(item.type))
       .map(normalizeNotification)
-    invalidNotifications.value = result.data?.invalid ?? []
+    syncStableList(notifications, nextNotifications)
+    syncStableList(invalidNotifications, result?.data?.invalid ?? [])
   } catch (error) {
     console.error(error)
   }
@@ -258,8 +283,10 @@ async function loadNotificationSetting() {
 async function openEditor(type: NotificationTemplateType) {
   try {
     currentTemplate.value = type
-    const result: { [key: string]: any } = await api.get('system/setting/NotificationTemplates')
-    templateConfigs.value = result.data?.value || {}
+    const result = (await api.get('system/setting/NotificationTemplates')) as unknown as ApiResponse<{
+      value?: Record<string, string>
+    }>
+    templateConfigs.value = result?.data?.value || {}
     editorContent.value = templateConfigs.value[type] || '{}'
     openTemplateEditorDialog(type)
   } catch (error) {
@@ -272,10 +299,16 @@ async function saveTemplate(value = editorContent.value) {
   if (savingTemplate.value) return
   savingTemplate.value = true
   try {
-    await api.post('system/setting/NotificationTemplates', {
+    const nextTemplates = {
       ...templateConfigs.value,
       [currentTemplate.value]: value,
-    })
+    }
+    const result = (await api.post('system/setting/NotificationTemplates', nextTemplates)) as unknown as ApiResponse
+    if (!result?.success) {
+      $toast.error(result?.message || t('setting.notification.templateSaveFailed'))
+      return
+    }
+    templateConfigs.value = nextTemplates
     $toast.success(t('setting.notification.templateSaveSuccess'))
     closeTemplateEditorDialog()
   } catch (error) {
@@ -288,8 +321,10 @@ async function saveTemplate(value = editorContent.value) {
 
 async function loadTemplateConfigs() {
   try {
-    const result: { [key: string]: any } = await api.get('system/setting/NotificationTemplates')
-    templateConfigs.value = result.data?.value || {}
+    const result = (await api.get('system/setting/NotificationTemplates')) as unknown as ApiResponse<{
+      value?: Record<string, string>
+    }>
+    templateConfigs.value = result?.data?.value || {}
   } catch (error) {
     console.error(error)
     $toast.error(t('setting.notification.templateLoadFailed'))
@@ -299,8 +334,10 @@ async function loadTemplateConfigs() {
 // 调用API查询通知发送时间设置
 async function loadNotificationTime() {
   try {
-    const result: { [key: string]: any } = await api.get('system/setting/NotificationSendTime')
-    notificationTime.value = result.data?.value ?? { start: '00:00', end: '23:59' }
+    const result = (await api.get('system/setting/NotificationSendTime')) as unknown as ApiResponse<{
+      value?: { start: string; end: string }
+    }>
+    notificationTime.value = result?.data?.value ?? { start: '00:00', end: '23:59' }
   } catch (error) {
     console.log(error)
   }
@@ -311,11 +348,12 @@ async function saveNotificationSetting() {
   if (savingChannels.value) return
   savingChannels.value = true
   try {
-    const result: { [key: string]: any } = await api.post('system/setting/Notifications', notifications.value)
-    if (result.success) {
-      $toast.success(t('setting.notification.saveSuccess'))
+    const result = (await api.post('system/setting/Notifications', notifications.value)) as unknown as ApiResponse
+    if (result?.success) {
       invalidNotifications.value = []
-    } else $toast.error(result.message || t('setting.notification.saveFailed'))
+      markNotificationClean()
+      $toast.success(t('setting.notification.saveSuccess'))
+    } else $toast.error(result?.message || t('setting.notification.saveFailed'))
   } catch (error) {
     console.error(error)
     $toast.error(getApiErrorMessage(error) || t('setting.notification.saveFailed'))
@@ -329,10 +367,14 @@ async function saveNotificationTime() {
   if (savingTime.value) return
   savingTime.value = true
   try {
-    const result: { [key: string]: any } = await api.post('system/setting/NotificationSendTime', notificationTime.value)
-    if (result.success) {
+    const result = (await api.post(
+      'system/setting/NotificationSendTime',
+      notificationTime.value,
+    )) as unknown as ApiResponse
+    if (result?.success) {
+      markNotificationClean()
       $toast.success(t('setting.notification.timeSaveSuccess'))
-    } else $toast.error(result.message || t('setting.notification.timeSaveFailed'))
+    } else $toast.error(result?.message || t('setting.notification.timeSaveFailed'))
   } catch (error) {
     console.error(error)
     $toast.error(getApiErrorMessage(error) || t('setting.notification.timeSaveFailed'))
@@ -341,9 +383,12 @@ async function saveNotificationTime() {
   }
 }
 
-// 通知渠道设置变化时赋值（继承原有稳定 id，防止改名后组件卸载重挂载）
+// 通知渠道设置变化时优先按唯一 id 定位更新，避免同名渠道覆写首条记录
 function changNotificationSetting(notification: NotificationConf, name: string) {
-  const index = notifications.value.findIndex(item => item.name === name)
+  let index = notification.id ? notifications.value.findIndex(item => item.id === notification.id) : -1
+  if (index === -1) {
+    index = notifications.value.findIndex(item => item.name === name)
+  }
   if (index !== -1) {
     notifications.value[index] = {
       ...notification,
@@ -355,8 +400,10 @@ function changNotificationSetting(notification: NotificationConf, name: string) 
 // 加载消息类型开关
 async function loadNotificationSwitchs() {
   try {
-    const result: { [key: string]: any } = await api.get('system/setting/NotificationSwitchs')
-    if (result.data?.value && result.data?.value.length > 0) {
+    const result = (await api.get('system/setting/NotificationSwitchs')) as unknown as ApiResponse<{
+      value?: NotificationSwitchConf[]
+    }>
+    if (result?.data?.value && result.data.value.length > 0) {
       const savedSwitchs: NotificationSwitchConf[] = result.data.value
       // 合并默认值中存在但后端数据中缺失的类型（如新增的类型）
       const defaults = notificationSwitchs.value
@@ -377,12 +424,14 @@ async function saveNotificationSwitchs() {
   if (savingSwitchs.value) return
   savingSwitchs.value = true
   try {
-    const result: { [key: string]: any } = await api.post(
+    const result = (await api.post(
       'system/setting/NotificationSwitchs',
       notificationSwitchs.value,
-    )
-    if (result.success) $toast.success(t('setting.notification.switchSaveSuccess'))
-    else $toast.error(result.message || t('setting.notification.switchSaveFailed'))
+    )) as unknown as ApiResponse
+    if (result?.success) {
+      markNotificationClean()
+      $toast.success(t('setting.notification.switchSaveSuccess'))
+    } else $toast.error(result?.message || t('setting.notification.switchSaveFailed'))
   } catch (error) {
     console.error(error)
     $toast.error(getApiErrorMessage(error) || t('setting.notification.switchSaveFailed'))
@@ -438,6 +487,7 @@ async function loadPageData() {
     loadNotificationTime(),
     loadTemplateConfigs(),
   ])
+  markNotificationClean()
 }
 
 // 加载数据
@@ -452,6 +502,7 @@ useSilentSettingRefresh(
   },
   {
     active: computed(() => props.active && !editorDialogOpen.value),
+    isDirty: isNotificationDirty,
   },
 )
 </script>

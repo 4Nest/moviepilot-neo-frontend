@@ -116,7 +116,7 @@ export class SSEManager {
     this.setConnectionStatus('connecting')
 
     try {
-      const source = new EventSource(this.url)
+      const source = new EventSource(this.url, { withCredentials: true })
       this.eventSource = source
 
       source.onopen = () => {
@@ -126,16 +126,23 @@ export class SSEManager {
         this.setConnectionStatus('open')
       }
 
-      source.onerror = () => {
+      source.onerror = event => {
         if (source !== this.eventSource) return
 
         this.isConnecting = false
         this.setConnectionStatus('error')
 
-        if (source.readyState === EventSource.CLOSED) {
-          this.closeCurrentEventSource()
-          this.scheduleReconnect(this.reconnectAttempts + 1)
+        // 无论 readyState 为 CONNECTING(0) 还是 CLOSED(2)，都主动关闭当前实例，
+        // 避免浏览器绕过 maxReconnectAttempts 与指数退避原生无限重连。
+        this.closeCurrentEventSource()
+
+        const status = (event as { status?: number } | null)?.status
+        if (status === 401 || status === 403) {
+          this.setConnectionStatus('closed')
+          return
         }
+
+        this.scheduleReconnect(this.reconnectAttempts + 1)
       }
 
       source.onmessage = event => {

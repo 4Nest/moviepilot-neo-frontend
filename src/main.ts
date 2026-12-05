@@ -1,5 +1,6 @@
-// 1. 配置与兼容性
+// 1. 配置与兼容性（图标集在首屏挂载前同步注册，避免离线/内网环境触发外链回退）
 import '@/@core/utils/compatibility'
+import '@/@iconify/icons-bundle'
 import '@/plugins/webfontloader'
 
 // 2. 核心插件和 UI 框架
@@ -40,21 +41,29 @@ function runWhenBrowserIdle(callback: () => void, timeout = 1500) {
   globalThis.setTimeout(callback, 0)
 }
 
-function loadIconBundle() {
-  import('@/@iconify/icons-bundle').catch(error => {
-    console.error('Failed to load icon bundle', error)
-  })
-}
+let remoteComponentsInitialized = false
+let remoteComponentsLoadingPromise: Promise<void> | null = null
 
-function loadRemoteComponentsAfterLogin() {
-  import('./utils/federationLoader')
+function loadRemoteComponentsAfterLogin(): Promise<void> {
+  if (remoteComponentsInitialized) return Promise.resolve()
+  if (remoteComponentsLoadingPromise) return remoteComponentsLoadingPromise
+
+  remoteComponentsLoadingPromise = import('./utils/federationLoader')
     .then(({ loadRemoteComponents }) => loadRemoteComponents())
+    .then(() => {
+      remoteComponentsInitialized = true
+    })
     .catch(error => {
+      // 首次加载失败时不永久锁死，保留重试机会
+      remoteComponentsInitialized = false
       console.error('Failed to load remote components', error)
     })
-}
+    .finally(() => {
+      remoteComponentsLoadingPromise = null
+    })
 
-let remoteComponentsInitialized = false
+  return remoteComponentsLoadingPromise
+}
 
 const AsyncAceEditor = defineAsyncComponent(async () => {
   await import('./ace-config')
@@ -123,15 +132,14 @@ void initializeServiceWorker()
 
 app.mount('#app')
 
-// 图标全集很大，延后到首屏挂载后的空闲时间加载，避免阻塞登录页首次渲染。
-runWhenBrowserIdle(loadIconBundle)
-
-// 插件远程入口只在登录后有用，延后初始化可以减少未登录首屏请求和解析成本。
+// 插件远程入口只在登录后有用，延后初始化可以减少未登录首屏请求和解析成本；
+// 若首次加载因网络或服务重启失败，后续路由切换仍可自动重试。
 router.isReady().then(() => {
   const loadIfAuthenticated = () => {
-    if (!remoteComponentsInitialized && pinia.state.value.auth?.token) {
-      remoteComponentsInitialized = true
-      runWhenBrowserIdle(loadRemoteComponentsAfterLogin)
+    if (!remoteComponentsInitialized && !remoteComponentsLoadingPromise && pinia.state.value.auth?.token) {
+      runWhenBrowserIdle(() => {
+        void loadRemoteComponentsAfterLogin()
+      })
     }
   }
 

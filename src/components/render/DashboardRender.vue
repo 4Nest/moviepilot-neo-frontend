@@ -1,15 +1,28 @@
 <script lang="ts" setup>
 import { RenderProps } from '@/api/types'
+import { sanitizeHtml } from '@/utils/safeHtml'
+import { isSafeRenderComponent, sanitizeStaticRenderProps } from '@/utils/safeRender'
 import { type PropType } from 'vue'
 
 // 输入参数
 const elementProps = defineProps({
   config: Object as PropType<RenderProps>,
 })
+
+const isAllowedComponent = computed(() => isSafeRenderComponent(elementProps.config?.component))
+const safeComponentName = computed(() =>
+  isAllowedComponent.value && typeof elementProps.config?.component === 'string'
+    ? elementProps.config.component.trim()
+    : undefined,
+)
+
+const sanitizedProps = computed(() => sanitizeStaticRenderProps(elementProps.config?.props))
+
+const sanitizedHtml = computed(() => sanitizeHtml(elementProps.config?.html))
 </script>
 
 <template>
-  <Component :is="elementProps.config?.component" v-if="!elementProps.config?.html" v-bind="elementProps.config?.props">
+  <Component :is="safeComponentName" v-if="isAllowedComponent && !elementProps.config?.html" v-bind="sanitizedProps">
     {{ elementProps.config?.text }}
     <template v-for="(content, name) in elementProps.config?.slots || []" :key="name" v-slot:[name]="{ _props }">
       <slot :name="name" v-bind="_props">
@@ -23,10 +36,10 @@ const elementProps = defineProps({
     />
   </Component>
   <Component
-    :is="elementProps.config?.component"
-    v-if="elementProps.config?.html"
-    v-bind="elementProps.config?.props"
-    v-html="elementProps.config?.html"
+    :is="safeComponentName"
+    v-if="isAllowedComponent && elementProps.config?.html"
+    v-bind="sanitizedProps"
+    v-html="sanitizedHtml"
   />
 </template>
 

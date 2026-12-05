@@ -314,10 +314,18 @@ onMounted(() => {
   })
 })
 
-onUnmounted(() => {
+function cleanupTransientState() {
   clearScrollAnimationTimers()
   closeAllFilterDialog()
   closeFilterDialog()
+}
+
+onDeactivated(() => {
+  cleanupTransientState()
+})
+
+onUnmounted(() => {
+  cleanupTransientState()
 })
 </script>
 

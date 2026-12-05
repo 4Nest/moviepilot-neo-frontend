@@ -1,5 +1,6 @@
 import { openSharedDialog, useSharedDialog } from '@/composables/useSharedDialog'
-import { useAuthStore } from '@/stores/auth'
+import { authPersistenceStorage, USER_CUSTOM_CSS_STYLE_ID, useAuthStore } from '@/stores/auth'
+import { useGlobalSettingsStore } from '@/stores/global'
 import { usePluginSidebarNavStore } from '@/stores/pluginSidebarNav'
 import { useUserStore } from '@/stores/user'
 import { createPinia, setActivePinia } from 'pinia'
@@ -105,13 +106,20 @@ describe('auth store', () => {
     expect(authStore.token).toBeNull()
   })
 
-  it('resetSession 同步调用 userStore.reset() 清空缓存的用户资料与权限', () => {
+  it('resetSession 同步调用 userStore.reset()、globalSettingsStore.reset() 并移除自定义 CSS', () => {
     const authStore = useAuthStore()
     const userStore = useUserStore()
+    const globalSettingsStore = useGlobalSettingsStore()
+
+    const styleEl = document.createElement('style')
+    styleEl.id = USER_CUSTOM_CSS_STYLE_ID
+    styleEl.textContent = 'body { color: red; }'
+    document.head.appendChild(styleEl)
 
     authStore.login({ token: 'active-token', remember: true })
+    globalSettingsStore.setData({ ADVANCED_MODE: true })
     userStore.loginUser({
-      superUser: false,
+      superUser: true,
       userID: 42,
       userName: 'demo-user',
       avatar: 'data:image/png;base64,abc',
@@ -126,9 +134,31 @@ describe('auth store', () => {
     expect(userStore.userID).toBe(-1)
     expect(userStore.userName).toBe('')
     expect(userStore.avatar).toBe('')
-    expect(userStore.superUser).toBe(true)
+    expect(userStore.superUser).toBe(false)
     expect(userStore.level).toBe(1)
     expect(userStore.wizard).toBe(false)
     expect(userStore.permissions).toEqual({})
+    expect(globalSettingsStore.initialized).toBe(false)
+    expect(globalSettingsStore.data).toEqual({})
+    expect(document.getElementById(USER_CUSTOM_CSS_STYLE_ID)).toBeNull()
+  })
+
+  it('authPersistenceStorage 按 remember=false 仅写 sessionStorage，remember=true 写 localStorage', () => {
+    localStorage.clear()
+    sessionStorage.clear()
+
+    authPersistenceStorage.setItem('auth', JSON.stringify({ token: 'sess-tok', remember: false, originalPath: null }))
+    expect(localStorage.getItem('auth')).toBeNull()
+    expect(sessionStorage.getItem('auth')).toContain('sess-tok')
+    expect(authPersistenceStorage.getItem('auth')).toContain('sess-tok')
+
+    authPersistenceStorage.setItem('auth', JSON.stringify({ token: 'pers-tok', remember: true, originalPath: null }))
+    expect(sessionStorage.getItem('auth')).toBeNull()
+    expect(localStorage.getItem('auth')).toContain('pers-tok')
+
+    // 旧版 localStorage 残留 remember=false 令牌在读取时自动清除 token
+    localStorage.setItem('auth', JSON.stringify({ token: 'stale-tok', remember: false, originalPath: null }))
+    const sanitized = JSON.parse(authPersistenceStorage.getItem('auth') || '{}')
+    expect(sanitized.token).toBeNull()
   })
 })

@@ -10,6 +10,7 @@ import { useTheme } from 'vuetify'
 import { storageAttributes } from '@/api/constants'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { openSharedDialog } from '@/composables/useSharedDialog'
+import { syncStableList } from '@/utils/stableListSync'
 import RenameFormatEditor from '@/components/form/RenameFormatEditor.vue'
 
 const { t } = useI18n()
@@ -63,7 +64,7 @@ const savingDirectories = ref(false)
 const savingOrganize = ref(false)
 
 // 二级分类策略
-const mediaCategories = ref<{ [key: string]: any }>({})
+const mediaCategories = ref<Record<string, unknown>>({})
 
 // 提示框
 const $toast = useToast()
@@ -88,7 +89,15 @@ const storageOptions = computed(() => {
 })
 
 // 系统设置
-const SystemSettings = ref<any>({
+interface DirectorySystemSettings {
+  Basic: {
+    SCRAP_SOURCE: string
+    MOVIE_RENAME_FORMAT: string | null
+    TV_RENAME_FORMAT: string | null
+  }
+}
+
+const SystemSettings = ref<DirectorySystemSettings>({
   Basic: {
     SCRAP_SOURCE: 'themoviedb',
     MOVIE_RENAME_FORMAT: null,
@@ -99,6 +108,37 @@ const SystemSettings = ref<any>({
 // 挂载型本地盘删除空目录开关
 const mountedLocalDiskDeleteEmptyDirs = ref(true)
 const mountedLocalDiskDeleteEmptyDirsKey = 'MountedLocalDiskDeleteEmptyDirs'
+
+// 分区已保存快照，用于在静默刷新或存储子弹窗回写时保护未保存编辑
+const savedStoragesSnapshot = ref('')
+const savedDirectoriesSnapshot = ref('')
+const savedOrganizeSnapshot = ref('')
+
+function computeStoragesSnapshot() {
+  return JSON.stringify(storages.value)
+}
+
+function computeDirectoriesSnapshot() {
+  return JSON.stringify(directories.value)
+}
+
+function computeOrganizeSnapshot() {
+  return JSON.stringify({
+    systemSettings: SystemSettings.value,
+    mountedLocalDiskDeleteEmptyDirs: mountedLocalDiskDeleteEmptyDirs.value,
+  })
+}
+
+const isStoragesDirty = computed(
+  () => Boolean(savedStoragesSnapshot.value) && computeStoragesSnapshot() !== savedStoragesSnapshot.value,
+)
+const isDirectoriesDirty = computed(
+  () => Boolean(savedDirectoriesSnapshot.value) && computeDirectoriesSnapshot() !== savedDirectoriesSnapshot.value,
+)
+const isOrganizeDirty = computed(
+  () => Boolean(savedOrganizeSnapshot.value) && computeOrganizeSnapshot() !== savedOrganizeSnapshot.value,
+)
+const isDirectoryPageDirty = computed(() => isStoragesDirty.value || isDirectoriesDirty.value || isOrganizeDirty.value)
 
 // 编辑器主题
 // Ace 跟随 Vuetify 当前生效主题，auto 模式下也按实际明暗色渲染。
@@ -145,12 +185,15 @@ const activeRenameFormat = computed({
 // 加载系统设置
 async function loadSystemSettings() {
   try {
-    const result: { [key: string]: any } = await api.get('system/env')
-    if (result.success) {
+    const result = (await api.get('system/env')) as unknown as ApiResponse<Record<string, unknown>>
+    if (result?.success && result.data) {
       // 将API返回的值赋值给SystemSettings
-      for (const sectionKey of Object.keys(SystemSettings.value) as Array<keyof typeof SystemSettings.value>) {
-        Object.keys(SystemSettings.value[sectionKey]).forEach((key: string) => {
-          if (result.data.hasOwnProperty(key)) (SystemSettings.value[sectionKey] as any)[key] = result.data[key]
+      for (const sectionKey of Object.keys(SystemSettings.value) as Array<keyof DirectorySystemSettings>) {
+        const section = SystemSettings.value[sectionKey] as Record<string, unknown>
+        Object.keys(section).forEach((key: string) => {
+          if (Object.prototype.hasOwnProperty.call(result.data, key)) {
+            section[key] = result.data?.[key]
+          }
         })
       }
     }
@@ -179,12 +222,15 @@ function orderDirectoryCards() {
   })
 }
 
-// 查询存储
+// 查询存储（管理员设置页使用完整接口以保留 config 凭据，避免脱敏接口丢配置）
 async function loadStorages() {
   try {
-    const result: { [key: string]: any } = await api.get('system/setting/public/Storages')
+    const result = (await api.get('system/setting/Storages')) as unknown as ApiResponse<{ value?: StorageConf[] }>
 
-    storages.value = result.data?.value ?? []
+    syncStableList(storages, result?.data?.value ?? [], {
+      keyMap: storageKeys,
+      getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
+    })
   } catch (error) {
     console.log(error)
   }
@@ -195,9 +241,11 @@ async function saveStorages() {
   if (savingStorages.value) return
   savingStorages.value = true
   try {
-    const result: { [key: string]: any } = await api.post('system/setting/Storages', storages.value)
-    if (result.success) $toast.success(t('setting.directory.storageSaveSuccess'))
-    else $toast.error(result.message || t('setting.directory.storageSaveFailed'))
+    const result = (await api.post('system/setting/Storages', storages.value)) as unknown as ApiResponse
+    if (result?.success) {
+      savedStoragesSnapshot.value = computeStoragesSnapshot()
+      $toast.success(t('setting.directory.storageSaveSuccess'))
+    } else $toast.error(result?.message || t('setting.directory.storageSaveFailed'))
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.directory.storageSaveFailed'))
@@ -209,8 +257,13 @@ async function saveStorages() {
 // 查询目录
 async function loadDirectories() {
   try {
-    const result: { [key: string]: any } = await api.get('system/setting/public/Directories')
-    directories.value = result.data?.value ?? []
+    const result = (await api.get('system/setting/public/Directories')) as unknown as ApiResponse<{
+      value?: TransferDirectoryConf[]
+    }>
+    syncStableList(directories, result?.data?.value ?? [], {
+      keyMap: directoryKeys,
+      getStableId: item => item.name ?? '',
+    })
   } catch (error) {
     console.log(error)
   }
@@ -227,10 +280,11 @@ async function saveDirectories() {
       $toast.error(t('setting.directory.duplicateDirectoryName'))
       return
     }
-    const result: { [key: string]: any } = await api.post('system/setting/Directories', directories.value)
-    if (result.success) {
+    const result = (await api.post('system/setting/Directories', directories.value)) as unknown as ApiResponse
+    if (result?.success) {
+      savedDirectoriesSnapshot.value = computeDirectoriesSnapshot()
       $toast.success(t('setting.directory.directorySaveSuccess'))
-    } else $toast.error(result.message || t('setting.directory.directorySaveFailed'))
+    } else $toast.error(result?.message || t('setting.directory.directorySaveFailed'))
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.directory.directorySaveFailed'))
@@ -285,13 +339,18 @@ function addStorage(storageType = 'custom') {
   let type: string
 
   if (storageType === 'custom') {
-    // 自定义存储需要数字序号
-    name = `${t(`storage.${storageType}`)} ${storages.value.length + 1}`
-    while (storages.value.some(item => item.name === name)) {
-      const num = parseInt(name.match(/\d+$/)?.[0] || '1') + 1
-      name = `${t(`storage.${storageType}`)} ${num}`
+    // 自定义存储需要数字序号，且同时保证 name 与 type 均不与现有存储冲突
+    let seq = storages.value.length + 1
+    while (storages.value.some(item => item.name === `${t(`storage.${storageType}`)} ${seq}`)) {
+      seq += 1
     }
-    type = `custom${storages.value.length + 1}`
+    name = `${t(`storage.${storageType}`)} ${seq}`
+
+    let typeSeq = seq
+    while (storages.value.some(item => item.type === `custom${typeSeq}`)) {
+      typeSeq += 1
+    }
+    type = `custom${typeSeq}`
   } else {
     // 预定义存储类型直接使用类型名称
     name = t(`storage.${storageType}`)
@@ -313,8 +372,36 @@ function removeStorage(storage: StorageConf) {
   }
 }
 
+// 存储卡片配置完成回调：存在未保存编辑时仅合并当前存储配置，避免整表重拉冲掉其他未保存增删与排序
+async function handleStorageConfigured(updatedStorage?: StorageConf) {
+  if (!isStoragesDirty.value) {
+    await loadStorages()
+    savedStoragesSnapshot.value = computeStoragesSnapshot()
+    return
+  }
+
+  if (!updatedStorage?.type) return
+  try {
+    const result = (await api.get('system/setting/Storages')) as unknown as ApiResponse<{ value?: StorageConf[] }>
+    const remoteList: StorageConf[] = result?.data?.value ?? []
+    const remoteMatch = remoteList.find(item => item.type === updatedStorage.type)
+    const localIndex = storages.value.findIndex(item => item.type === updatedStorage.type)
+    if (localIndex !== -1 && remoteMatch) {
+      const prevKey = getStorageKey(storages.value[localIndex])
+      const merged: StorageConf = {
+        ...storages.value[localIndex],
+        config: remoteMatch.config,
+      }
+      storageKeys.set(merged, prevKey)
+      storages.value[localIndex] = merged
+    }
+  } catch (error) {
+    console.log(error)
+  }
+}
+
 // 保存设置
-async function saveSystemSettings(value: any) {
+async function saveSystemSettings(value: Record<string, unknown>) {
   if (savingOrganize.value) return
   savingOrganize.value = true
   try {
@@ -326,7 +413,8 @@ async function saveSystemSettings(value: any) {
         mountedLocalDiskDeleteEmptyDirs.value,
       ) as unknown as Promise<ApiResponse>,
     ])
-    if (envResult.success && mountedDiskResult.success) {
+    if (envResult?.success && mountedDiskResult?.success) {
+      savedOrganizeSnapshot.value = computeOrganizeSnapshot()
       $toast.success(t('setting.directory.organizeSaveSuccess'))
     } else $toast.error(t('setting.directory.organizeSaveFailed'))
   } catch (error) {
@@ -345,6 +433,9 @@ async function loadPageData() {
     loadSystemSettings(),
     loadMountedLocalDiskDeleteEmptyDirs(),
   ])
+  savedStoragesSnapshot.value = computeStoragesSnapshot()
+  savedDirectoriesSnapshot.value = computeDirectoriesSnapshot()
+  savedOrganizeSnapshot.value = computeOrganizeSnapshot()
 }
 
 // 加载数据
@@ -359,6 +450,7 @@ useSilentSettingRefresh(
   },
   {
     active: computed(() => props.active),
+    isDirty: isDirectoryPageDirty,
   },
 )
 </script>
@@ -403,7 +495,7 @@ useSilentSettingRefresh(
           :component-data="{ 'class': 'grid gap-3 grid-app-card' }"
         >
           <template #item="{ element }">
-            <StorageCard :storage="element" @close="removeStorage(element)" @done="loadStorages" />
+            <StorageCard :storage="element" @close="removeStorage(element)" @done="handleStorageConfigured(element)" />
           </template>
         </Draggable>
         <div v-else class="mp-empty-hint">

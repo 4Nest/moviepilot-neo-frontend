@@ -5,6 +5,7 @@ import DownloadingListView from '@/views/reorganize/DownloadingListView.vue'
 import NoDataFound from '@/components/states/NoDataFound.vue'
 import { useI18n } from '@/composables/useChineseText'
 import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
+import { useTabWindowMotion } from '@/composables/useTabWindowMotion'
 import { useKeepAliveRefresh } from '@/composables/useKeepAliveRefresh'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 
@@ -61,6 +62,10 @@ const downloaderItems = computed(() => {
     tab: item.name,
   }))
 })
+const { windowMotionClasses } = useTabWindowMotion(
+  activeTab,
+  computed(() => downloaderItems.value.map(item => item.tab)),
+)
 
 // 使用动态标签页
 const { registerHeaderTab } = useDynamicHeaderTab()
@@ -113,8 +118,14 @@ useKeepAliveRefresh(async () => {
 <template>
   <div>
     <div v-if="downloaders.length > 0">
-      <VWindow v-model="activeTab" class="disable-tab-transition" :touch="false">
-        <VWindowItem v-for="item in downloaders" :key="item.name" :value="item.name">
+      <VWindow v-model="activeTab" class="disable-tab-transition" :class="windowMotionClasses" :touch="false">
+        <VWindowItem
+          v-for="item in downloaders"
+          :key="item.name"
+          :value="item.name"
+          :transition="false"
+          :reverse-transition="false"
+        >
           <div>
             <DownloadingListView
               :ref="instance => setDownloadingListRef(item.name, instance)"

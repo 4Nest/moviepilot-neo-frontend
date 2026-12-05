@@ -140,4 +140,28 @@ describe('UserProfileView', () => {
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
     expect(fileInput.getAttribute('accept')).toBe('image/jpeg,image/png,image/gif,image/webp')
   })
+
+  it('clears verifyPassword when closing the password verification dialog so reopening starts empty', async () => {
+    await renderView()
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('user/current'))
+
+    await fireEvent.update(screen.getByLabelText('密码'), 'NewSecurePass123')
+    await fireEvent.update(screen.getByLabelText('确认密码'), 'NewSecurePass123')
+    await fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    const firstDialog = await screen.findByRole('dialog')
+    const firstInput = within(firstDialog).getByLabelText('密码') as HTMLInputElement
+    await fireEvent.update(firstInput, 'TemporarySecret')
+    expect(firstInput.value).toBe('TemporarySecret')
+
+    // 点击取消关闭验密弹窗
+    await fireEvent.click(within(firstDialog).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    // 再次触发保存打开验密弹窗时，旧密码不得残留
+    await fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    const secondDialog = await screen.findByRole('dialog')
+    const secondInput = within(secondDialog).getByLabelText('密码') as HTMLInputElement
+    expect(secondInput.value).toBe('')
+  })
 })

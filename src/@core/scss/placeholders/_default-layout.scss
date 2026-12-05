@@ -5,13 +5,13 @@
 // Vertical nav scrolled sticky elevated nav (workspace canvas surface)
 %default-layout-vertical-nav-scrolled-sticky-elevated-nav {
   background-color: var(--mp-canvas-bg);
-  box-shadow: none;
+  box-shadow: var(--mp-navbar-scrolled-shadow);
 }
 
 // Floating navbar and sticky elevated navbar scrolled
 %default-layout-vertical-nav-floating-navbar-and-sticky-elevated-navbar-scrolled {
   background-color: var(--mp-canvas-bg);
-  box-shadow: none;
+  box-shadow: var(--mp-navbar-scrolled-shadow);
 }
 
 // Floating navbar overlay

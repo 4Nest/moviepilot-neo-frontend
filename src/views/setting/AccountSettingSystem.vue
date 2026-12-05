@@ -13,6 +13,7 @@ import { useGlobalSettingsStore } from '@/stores'
 import { useDisplay } from 'vuetify'
 
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
+import { syncStableList } from '@/utils/stableListSync'
 
 const display = useDisplay()
 const globalSettingsStore = useGlobalSettingsStore()
@@ -312,6 +313,34 @@ const dataCleanupFieldRules = [
   (v: any) => v >= 0 || t('setting.system.dataCleanupDaysMin'),
 ]
 
+const transferThreadsRules = [
+  (v: unknown) => {
+    if (v === '' || v === null || v === undefined) return '整理线程数不能为空'
+    const parsed = Number(v)
+    return (Number.isInteger(parsed) && parsed >= 1) || '整理线程数必须为大于等于 1 的正整数'
+  },
+]
+
+// 已保存配置快照，用于判定页面是否处于未保存脏态，避免静默刷新覆写用户编辑
+const savedSystemSnapshot = ref('')
+
+function computeSystemSnapshot() {
+  return JSON.stringify({
+    systemSettings: SystemSettings.value,
+    downloaders: downloaders.value,
+    mediaServers: mediaServers.value,
+    scrapingPolicies: ScrapingPolicies.value,
+  })
+}
+
+function markSystemClean() {
+  savedSystemSnapshot.value = computeSystemSnapshot()
+}
+
+const isSystemSettingsDirty = computed(
+  () => Boolean(savedSystemSnapshot.value) && computeSystemSnapshot() !== savedSystemSnapshot.value,
+)
+
 // 安全域名添加变量
 const newSecurityDomain = ref('')
 // 图片代理允许非公网网段添加变量
@@ -343,7 +372,10 @@ function addImageProxyAllowedPrivateRange() {
 async function loadDownloaderSetting() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/Downloaders')
-    downloaders.value = result.data?.value ?? []
+    syncStableList(downloaders, result.data?.value ?? [], {
+      keyMap: downloaderKeys,
+      getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
+    })
   } catch (error) {
     console.log(error)
   }
@@ -361,10 +393,13 @@ async function saveDownloaderSetting() {
       downloaders.value = handleDefaultDownloaders(enabledDownloaders, downloaders.value)
     }
     const result: { [key: string]: any } = await api.post('system/setting/Downloaders', downloaders.value)
-    if (result.success) $toast.success(t('setting.system.downloaderSaveSuccess'))
-    else $toast.error(result.message || t('setting.system.downloaderSaveFailed'))
-
-    await loadDownloaderSetting()
+    if (result?.success) {
+      $toast.success(t('setting.system.downloaderSaveSuccess'))
+      await loadDownloaderSetting()
+      markSystemClean()
+    } else {
+      $toast.error(result?.message || t('setting.system.downloaderSaveFailed'))
+    }
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.system.downloaderSaveFailed'))
@@ -398,7 +433,10 @@ function handleDefaultDownloaders(enabledDownloaders: any[], list: any[]) {
 async function loadMediaServerSetting() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/MediaServers')
-    mediaServers.value = result.data?.value ?? []
+    syncStableList(mediaServers, result.data?.value ?? [], {
+      keyMap: mediaServerKeys,
+      getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
+    })
   } catch (error) {
     console.log(error)
   }
@@ -410,10 +448,13 @@ async function saveMediaServerSetting() {
   savingMediaServers.value = true
   try {
     const result: { [key: string]: any } = await api.post('system/setting/MediaServers', mediaServers.value)
-    if (result.success) $toast.success(t('setting.system.mediaServerSaveSuccess'))
-    else $toast.error(result.message || t('setting.system.mediaServerSaveFailed'))
-
-    await loadMediaServerSetting()
+    if (result?.success) {
+      $toast.success(t('setting.system.mediaServerSaveSuccess'))
+      await loadMediaServerSetting()
+      markSystemClean()
+    } else {
+      $toast.error(result?.message || t('setting.system.mediaServerSaveFailed'))
+    }
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.system.mediaServerSaveFailed'))
@@ -478,6 +519,7 @@ async function saveBasicSettings() {
   savingBasic.value = true
   try {
     if (await saveSystemSetting(SystemSettings.value.Basic)) {
+      markSystemClean()
       $toast.success(t('setting.system.basicSaveSuccess'))
     }
   } finally {
@@ -504,6 +546,14 @@ async function saveAdvancedSettings() {
       return
     }
   }
+  const parsedThreads = Number(SystemSettings.value.Advanced.TRANSFER_THREADS)
+  if (!Number.isInteger(parsedThreads) || parsedThreads < 1) {
+    activeTab.value = 'dev'
+    $toast.error('整理线程数必须为大于等于 1 的正整数')
+    return
+  }
+  SystemSettings.value.Advanced.TRANSFER_THREADS = parsedThreads
+
   savingAdvanced.value = true
   try {
     if (!rustAccelAvailable.value) SystemSettings.value.Advanced.RUST_ACCEL = false
@@ -514,6 +564,7 @@ async function saveAdvancedSettings() {
     const scrapingResult = await saveScrapingSwitchs()
 
     if (advancedResult && scrapingResult) {
+      markSystemClean()
       advancedDialog.value = false
       $toast.success(t('setting.system.advancedSaveSuccess'))
     }
@@ -609,7 +660,7 @@ function addDownloader(downloader: string) {
 // 删除下载器
 function removeDownloader(ele: DownloaderConf) {
   const index = downloaders.value.indexOf(ele)
-  downloaders.value.splice(index, 1)
+  if (index !== -1) downloaders.value.splice(index, 1)
 }
 
 // 下载器变化（继承原对象的 WeakMap 键，防止改名后组件卸载重挂载）
@@ -714,6 +765,7 @@ async function saveScrapingSwitchs() {
 // 加载数据
 async function loadPageData() {
   await Promise.all([loadDownloaderSetting(), loadMediaServerSetting(), loadSystemSettings(), loadScrapingSwitchs()])
+  markSystemClean()
 }
 
 onMounted(loadPageData)
@@ -733,6 +785,7 @@ useSilentSettingRefresh(
   },
   {
     active: computed(() => props.active),
+    isDirty: isSystemSettingsDirty,
   },
 )
 
@@ -1857,8 +1910,10 @@ defineExpose({
                           v-model.number="SystemSettings.Advanced.TRANSFER_THREADS"
                           :label="t('setting.system.transferThreads')"
                           :hint="t('setting.system.transferThreadsHint')"
+                          :rules="transferThreadsRules"
                           type="number"
                           min="1"
+                          step="1"
                           prepend-inner-icon="mdi-swap-horizontal"
                         />
                       </VCol>

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { attachRouterNavigationGuards, isAllowedSubscribeUserPath } from '@/router'
+import { attachRouterNavigationGuards, isAllowedSubscribeUserPath, resolveRouterScrollBehavior } from '@/router'
 import { useAuthStore, useUserStore } from '@/stores'
 import { isNavigatingState, setNavigatingState } from '@/utils/requestOptimizer'
 import { createPinia, setActivePinia } from 'pinia'
@@ -77,5 +77,33 @@ describe('router navigation reset timer and nginx prefix guards', () => {
     expect(nginxConf).toContain('location ^~ /assets')
     expect(nginxConf).toContain('location ^~ /api/v1/site/icon/')
     expect(nginxConf).toContain('location ^~ /api')
+  })
+
+  it('skips forced scroll-to-top when switching query tabs on the same keep-alive page', () => {
+    expect(
+      resolveRouterScrollBehavior(
+        { path: '/setting', query: { tab: 'directory' }, hash: '', meta: { keepAlive: true } },
+        { path: '/setting', query: { tab: 'system' }, hash: '', meta: { keepAlive: true } },
+        null,
+      ),
+    ).toBe(false)
+
+    // 非 keep-alive 详情页切换实体（如 /media?mediaid=1 -> /media?mediaid=2）仍正常回到顶部
+    expect(
+      resolveRouterScrollBehavior(
+        { path: '/media', query: { mediaid: '2' }, hash: '', meta: {} },
+        { path: '/media', query: { mediaid: '1' }, hash: '', meta: {} },
+        null,
+      ),
+    ).toEqual({ top: 0 })
+
+    // 跨页切到无 savedPosition 的页面仍回到顶部
+    expect(
+      resolveRouterScrollBehavior(
+        { path: '/setting', query: { tab: 'system' }, hash: '', meta: { keepAlive: true } },
+        { path: '/dashboard', query: {}, hash: '', meta: { keepAlive: true } },
+        null,
+      ),
+    ).toEqual({ top: 0 })
   })
 })

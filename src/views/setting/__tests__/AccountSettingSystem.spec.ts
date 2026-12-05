@@ -234,4 +234,42 @@ describe('AccountSettingSystem 高级设置双栏面板', () => {
       expect(globalSettingsStore.globalSettings.RECOGNIZE_SOURCE).toBe('themoviedb')
     })
   })
+
+  it('blocks saving TRANSFER_THREADS <= 0 and preserves unsaved downloaders when saving downloaders fails', async () => {
+    await renderWithProviders(AccountSettingSystem, {
+      global: {
+        stubs: {
+          VDialogCloseBtn: {
+            emits: ['click'],
+            template: '<button type="button" aria-label="关闭" @click="$emit(`click`)" />',
+          },
+        },
+      },
+    })
+
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/env'))
+    await fireEvent.click(screen.getByRole('button', { name: /高级设置/ }))
+    const dialog = await screen.findByRole('dialog')
+
+    await fireEvent.click(within(dialog).getByRole('tab', { name: /实验室/ }))
+    const threadsInput = within(dialog).getByLabelText(/整理线程数|整理并发|TRANSFER_THREADS/) as HTMLInputElement
+    await fireEvent.update(threadsInput, '0')
+    await fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
+    expect(mocks.apiPost).not.toHaveBeenCalledWith('system/env', expect.anything())
+
+    // 取消关闭高级设置弹窗，验证下载器保存失败时不重新拉取冲掉当前待保存项
+    await fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    const downloaderGetsBefore = mocks.apiGet.mock.calls.filter(c => c[0] === 'system/setting/Downloaders').length
+    mocks.apiPost.mockResolvedValueOnce({ success: false, message: '下载器保存被拒绝' })
+    const downloaderCard = screen.getByText('下载器').closest('.v-card') as HTMLElement
+    await fireEvent.click(within(downloaderCard).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('下载器保存被拒绝'))
+    const downloaderGetsAfter = mocks.apiGet.mock.calls.filter(c => c[0] === 'system/setting/Downloaders').length
+    expect(downloaderGetsAfter).toBe(downloaderGetsBefore)
+  })
 })

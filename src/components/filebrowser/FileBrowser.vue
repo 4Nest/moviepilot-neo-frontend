@@ -363,9 +363,37 @@ onUnmounted(cleanupDrag)
 
 <style scoped>
 .file-browser-shell {
+  position: relative;
   border: 1px solid var(--mp-border-card);
   border-radius: 12px;
   background: rgb(var(--v-theme-surface));
+  box-shadow: var(--app-surface-shadow);
+}
+
+/* 进度条绝对定位悬浮顶缘且延迟 140ms 柔和显影，避免切路径把顶栏下推 2px 再回弹 */
+.file-browser-progress {
+  position: absolute !important;
+  z-index: 6;
+  animation: file-browser-progress-reveal 160ms var(--mp-motion-ease-standard) 140ms backwards;
+  inset-block-start: 0;
+  inset-inline: 0;
+  pointer-events: none;
+}
+
+@keyframes file-browser-progress-reveal {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .file-browser-progress {
+    animation: none;
+  }
 }
 
 .file-browser-body {

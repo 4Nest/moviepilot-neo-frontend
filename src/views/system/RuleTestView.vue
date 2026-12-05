@@ -169,8 +169,12 @@ async function ruleTest() {
   } catch (error) {
     console.error(error)
     ruleTestError.value = error instanceof Error ? error.message : t('ruleTest.requestFailed')
+    ruleTestText.value = ruleTestResponse.value ? t('ruleTest.testAgain') : t('ruleTest.test')
   } finally {
     ruleTestLoading.value = false
+    if (ruleTestText.value === t('ruleTest.testing')) {
+      ruleTestText.value = ruleTestResponse.value ? t('ruleTest.testAgain') : t('ruleTest.test')
+    }
   }
 }
 
@@ -191,7 +195,6 @@ onMounted(() => {
             density="compact"
             variant="solo-filled"
             flat
-            hide-details="auto"
             :rules="[requiredValidator]"
             prepend-inner-icon="mdi-movie-open"
           />
@@ -203,7 +206,6 @@ onMounted(() => {
             density="compact"
             variant="solo-filled"
             flat
-            hide-details="auto"
             :loading="filterRuleGroupLoading"
             :rules="[requiredValidator]"
             prepend-inner-icon="mdi-filter"
@@ -215,8 +217,8 @@ onMounted(() => {
             density="compact"
             variant="solo-filled"
             flat
-            hide-details="auto"
             rows="2"
+            max-rows="4"
             auto-grow
             prepend-inner-icon="mdi-subtitles"
           />
@@ -314,13 +316,20 @@ onMounted(() => {
 
 .shortcut-workbench {
   display: grid;
+  flex: 1 1 auto;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   gap: 20px;
   padding-block-start: 4px;
+  block-size: 100%;
+  inline-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
 }
 
 .shortcut-panel {
+  min-block-size: 0;
   min-inline-size: 0;
+  overflow-y: auto;
 }
 
 .shortcut-result-panel {
@@ -331,7 +340,7 @@ onMounted(() => {
 .shortcut-form-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 4px;
 }
 
 .shortcut-form-stack :deep(.v-field) {
@@ -531,8 +540,13 @@ onMounted(() => {
 
 @media (max-width: 760px) {
   .shortcut-workbench {
+    block-size: auto;
     gap: 16px;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shortcut-panel {
+    overflow-y: visible;
   }
 
   .hero-heading {

@@ -8,9 +8,14 @@ export interface QuickDirectoryItem {
   path: string
 }
 
+/** 判断是否为 Windows 盘符路径（例如 C:\、C:/、C:/Movies 或 C:） */
+export function isWindowsDrivePath(rawPath: string): boolean {
+  return /^[a-zA-Z]:(?:[\\/]|$)/.test(rawPath.trim())
+}
+
 /**
  * 规范化目录路径：统一分隔符、合并重复斜杠并补齐末尾斜杠。
- * 空字符串或纯空白返回空字符串。
+ * 兼容 Windows 盘符路径，不强制拼接前导斜杠；空字符串或纯空白返回空字符串。
  */
 export function normalizeDirectoryPath(rawPath: string): string {
   const trimmed = rawPath.trim()
@@ -19,7 +24,7 @@ export function normalizeDirectoryPath(rawPath: string): string {
   let normalized = trimmed.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
 
   // 非 Windows 盘符路径统一补齐前导斜杠
-  if (!normalized.includes(':') && !normalized.startsWith('/')) {
+  if (!isWindowsDrivePath(normalized) && !normalized.includes(':') && !normalized.startsWith('/')) {
     normalized = `/${normalized}`
   }
 

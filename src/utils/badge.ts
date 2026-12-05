@@ -43,8 +43,57 @@ export function onUnreadMessage(callback: (count: number) => void) {
   return () => window.removeEventListener('unreadMessage', handler)
 }
 
+const SW_MESSAGE_TIMEOUT_MS = 3000
+
+/** 带超时与端口回收的 Service Worker 单次请求，防止 SW 无响应时 Promise 永久挂起。 */
+function postMessageToController<T>(
+  payload: Record<string, unknown>,
+  timeoutMs = SW_MESSAGE_TIMEOUT_MS,
+): Promise<T | null> {
+  if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) {
+    return Promise.resolve(null)
+  }
+
+  const controller = navigator.serviceWorker.controller
+  const messageChannel = new MessageChannel()
+
+  return new Promise(resolve => {
+    let settled = false
+    const cleanup = () => {
+      messageChannel.port1.onmessage = null
+      messageChannel.port1.close()
+    }
+
+    const timeoutId = setTimeout(() => {
+      if (settled) return
+      settled = true
+      cleanup()
+      resolve(null)
+    }, timeoutMs)
+
+    messageChannel.port1.onmessage = event => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeoutId)
+      cleanup()
+      resolve((event.data as T) ?? null)
+    }
+
+    try {
+      controller.postMessage(payload, [messageChannel.port2])
+    } catch {
+      if (!settled) {
+        settled = true
+        clearTimeout(timeoutId)
+        cleanup()
+        resolve(null)
+      }
+    }
+  })
+}
+
 // 等待Service Worker准备就绪
-export async function waitForServiceWorker(): Promise<ServiceWorker | null> {
+export async function waitForServiceWorker(timeoutMs = 10000): Promise<ServiceWorker | null> {
   if (!('serviceWorker' in navigator)) {
     return null
   }
@@ -54,35 +103,47 @@ export async function waitForServiceWorker(): Promise<ServiceWorker | null> {
     return navigator.serviceWorker.controller
   }
 
-  // 等待Service Worker注册和激活，最多等待10秒
+  // 等待Service Worker注册和激活，最多等待 timeoutMs
   return new Promise(resolve => {
     let timeoutId: ReturnType<typeof setTimeout> | null = null
+    let pollTimerId: ReturnType<typeof setTimeout> | null = null
     let resolved = false
+
+    const onControllerChange = () => {
+      resolveOnce(navigator.serviceWorker.controller)
+    }
 
     const resolveOnce = (sw: ServiceWorker | null) => {
       if (resolved) return
       resolved = true
-      if (timeoutId) clearTimeout(timeoutId)
+      if (timeoutId) {
+        clearTimeout(timeoutId)
+        timeoutId = null
+      }
+      if (pollTimerId) {
+        clearTimeout(pollTimerId)
+        pollTimerId = null
+      }
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange)
       resolve(sw)
     }
 
     const checkServiceWorker = () => {
+      if (resolved) return
       if (navigator.serviceWorker.controller) {
         resolveOnce(navigator.serviceWorker.controller)
       } else {
-        setTimeout(checkServiceWorker, 200)
+        pollTimerId = setTimeout(checkServiceWorker, 200)
       }
     }
 
     // 监听Service Worker变化
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      resolveOnce(navigator.serviceWorker.controller)
-    })
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange)
 
-    // 设置超时，10秒后返回null
+    // 设置超时后停止轮询并移除事件监听
     timeoutId = setTimeout(() => {
       resolveOnce(null)
-    }, 10000)
+    }, timeoutMs)
 
     checkServiceWorker()
   })
@@ -136,17 +197,11 @@ export async function clearAppBadge(): Promise<boolean> {
   }
 
   try {
-    // 向service worker发送清除徽章消息
+    // 向service worker发送清除徽章消息（带超时兜底）
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-      const messageChannel = new MessageChannel()
-
-      return new Promise(resolve => {
-        messageChannel.port1.onmessage = event => {
-          resolve(Boolean(event.data.success) && nativeBadgeCleared)
-        }
-
-        navigator.serviceWorker.controller?.postMessage({ type: 'CLEAR_BADGE' }, [messageChannel.port2])
-      })
+      const response = await postMessageToController<{ success?: boolean }>({ type: 'CLEAR_BADGE' })
+      if (!response) return nativeBadgeCleared
+      return Boolean(response.success) && nativeBadgeCleared
     }
 
     return nativeBadgeCleared
@@ -170,21 +225,15 @@ export async function updateAppBadge(count: number): Promise<boolean> {
       }
     }
 
-    // 向service worker发送更新徽章消息
+    // 向service worker发送更新徽章消息（带超时兜底）
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-      const messageChannel = new MessageChannel()
-
-      return new Promise(resolve => {
-        messageChannel.port1.onmessage = event => {
-          const success = Boolean(event.data.success)
-          if (success) emitUnreadMessageEvent(normalizedCount)
-          resolve(success)
-        }
-
-        navigator.serviceWorker.controller?.postMessage({ type: 'UPDATE_BADGE', count: normalizedCount }, [
-          messageChannel.port2,
-        ])
+      const response = await postMessageToController<{ success?: boolean }>({
+        type: 'UPDATE_BADGE',
+        count: normalizedCount,
       })
+      const success = Boolean(response?.success)
+      if (success) emitUnreadMessageEvent(normalizedCount)
+      return success
     }
 
     emitUnreadMessageEvent(normalizedCount)
@@ -199,15 +248,8 @@ export async function updateAppBadge(count: number): Promise<boolean> {
 export async function getUnreadCount(): Promise<number> {
   try {
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
-      const messageChannel = new MessageChannel()
-
-      return new Promise(resolve => {
-        messageChannel.port1.onmessage = event => {
-          resolve(event.data.count || 0)
-        }
-
-        navigator.serviceWorker.controller?.postMessage({ type: 'GET_UNREAD_COUNT' }, [messageChannel.port2])
-      })
+      const response = await postMessageToController<{ count?: number }>({ type: 'GET_UNREAD_COUNT' })
+      return normalizeUnreadMessageCount(response?.count ?? 0)
     }
 
     return 0

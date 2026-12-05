@@ -145,9 +145,15 @@ const nodeData = computed(() => props.data)
 }
 
 .workflow-node-switch {
+  align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   min-block-size: 32px;
   padding: 3px 10px;
+}
+
+.workflow-node-switch :deep(.v-input) {
+  flex: 1 1 auto;
+  min-inline-size: 0;
 }
 </style>

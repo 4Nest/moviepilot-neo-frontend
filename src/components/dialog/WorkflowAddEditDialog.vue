@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { cloneDeep } from 'lodash-es'
 import { useToast } from 'vue-toastification'
 import type { Workflow } from '@/api/types'
 import { doneNProgress, startNProgress } from '@/api/nprogress'
@@ -35,7 +36,14 @@ const display = useDisplay()
 
 // 注册事件
 const emit = defineEmits(['save', 'remove', 'close'])
+const workflowFormRef = ref<{ validate: () => Promise<{ valid: boolean }> } | null>(null)
 const saving = ref(false)
+
+const maxWorkersValidator = (val: unknown) => {
+  if (val === undefined || val === null || val === '') return true
+  const numberValue = Number(val)
+  return (Number.isInteger(numberValue) && numberValue >= 1) || '最大并行数须为大于等于 1 的正整数'
+}
 
 let conditionRowSeed = 0
 function nextConditionRowId() {
@@ -107,25 +115,28 @@ function removeEventConditionRow(id: string) {
 
 function createInitialForm(): Workflow {
   if (props.workflow) {
+    const cloned = cloneDeep(props.workflow)
     return {
-      ...props.workflow,
-      trigger_type: props.workflow.trigger_type || 'timer',
-      execution_config: { ...(props.workflow.execution_config || {}) },
+      ...cloned,
+      trigger_type: cloned.trigger_type || 'timer',
+      event_conditions: cloned.event_conditions ? cloneDeep(cloned.event_conditions) : {},
+      execution_config: cloned.execution_config ? cloneDeep(cloned.execution_config) : {},
     }
   }
   if (props.initialTemplate) {
+    const clonedTemplate = cloneDeep(props.initialTemplate)
     return {
-      name: props.initialTemplate.name,
-      timer: props.initialTemplate.timer,
-      description: props.initialTemplate.description,
-      trigger_type: props.initialTemplate.trigger_type || 'timer',
-      event_type: props.initialTemplate.event_type,
-      event_conditions: { ...(props.initialTemplate.event_conditions || {}) },
-      actions: props.initialTemplate.actions ? JSON.parse(JSON.stringify(props.initialTemplate.actions)) : undefined,
-      flows: props.initialTemplate.flows ? JSON.parse(JSON.stringify(props.initialTemplate.flows)) : undefined,
-      state: props.initialTemplate.state || 'P',
+      name: clonedTemplate.name,
+      timer: clonedTemplate.timer,
+      description: clonedTemplate.description,
+      trigger_type: clonedTemplate.trigger_type || 'timer',
+      event_type: clonedTemplate.event_type,
+      event_conditions: clonedTemplate.event_conditions || {},
+      actions: clonedTemplate.actions,
+      flows: clonedTemplate.flows,
+      state: clonedTemplate.state || 'P',
       run_count: 0,
-      execution_config: { ...(props.initialTemplate.execution_config || {}) },
+      execution_config: clonedTemplate.execution_config || {},
     }
   }
   return {
@@ -177,22 +188,15 @@ const workflowMaxWorkers = computed<number | null>({
   },
 })
 
-// 监听props变化，处理存量数据或预设模板
+// 监听props变化，通过深拷贝初始化本地表单，绝不直接修改 props
 watch(
   () => [props.workflow, props.initialTemplate] as const,
   ([newWorkflow, newTemplate]) => {
+    workflowForm.value = createInitialForm()
     if (newWorkflow) {
-      if (!newWorkflow.trigger_type) {
-        newWorkflow.trigger_type = 'timer'
-      }
-      workflowForm.value = {
-        ...newWorkflow,
-        execution_config: { ...(newWorkflow.execution_config || {}) },
-      }
-      eventConditionRows.value = parseEventConditions(newWorkflow.event_conditions)
+      eventConditionRows.value = parseEventConditions(workflowForm.value.event_conditions)
     } else if (newTemplate) {
-      workflowForm.value = createInitialForm()
-      eventConditionRows.value = parseEventConditions(newTemplate.event_conditions)
+      eventConditionRows.value = parseEventConditions(workflowForm.value.event_conditions)
     } else {
       eventConditionRows.value = []
     }
@@ -268,6 +272,13 @@ const $toast = useToast()
 
 // 保存前统一清洗工作流执行配置与事件过滤条件
 function normalizeBeforeSubmit() {
+  if (typeof workflowForm.value.name === 'string') {
+    workflowForm.value.name = workflowForm.value.name.trim()
+  }
+  if (typeof workflowForm.value.timer === 'string') {
+    workflowForm.value.timer = workflowForm.value.timer.trim()
+  }
+
   const executionConfig = { ...(workflowForm.value.execution_config || {}) }
   const maxWorkers = normalizePositiveInteger(executionConfig.max_workers)
   if (maxWorkers) {
@@ -286,7 +297,7 @@ function normalizeBeforeSubmit() {
 
 // 校验必填项
 function validateForm() {
-  if (!workflowForm.value.name) {
+  if (!String(workflowForm.value.name || '').trim()) {
     $toast.error(t('dialog.workflowAddEdit.nameRequired'))
     return false
   }
@@ -294,7 +305,7 @@ function validateForm() {
     $toast.error(t('dialog.workflowAddEdit.triggerRequired'))
     return false
   }
-  if (workflowForm.value.trigger_type === 'timer' && !workflowForm.value.timer) {
+  if (workflowForm.value.trigger_type === 'timer' && !String(workflowForm.value.timer || '').trim()) {
     $toast.error(t('dialog.workflowAddEdit.timerRequired'))
     return false
   }
@@ -305,15 +316,27 @@ function validateForm() {
   return true
 }
 
+// 统一执行表单级 validate() 与必填项提示，供新增与编辑复用
+async function validateBeforeSubmit(): Promise<boolean> {
+  const formResult = await workflowFormRef.value?.validate()
+  if (formResult && !formResult.valid) {
+    validateForm()
+    return false
+  }
+  return validateForm()
+}
+
 // 调用API 新增任务
 async function addWorkflow() {
   if (saving.value) return
-  if (!validateForm()) return
-
-  normalizeBeforeSubmit()
   saving.value = true
-  startNProgress()
+  let progressStarted = false
   try {
+    if (!(await validateBeforeSubmit())) return
+
+    normalizeBeforeSubmit()
+    startNProgress()
+    progressStarted = true
     const result: { success: boolean; message?: string; data?: { id?: Workflow['id'] } } = await api.post(
       'workflow/',
       workflowForm.value,
@@ -337,19 +360,21 @@ async function addWorkflow() {
     )
   } finally {
     saving.value = false
-    doneNProgress()
+    if (progressStarted) doneNProgress()
   }
 }
 
 // 调用API 编辑任务
 async function editWorkflow() {
   if (saving.value) return
-  if (!validateForm()) return
-
-  normalizeBeforeSubmit()
   saving.value = true
-  startNProgress()
+  let progressStarted = false
   try {
+    if (!(await validateBeforeSubmit())) return
+
+    normalizeBeforeSubmit()
+    startNProgress()
+    progressStarted = true
     const result: { [key: string]: string } = await api.put(`workflow/${workflowForm.value.id}`, workflowForm.value)
     if (result.success) {
       $toast.success(t('dialog.workflowAddEdit.editSuccess'))
@@ -366,7 +391,7 @@ async function editWorkflow() {
     )
   } finally {
     saving.value = false
-    doneNProgress()
+    if (progressStarted) doneNProgress()
   }
 }
 
@@ -377,7 +402,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <VDialog scrollable :close-on-back="false" eager max-width="42rem" :fullscreen="!display.mdAndUp.value">
+  <VDialog
+    scrollable
+    :persistent="saving"
+    :close-on-back="false"
+    eager
+    max-width="42rem"
+    :fullscreen="!display.mdAndUp.value"
+  >
     <VCard class="mp-dialog-card">
       <VCardItem class="mp-dialog-header">
         <template #prepend>
@@ -385,7 +417,7 @@ onMounted(() => {
         </template>
         <VCardTitle>{{ title }}</VCardTitle>
       </VCardItem>
-      <VDialogCloseBtn @click="emit('close')" />
+      <VDialogCloseBtn :disabled="saving" @click="emit('close')" />
       <VDivider />
       <VCardText class="mp-dialog-body">
         <VAlert
@@ -404,7 +436,7 @@ onMounted(() => {
           }}
         </VAlert>
 
-        <VForm @submit.prevent="() => {}">
+        <VForm ref="workflowFormRef" @submit.prevent="() => {}">
           <VRow class="mp-form-grid">
             <VCol cols="12" sm="6">
               <VTextField
@@ -544,6 +576,7 @@ onMounted(() => {
                 v-model.number="workflowMaxWorkers"
                 type="number"
                 min="1"
+                :rules="[maxWorkersValidator]"
                 clearable
                 hide-details="auto"
                 :label="t('dialog.workflowAddEdit.maxWorkers')"

@@ -105,18 +105,26 @@ const generateRuleSequences = computed(() => {
     return []
   }
 
-  let ruleString = preset.ruleString
-
-  // 根据个性化选项调整规则
+  // 按优先级子句（>）与条件 token（&）结构化过滤排除项，避免关闭两项排除时残留孤立子句（如 > !BLU）
+  const excludedTokens = new Set<string>()
   if (!personalizationOptions.value.excludeDolbyVision) {
-    // 移除所有 !DOLBY 条件
-    ruleString = ruleString.replace(/ & !DOLBY/g, '').replace(/!DOLBY & /g, '')
+    excludedTokens.add('!DOLBY')
+  }
+  if (!personalizationOptions.value.excludeBluray) {
+    excludedTokens.add('!BLU')
   }
 
-  if (!personalizationOptions.value.excludeBluray) {
-    // 移除所有 !BLU 条件
-    ruleString = ruleString.replace(/ & !BLU/g, '').replace(/!BLU & /g, '')
-  }
+  const ruleString = preset.ruleString
+    .split('>')
+    .map(clause =>
+      clause
+        .split('&')
+        .map(token => token.trim())
+        .filter(token => token.length > 0 && !excludedTokens.has(token))
+        .join(' & '),
+    )
+    .filter(clause => clause.length > 0)
+    .join(' > ')
 
   return [
     {

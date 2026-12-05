@@ -188,9 +188,6 @@
     }
   },
   "src/components/dialog/SiteImportDialog.vue": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
     }
@@ -292,11 +289,6 @@
       "count": 1
     }
   },
-  "src/components/render/FormRender.vue": {
-    "sonarjs/code-eval": {
-      "count": 3
-    }
-  },
   "src/components/render/PageRender.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 1
@@ -394,7 +386,7 @@
   },
   "src/composables/useDynamicHeaderTab.ts": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 3
+      "count": 1
     },
     "no-useless-assignment": {
       "count": 1
@@ -519,13 +511,10 @@
       "count": 2
     },
     "@typescript-eslint/no-unused-vars": {
-      "count": 3
+      "count": 1
     },
     "no-useless-assignment": {
       "count": 1
-    },
-    "sonarjs/no-ignored-exceptions": {
-      "count": 2
     }
   },
   "src/stores/global.ts": {
@@ -633,22 +622,6 @@
       "count": 2
     }
   },
-  "src/views/setting/AccountSettingDirectory.vue": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 9
-    },
-    "no-prototype-builtins": {
-      "count": 1
-    },
-    "sonarjs/super-linear-regex": {
-      "count": 1
-    }
-  },
-  "src/views/setting/AccountSettingNotification.vue": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 8
-    }
-  },
   "src/views/setting/AccountSettingRule.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 14
@@ -660,9 +633,6 @@
   "src/views/setting/AccountSettingSearch.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 12
-    },
-    "no-prototype-builtins": {
-      "count": 1
     }
   },
   "src/views/setting/AccountSettingSubscribe.vue": {

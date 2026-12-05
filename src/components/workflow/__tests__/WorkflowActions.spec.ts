@@ -134,6 +134,45 @@ describe('Workflow Action Components', () => {
     expect(textarea.value).toBe('{\n  "bar": 2\n}')
   })
 
+  it('rejects invalid JSON in InvokePluginAction without overwriting valid action_params and marks validation error', async () => {
+    mocks.apiGet.mockResolvedValue([
+      { plugin_id: 'PluginA', plugin_name: '插件A', actions: [{ id: 'act1', name: '动作1' }] },
+    ])
+
+    const data = reactive<{
+      plugin_id: string
+      action_id: string
+      action_params: Record<string, unknown> | string
+      _action_params_error?: string
+    }>({
+      plugin_id: 'PluginA',
+      action_id: 'act1',
+      action_params: { foo: 1 },
+    })
+
+    const { container } = await renderWithProviders(InvokePluginAction, {
+      props: { id: 'node-invalid-json', data },
+    })
+    await flushPromises()
+
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement
+    await fireEvent.update(textarea, '{"broken": ')
+
+    // 非法 JSON 绝不能直接写回 data.action_params，必须保留上次合法值并暴露错误状态
+    expect(data.action_params).toEqual({ foo: 1 })
+    expect(data._action_params_error).toBe('请输入合法的 JSON 格式参数')
+    expect(await screen.findByText('请输入合法的 JSON 格式参数')).toBeInTheDocument()
+
+    await fireEvent.blur(textarea)
+    expect(data.action_params).toEqual({ foo: 1 })
+    expect(data._action_params_error).toBe('请输入合法的 JSON 格式参数')
+
+    // 修正为合法 JSON 后自动清除错误标记并更新 action_params
+    await fireEvent.update(textarea, '{"ok": true}')
+    expect(data.action_params).toEqual({ ok: true })
+    expect(data._action_params_error).toBeUndefined()
+  })
+
   it('catches ScanFileAction storage request errors and adapts DropzoneBackground pattern color to theme', async () => {
     mocks.apiGet.mockRejectedValueOnce(new Error('storage error'))
     await renderWithProviders(ScanFileAction, {

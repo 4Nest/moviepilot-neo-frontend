@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600" fill="none">
+  <defs>
+    <linearGradient id="light-bg" x1="200" y1="0" x2="200" y2="600" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F8FC" />
+      <stop offset="54%" stop-color="#EDF0F7" />
+      <stop offset="100%" stop-color="#E3E7F2" />
+    </linearGradient>
+    <radialGradient id="light-glow-primary" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(200 184) rotate(90) scale(230 210)">
+      <stop offset="0%" stop-color="#6E5DCF" stop-opacity="0.09" />
+      <stop offset="56%" stop-color="#2563EB" stop-opacity="0.03" />
+      <stop offset="100%" stop-color="#EDF0F7" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="light-card-fill" x1="200" y1="186" x2="200" y2="298" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#F4F6FB" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="light-card-stroke" x1="126" y1="186" x2="274" y2="298" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6E5DCF" stop-opacity="0.22" />
+      <stop offset="52%" stop-color="#0F172A" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#6E5DCF" stop-opacity="0.14" />
+    </linearGradient>
+    <linearGradient id="light-play-grad" x1="188" y1="226" x2="218" y2="258" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6E5DCF" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#5847BA" stop-opacity="0.72" />
+    </linearGradient>
+    <linearGradient id="light-rule" x1="148" y1="326" x2="252" y2="326" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A" stop-opacity="0" />
+      <stop offset="50%" stop-color="#6E5DCF" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#0F172A" stop-opacity="0" />
+    </linearGradient>
+    <filter id="light-card-shadow" x="114" y="178" width="172" height="136" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#0F172A" flood-opacity="0.06" />
+    </filter>
+  </defs>
+
+  <!-- 白昼编目纸感底景 -->
+  <rect width="400" height="600" fill="url(#light-bg)" />
+  <rect width="400" height="600" fill="url(#light-glow-primary)" />
+
+  <!-- 极淡 35mm 胶片侧边齿孔压痕 -->
+  <g fill="#181A22" fill-opacity="0.055">
+    <rect x="16" y="44" width="9" height="14" rx="2.5" />
+    <rect x="16" y="88" width="9" height="14" rx="2.5" />
+    <rect x="16" y="132" width="9" height="14" rx="2.5" />
+    <rect x="16" y="176" width="9" height="14" rx="2.5" />
+    <rect x="16" y="220" width="9" height="14" rx="2.5" />
+    <rect x="16" y="264" width="9" height="14" rx="2.5" />
+    <rect x="16" y="308" width="9" height="14" rx="2.5" />
+    <rect x="16" y="352" width="9" height="14" rx="2.5" />
+    <rect x="16" y="396" width="9" height="14" rx="2.5" />
+    <rect x="16" y="440" width="9" height="14" rx="2.5" />
+    <rect x="16" y="484" width="9" height="14" rx="2.5" />
+    <rect x="16" y="528" width="9" height="14" rx="2.5" />
+
+    <rect x="375" y="44" width="9" height="14" rx="2.5" />
+    <rect x="375" y="88" width="9" height="14" rx="2.5" />
+    <rect x="375" y="132" width="9" height="14" rx="2.5" />
+    <rect x="375" y="176" width="9" height="14" rx="2.5" />
+    <rect x="375" y="220" width="9" height="14" rx="2.5" />
+    <rect x="375" y="264" width="9" height="14" rx="2.5" />
+    <rect x="375" y="308" width="9" height="14" rx="2.5" />
+    <rect x="375" y="352" width="9" height="14" rx="2.5" />
+    <rect x="375" y="396" width="9" height="14" rx="2.5" />
+    <rect x="375" y="440" width="9" height="14" rx="2.5" />
+    <rect x="375" y="484" width="9" height="14" rx="2.5" />
+    <rect x="375" y="528" width="9" height="14" rx="2.5" />
+  </g>
+
+  <!-- 摄影机取景框四角细线 -->
+  <g stroke="#181A22" stroke-opacity="0.12" stroke-width="1.35" stroke-linecap="round">
+    <path d="M44 64V48C44 45.8 45.8 44 48 44H64" />
+    <path d="M356 64V48C356 45.8 354.2 44 352 44H336" />
+    <path d="M44 536V552C44 554.2 45.8 556 48 556H64" />
+    <path d="M356 536V552C356 554.2 354.2 556 352 556H336" />
+  </g>
+
+  <!-- 黄金分割视觉中心：白昼编目胶片银幕画幅徽章 -->
+  <g transform="translate(0 -2)">
+    <!-- 外围极细装饰画框 -->
+    <rect x="116" y="176" width="168" height="132" rx="22" stroke="#0F172A" stroke-opacity="0.055" stroke-width="1" />
+
+    <!-- 主画幅白雾垫片 -->
+    <g filter="url(#light-card-shadow)">
+      <rect x="128" y="188" width="144" height="108" rx="16" fill="url(#light-card-fill)" stroke="url(#light-card-stroke)" stroke-width="1.4" />
+    </g>
+
+    <!-- 胶片上下细轨道分隔线 -->
+    <line x1="138" y1="208" x2="262" y2="208" stroke="#0F172A" stroke-opacity="0.08" stroke-width="1" />
+    <line x1="138" y1="276" x2="262" y2="276" stroke="#0F172A" stroke-opacity="0.08" stroke-width="1" />
+
+    <!-- 胶片上下微齿孔 -->
+    <g fill="#5A6072" fill-opacity="0.34">
+      <rect x="148" y="195" width="10" height="6" rx="2" />
+      <rect x="171.5" y="195" width="10" height="6" rx="2" />
+      <rect x="195" y="195" width="10" height="6" rx="2" />
+      <rect x="218.5" y="195" width="10" height="6" rx="2" />
+      <rect x="242" y="195" width="10" height="6" rx="2" />
+
+      <rect x="148" y="283" width="10" height="6" rx="2" />
+      <rect x="171.5" y="283" width="10" height="6" rx="2" />
+      <rect x="195" y="283" width="10" height="6" rx="2" />
+      <rect x="218.5" y="283" width="10" height="6" rx="2" />
+      <rect x="242" y="283" width="10" height="6" rx="2" />
+    </g>
+
+    <!-- 银幕内窗浅灰蓝凹槽 -->
+    <rect x="142" y="214" width="116" height="56" rx="8" fill="#E8ECF5" fill-opacity="0.72" stroke="#0F172A" stroke-opacity="0.06" stroke-width="1" />
+
+    <!-- 中央圆角银幕放映符号 -->
+    <path
+      d="M193.5 231.2C193.5 229.3 195.55 228.12 197.2 229.06L215.2 239.36C216.86 240.31 216.86 242.69 215.2 243.64L197.2 253.94C195.55 254.88 193.5 253.7 193.5 251.8V231.2Z"
+      fill="url(#light-play-grad)"
+      fill-opacity="0.16"
+      stroke="url(#light-play-grad)"
+      stroke-width="1.8"
+      stroke-linejoin="round"
+    />
+
+    <!-- 徽章下方收束光轴线 -->
+    <line x1="148" y1="326" x2="252" y2="326" stroke="url(#light-rule)" stroke-width="1.2" stroke-linecap="round" />
+    <rect x="198" y="324" width="4" height="4" rx="1" transform="rotate(45 200 326)" fill="#6E5DCF" fill-opacity="0.45" />
+  </g>
+</svg>

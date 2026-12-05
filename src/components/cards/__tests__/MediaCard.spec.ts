@@ -1,6 +1,7 @@
 import api from '@/api'
 import type { MediaInfo } from '@/api/types'
 import MediaCard, { clearMediaCardDetailCache } from '@/components/cards/MediaCard.vue'
+import vuetify from '@/plugins/vuetify'
 import { clearCachedMediaSubscribeStatuses } from '@/utils/mediaStatusCache'
 import { fireEvent, waitFor } from '@testing-library/vue'
 import { createMediaInfo } from '@tests/support/factories/media'
@@ -109,7 +110,7 @@ function createControlledImageStub(requests: ControlledImageRequest[]) {
       requests.push(request)
 
       return () =>
-        h('div', { 'data-src': src }, [
+        h('div', { 'data-src': props.src ?? '' }, [
           h('img', {
             class: 'v-img__img',
           }),
@@ -122,6 +123,11 @@ function createControlledImageStub(requests: ControlledImageRequest[]) {
 /** 使用指定媒体信息渲染媒体卡片。 */
 async function renderCard(media: MediaInfo) {
   return renderWithProviders(MediaCard, {
+    initialState: {
+      user: {
+        superUser: true,
+      },
+    },
     props: {
       media,
       width: '9rem',
@@ -1220,5 +1226,118 @@ describe('MediaCard', () => {
     expect(existsAttempts).toBe(2)
 
     apiGetSpy.mockRestore()
+  })
+
+  it('resets subscribe/exists state and recreates IntersectionObserver when props.media changes (P2-24)', async () => {
+    const mediaA = createMediaInfo({ title: '已订阅媒体A', tmdb_id: 9951 })
+    const mediaB = createMediaInfo({ title: '未订阅媒体B', tmdb_id: 9952 })
+    const subBRequest = vi.fn()
+    const existsBRequest = vi.fn()
+    server.use(
+      querySubscribeByMediaHandler('tmdb:9951', { id: 501 }),
+      querySubscribeByMediaHandler('tmdb:9952', {}, 200, subBRequest),
+      mediaExistsHandler({ data: { item: { id: 'lib-a' } }, success: true }),
+    )
+
+    const { container, rerender } = await renderCard(mediaA)
+    getStatusObservers()[0]?.trigger()
+    await waitFor(() => expect(getActionButtons(container).at(-1)).toHaveClass('text-error'))
+
+    // 切到媒体B后立即清空旧的订阅/已存在状态并创建新观察者
+    server.use(mediaExistsHandler({ data: { item: {} }, success: false }, 200, existsBRequest))
+    const observerCountBefore = getStatusObservers().length
+    await rerender({ media: mediaB, width: '9rem' })
+
+    expect(getActionButtons(container).at(-1)).not.toHaveClass('text-error')
+    expect(getStatusObservers().length).toBeGreaterThan(observerCountBefore)
+
+    // 新观察者进入视口后重新请求媒体B状态
+    getStatusObservers().at(-1)?.trigger()
+    await waitFor(() => {
+      expect(subBRequest).toHaveBeenCalledOnce()
+      expect(existsBRequest).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('switches fallback poster artwork and theme classes between light and dark themes with static fallback caption', async () => {
+    const previousTheme = vuetify.theme.global.name.value
+    vuetify.theme.global.name.value = 'light'
+    const requests: ControlledImageRequest[] = []
+    const media = createMediaInfo({
+      genres: ['动画片', 'WEB'],
+      poster_path: '',
+      source: 'bangumi',
+      title: 'Electro Andes',
+      tmdb_id: 9961,
+      type: '电视剧',
+      year: '2026',
+    })
+
+    try {
+      const { container } = await renderWithProviders(MediaCard, {
+        props: { media, width: '9rem' },
+        global: { stubs: { VImg: createControlledImageStub(requests) } },
+      })
+
+      // 默认亮色主题使用亮色专属缺图与亮色样式类，并在非悬停态展示静态编目底签
+      expect(requests[0]?.src).toContain('no-image-light')
+      expect(getCard(container)).toHaveClass('media-card--fallback', 'media-card--fallback-light')
+      expect(container.querySelector('.media-card__fallback-caption')).toHaveTextContent('Electro Andes')
+      expect(container.querySelector('.media-card__fallback-sub')).toHaveTextContent('2026 · 动画片 · WEB')
+
+      // 切换至暗色主题后实时切换为暗色专属缺图与暗色样式类
+      vuetify.theme.global.name.value = 'dark'
+      await waitFor(() => {
+        expect(getCard(container)).toHaveClass('media-card--fallback-dark')
+        expect(getCard(container)).not.toHaveClass('media-card--fallback-light')
+        expect(container.querySelector('[data-src]')?.getAttribute('data-src')).toContain('no-image-dark')
+      })
+    } finally {
+      vuetify.theme.global.name.value = previousTheme
+    }
+  })
+
+  it('reserves a fixed submeta slot to prevent title shift and hydrates cached cast synchronously on mount', async () => {
+    const media = createMediaInfo({
+      actors: undefined,
+      genres: [],
+      overview: '',
+      poster_path: '/original/no-shift.jpg',
+      title: '零跳动测试剧',
+      tmdb_id: 9962,
+      type: '电影',
+      year: '2026',
+    })
+    server.use(
+      mediaDetailsHandler(
+        'tmdb:9962',
+        createMediaInfo({
+          actors: [{ name: '主演甲' }, { name: '主演乙' }],
+          category: '科幻电影',
+          genres: ['科幻', '悬疑'],
+          tmdb_id: 9962,
+        }),
+      ),
+    )
+
+    const firstView = await renderCard(media)
+    // 异步详情尚未返回前已预留双行槽位容器，防止标题被向上顶动
+    const reservedSlot = firstView.container.querySelector('.media-card__submeta')
+    expect(reservedSlot).toHaveClass('media-card__submeta--reserved')
+    expect(firstView.container.querySelector('.media-card__tags')).toBeNull()
+    expect(firstView.container.querySelector('.media-card__actors')).toBeNull()
+
+    await fireEvent.mouseEnter(getHoverArea(firstView.container))
+    await waitFor(() => {
+      expect(firstView.container.querySelector('.media-card__tags')).toHaveTextContent('科幻电影 · 科幻 · 悬疑')
+      expect(firstView.container.querySelector('.media-card__actors')).toHaveTextContent('主演甲 / 主演乙')
+    })
+    firstView.unmount()
+
+    // 同一媒体再次挂载时（未触发 hover/视口观察器）首帧即同步命中缓存，零延迟呈现演员
+    const secondView = await renderCard(media)
+    expect(secondView.container.querySelector('.media-card__tags')).toHaveTextContent('科幻电影 · 科幻 · 悬疑')
+    expect(secondView.container.querySelector('.media-card__actors')).toHaveTextContent('主演甲 / 主演乙')
+    secondView.unmount()
   })
 })

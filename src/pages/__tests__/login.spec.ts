@@ -82,4 +82,42 @@ describe('login.vue loading button interlock', () => {
     })
     await waitFor(() => expect(mocks.routerPush).toHaveBeenCalled())
   })
+
+  it('sets autocomplete="username webauthn", passes AbortSignal to manual passkey auth, and recovers cleanly on cancel', async () => {
+    const getCredMock = vi.fn().mockRejectedValue(Object.assign(new Error('canceled'), { name: 'NotAllowedError' }))
+    Object.defineProperty(window, 'PublicKeyCredential', {
+      configurable: true,
+      value: { isConditionalMediationAvailable: vi.fn().mockResolvedValue(false) },
+    })
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: { get: getCredMock },
+    })
+
+    mocks.apiPost.mockResolvedValueOnce({
+      success: true,
+      data: {
+        options: JSON.stringify({ challenge: 'YWJjZA' }),
+        transaction_token: 'tx-1',
+      },
+    })
+
+    await renderWithProviders(LoginPage)
+
+    const usernameInput = screen.getByLabelText('用户名') as HTMLInputElement
+    expect(usernameInput.getAttribute('autocomplete')).toBe('username webauthn')
+
+    const passkeyBtn = await screen.findByRole('button', { name: '使用通行密钥登录' })
+    await fireEvent.click(passkeyBtn)
+
+    await waitFor(() => expect(getCredMock).toHaveBeenCalledOnce())
+    const passedOptions = getCredMock.mock.calls[0][0] as CredentialRequestOptions
+    expect(passedOptions.signal).toBeInstanceOf(AbortSignal)
+
+    // 取消后按钮 loading 状态应完全恢复且显示取消提示
+    await waitFor(() => {
+      expect(passkeyBtn).not.toBeDisabled()
+      expect(screen.getByRole('button', { name: '登录' })).not.toBeDisabled()
+    })
+  })
 })

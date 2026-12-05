@@ -1,7 +1,7 @@
 import { onScopeDispose, readonly, ref } from 'vue'
 
-export const ROUTE_ENTER_MOTION_DURATION_MS = 180
-export const ROUTE_ENTER_MOTION_EASING = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
+export const ROUTE_ENTER_MOTION_DURATION_MS = 160
+export const ROUTE_ENTER_MOTION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
 export type RouteEnterMotionPhase = 'idle' | 'armed' | 'running'
 
@@ -53,12 +53,12 @@ export function useRouteEnterMotion() {
     const animation = root.animate(
       [
         {
-          opacity: 0,
-          transform: 'translate3d(0, 0.5rem, 0) scale(0.992)',
+          opacity: 0.8,
+          transform: 'translate3d(0, 4px, 0)',
         },
         {
           opacity: 1,
-          transform: 'translate3d(0, 0, 0) scale(1)',
+          transform: 'translate3d(0, 0, 0)',
         },
       ],
       {

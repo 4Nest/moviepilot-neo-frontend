@@ -301,6 +301,7 @@ onUnmounted(() => {
   border: 1px solid var(--mp-border-subtle);
   border-radius: 9px;
   background: var(--mp-tab-groove-bg);
+  box-shadow: var(--mp-field-inset-shadow);
   gap: 2px;
   max-inline-size: 100%;
   min-inline-size: 0;

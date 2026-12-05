@@ -6,6 +6,7 @@ const { t } = useI18n()
 const { wizardData, createRandomString, copyValue, validateCurrentStep } = useSetupWizard()
 
 // 密码可见性控制
+const isCurrentPasswordVisible = ref(false)
 const isPasswordVisible = ref(false)
 const isConfirmPasswordVisible = ref(false)
 
@@ -13,16 +14,29 @@ const isConfirmPasswordVisible = ref(false)
 const validation = computed(() => validateCurrentStep())
 const hasErrors = computed(() => !validation.value.isValid)
 
-// 密码相关验证
-const passwordError = computed(() => {
+// 密码相关验证（兼容 Vuetify clearable 置 null）
+const currentPasswordError = computed(() => {
   if (!wizardData.value.basic.password) return false
-  return wizardData.value.basic.password.length < 6
+  return !wizardData.value.basic.currentPassword
+})
+
+const passwordError = computed(() => {
+  const pwd = wizardData.value.basic.password ?? ''
+  if (!pwd) return false
+  return pwd.length < 6
 })
 
 const confirmPasswordError = computed(() => {
-  if (!wizardData.value.basic.password) return false
-  if (!wizardData.value.basic.confirmPassword) return true
-  return wizardData.value.basic.password !== wizardData.value.basic.confirmPassword
+  const pwd = wizardData.value.basic.password ?? ''
+  const confirm = wizardData.value.basic.confirmPassword ?? ''
+  if (!pwd) return false
+  if (!confirm) return true
+  return pwd !== confirm
+})
+
+const currentPasswordErrorMessage = computed(() => {
+  if (currentPasswordError.value) return '修改密码请输入当前登录密码，或留空后在个人中心修改'
+  return ''
 })
 
 const passwordErrorMessage = computed(() => {
@@ -89,7 +103,8 @@ const usernameErrorMessage = computed(() => {
           </VCol>
           <VCol cols="12" md="6">
             <VTextField
-              v-model="wizardData.basic.password"
+              :model-value="wizardData.basic.password"
+              @update:model-value="wizardData.basic.password = $event ?? ''"
               :type="isPasswordVisible ? 'text' : 'password'"
               :label="t('user.password')"
               :placeholder="t('setupWizard.basic.passwordOptionalHint')"
@@ -103,7 +118,8 @@ const usernameErrorMessage = computed(() => {
           </VCol>
           <VCol cols="12" md="6">
             <VTextField
-              v-model="wizardData.basic.confirmPassword"
+              :model-value="wizardData.basic.confirmPassword"
+              @update:model-value="wizardData.basic.confirmPassword = $event ?? ''"
               :type="isConfirmPasswordVisible ? 'text' : 'password'"
               :label="t('user.confirmPassword')"
               prepend-inner-icon="mdi-lock-check"
@@ -112,6 +128,22 @@ const usernameErrorMessage = computed(() => {
               :disabled="!wizardData.basic.password"
               :error="confirmPasswordError"
               :error-messages="confirmPasswordError ? [confirmPasswordErrorMessage] : []"
+              clearable
+            />
+          </VCol>
+          <VCol v-if="wizardData.basic.password" cols="12" md="6">
+            <VTextField
+              :model-value="wizardData.basic.currentPassword"
+              @update:model-value="wizardData.basic.currentPassword = $event ?? ''"
+              :type="isCurrentPasswordVisible ? 'text' : 'password'"
+              label="当前登录密码"
+              placeholder="修改密码需验证当前登录密码"
+              hint="若不修改密码请留空新密码，或完成后在个人中心修改"
+              prepend-inner-icon="mdi-shield-lock-outline"
+              :append-inner-icon="isCurrentPasswordVisible ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
+              @click:append-inner="isCurrentPasswordVisible = !isCurrentPasswordVisible"
+              :error="currentPasswordError"
+              :error-messages="currentPasswordError ? [currentPasswordErrorMessage] : []"
               clearable
             />
           </VCol>

@@ -138,7 +138,8 @@ function loadExtraRecommendSources() {
 
   extraSourcesRequest = (async () => {
     try {
-      extraRecommendSources.value = await api.get('recommend/source')
+      const res = await api.get('recommend/source')
+      extraRecommendSources.value = Array.isArray(res) ? (res as RecommendSource[]) : []
       const nextViewList = [...builtInRecommendSources]
       mergeExtraRecommendSources(nextViewList, extraRecommendSources.value)
       viewList.splice(0, viewList.length, ...nextViewList)
@@ -251,10 +252,12 @@ onMounted(() => {
 
 onUnmounted(() => {
   if (timer) clearTimeout(timer)
+  closeRecommendSettings()
 })
 
 onDeactivated(() => {
   hasDeactivated = true
+  closeRecommendSettings()
 })
 
 onActivated(async () => {

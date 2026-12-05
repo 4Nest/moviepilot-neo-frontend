@@ -53,14 +53,19 @@ function onAfterLeave() {
 const isFullscreen = computed(() => !display.mdAndUp.value)
 const cardClasses = computed(() => [props.cardClass])
 
-// 仅系统健康检查弹窗需要在全屏时取消固定高度，避免其它快捷弹窗被误伤。
-const bodyClasses = computed(() => [
-  props.bodyClass,
-  {
-    'system-health-dialog-body--fullscreen':
-      isFullscreen.value && props.bodyClass.split(/\s+/).includes('system-health-dialog-body'),
-  },
-])
+// 仅在全屏模式下取消固定高度，避免桌面端快捷工具弹窗随输入或结果动态跳动。
+const bodyClasses = computed(() => {
+  const tokens = props.bodyClass.split(/\s+/)
+  return [
+    props.bodyClass,
+    {
+      'system-health-dialog-body--fullscreen': isFullscreen.value && tokens.includes('system-health-dialog-body'),
+      'shortcut-workbench-dialog-body--fullscreen':
+        isFullscreen.value && tokens.includes('shortcut-workbench-dialog-body'),
+      'shortcut-fixed-dialog-body--fullscreen': isFullscreen.value && tokens.includes('shortcut-fixed-dialog-body'),
+    },
+  ]
+})
 
 // 允许工具视图在执行后续操作前主动关闭外层弹窗。
 function closeDialog() {
@@ -93,7 +98,9 @@ function closeDialog() {
 </template>
 
 <style scoped>
-.system-health-dialog-card {
+.system-health-dialog-card,
+.shortcut-workbench-dialog-card,
+.shortcut-fixed-dialog-card {
   display: flex;
   overflow: hidden;
   flex-direction: column;
@@ -108,7 +115,25 @@ function closeDialog() {
   min-block-size: 0;
 }
 
-.system-health-dialog-body--fullscreen {
+.shortcut-workbench-dialog-body {
+  /* 双栏识别/规则测试工具桌面端锁定稳定高度，内部左右分栏独立滚动，消除聚焦与出结果时的整窗跳动。 */
+  display: flex;
+  overflow: hidden !important;
+  flex: 1 1 auto;
+  block-size: min(35rem, calc(100dvh - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  min-block-size: 0;
+}
+
+.shortcut-fixed-dialog-body {
+  flex: 1 1 auto;
+  block-size: min(40rem, calc(100dvh - 8rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+  min-block-size: 0;
+}
+
+.system-health-dialog-body--fullscreen,
+.shortcut-workbench-dialog-body--fullscreen,
+.shortcut-fixed-dialog-body--fullscreen {
+  overflow-y: auto !important;
   block-size: auto;
 }
 

@@ -426,4 +426,15 @@ describe('recommend page', () => {
 
     expect(clearTimeout).toHaveBeenCalledWith(componentTimer)
   })
+
+  it('closes the shared settings dialog when deactivated in KeepAlive (P2-24)', async () => {
+    server.use(recommendSourcesHandler([]))
+    await renderKeptAliveRecommend()
+
+    getSettingsHeaderButton().action()
+    expect(mocks.controllers).toHaveLength(1)
+
+    await fireEvent.click(screen.getByRole('button', { name: '停用推荐页' }))
+    expect(mocks.controllers[0].close).toHaveBeenCalledOnce()
+  })
 })

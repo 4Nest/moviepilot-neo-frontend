@@ -182,4 +182,70 @@ describe('WorkflowShareView & WorkflowShareCard', () => {
     await waitFor(() => expect(screen.queryByText('高热度工作流')).not.toBeInTheDocument())
     expect(mocks.toastSuccess).toHaveBeenCalledWith('成功取消 2 个工作流分享')
   })
+
+  it('always invokes VInfiniteScroll done on concurrent reentrant loads and after reaching end', async () => {
+    let releaseFirstPage!: (items: WorkflowShare[]) => void
+    const firstPagePromise = new Promise<WorkflowShare[]>(resolve => {
+      releaseFirstPage = resolve
+    })
+    let requestCount = 0
+
+    server.use(
+      http.get('/api/v1/workflow/shares', async () => {
+        requestCount += 1
+        if (requestCount === 1) return HttpResponse.json(await firstPagePromise)
+        return HttpResponse.json([])
+      }),
+    )
+
+    const doneStatuses: Array<'empty' | 'error' | 'ok'> = []
+    const StatefulInfiniteStub = defineComponent({
+      name: 'VInfiniteScroll',
+      emits: ['load'],
+      setup(_props, { emit, slots }) {
+        const status = ref<'empty' | 'error' | 'idle' | 'loading'>('idle')
+        function load() {
+          status.value = 'loading'
+          emit('load', {
+            done(nextStatus: 'empty' | 'error' | 'ok') {
+              doneStatuses.push(nextStatus)
+              status.value = nextStatus === 'ok' ? 'idle' : nextStatus
+            },
+          })
+        }
+        onMounted(load)
+        return () =>
+          h('section', { 'data-scroll-status': status.value }, [
+            slots.default?.(),
+            h('button', { onClick: load, type: 'button' }, '触发并发加载'),
+          ])
+      },
+    })
+
+    const { container } = await renderWithProviders(WorkflowShareView, {
+      global: {
+        stubs: {
+          LoadingBanner: { template: '<div role="status">loading</div>' },
+          NoDataFound: { template: '<div>empty</div>' },
+          ProgressiveCardGrid: ProgressiveCardGridStub,
+          VInfiniteScroll: StatefulInfiniteStub,
+          VPageContentTitle: true,
+        },
+      },
+    })
+
+    await waitFor(() => expect(requestCount).toBe(1))
+    // 在首次请求挂起期间再次触发 @load，并发分支必须立即调用 done('ok') 避免状态永久卡死
+    await fireEvent.click(screen.getByRole('button', { name: '触发并发加载' }))
+    expect(doneStatuses).toEqual(['ok'])
+    expect(container.querySelector('[data-scroll-status]')?.getAttribute('data-scroll-status')).toBe('idle')
+
+    // 释放第一页数据后再加载下一页（空列表）应返回 done('empty')
+    releaseFirstPage([createWorkflowShare({ id: '301', share_title: '并发测试工作流' })])
+    expect(await screen.findByText('并发测试工作流')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '触发并发加载' }))
+    await waitFor(() => expect(doneStatuses.at(-1)).toBe('empty'))
+    expect(container.querySelector('[data-scroll-status]')?.getAttribute('data-scroll-status')).toBe('empty')
+  })
 })

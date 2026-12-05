@@ -7,6 +7,7 @@ import AddDownloadDialog from '../dialog/AddDownloadDialog.vue'
 import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
 import { getTorrentPromotionKind } from '@/utils/torrent'
 import { useI18n } from '@/composables/useChineseText'
+import { openSafeExternalUrl } from '@/utils/safeUrl'
 
 // 国际化
 const { t } = useI18n()
@@ -91,14 +92,12 @@ function getResourceItemKey(item: TorrentInfo, index: number) {
 
 // 打开种子详情页面
 function openTorrentDetail(page_url: string) {
-  if (!page_url) return
-  window.open(page_url, '_blank')
+  openSafeExternalUrl(page_url)
 }
 
-// 下载种子文件
+// 下载种子文件（同时兼容 http(s): 与 magnet: 链接）
 async function downloadTorrentFile(enclosure: string) {
-  if (!enclosure) return
-  window.open(enclosure, '_blank')
+  openSafeExternalUrl(enclosure, '_blank', { allowMagnet: true })
 }
 
 // 仅为已确认的促销设置主题语义色，未知倍率回退中性色。

@@ -205,9 +205,15 @@ const displayName = computed(() => {
 
 // 持久化版本数组（启停/删除共用）；仅提交 id/version_rules/version_mode 并同步本地副本，杜绝静态快照覆写服务端其他字段
 const saving = ref(false)
+const deleting = ref(false)
+const isBusy = computed(() => saving.value || deleting.value)
 
 async function persistVersions(next: SubscribeVersionRule[]) {
   if (!currentSubscribe.value || saving.value) return
+  if (versions.value.length > 0 && next.length === 0) {
+    $toast.error(t('dialog.subscribeEdit.versionLastCannotDelete'))
+    return
+  }
   saving.value = true
   try {
     const versionMode: 'all' | 'any' = next.length ? 'all' : 'any'
@@ -241,34 +247,47 @@ async function persistVersions(next: SubscribeVersionRule[]) {
 
 // 启用/停用版本
 async function toggleVersion(rule: SubscribeVersionRule) {
+  if (isBusy.value) return
   const next = versions.value.map(item => (item.id === rule.id ? { ...item, enabled: !rule.enabled } : item))
   await persistVersions(next)
 }
 
-// 删除版本：至少保留一个
+// 删除版本：加并发锁与确认后二次剩余数量守卫，防止并发删除清空最后一个版本
 async function deleteVersion(rule: SubscribeVersionRule) {
+  if (isBusy.value) return
   if (versions.value.length <= 1) {
     $toast.error(t('dialog.subscribeEdit.versionLastCannotDelete'))
     return
   }
-  const confirmed = await createConfirm({
-    title: t('common.confirm'),
-    content: t('dialog.subscribeVersions.deleteConfirm', { name: rule.name }),
-  })
-  if (!confirmed) return
-  await persistVersions(versions.value.filter(item => item.id !== rule.id))
+  deleting.value = true
+  try {
+    const confirmed = await createConfirm({
+      title: t('common.confirm'),
+      content: t('dialog.subscribeVersions.deleteConfirm', { name: rule.name }),
+    })
+    if (!confirmed) return
+    const nextVersions = versions.value.filter(item => item.id !== rule.id)
+    if (versions.value.length <= 1 || nextVersions.length < 1) {
+      $toast.error(t('dialog.subscribeEdit.versionLastCannotDelete'))
+      return
+    }
+    if (nextVersions.length === versions.value.length) return
+    await persistVersions(nextVersions)
+  } finally {
+    deleting.value = false
+  }
 }
 
 // 选择版本进入编辑
 function selectVersion(rule: SubscribeVersionRule) {
-  // saving 期间行样式只挡指针事件,键盘 Enter 仍会触发行点击,这里拦截
-  if (saving.value) return
+  // saving/deleting 期间行样式只挡指针事件,键盘 Enter 仍会触发行点击,这里拦截
+  if (isBusy.value) return
   emit('select', rule.id)
 }
 
 // 新增版本
 function addVersion() {
-  if (saving.value) return
+  if (isBusy.value) return
   emit('add')
 }
 </script>
@@ -301,7 +320,7 @@ function addVersion() {
             v-for="rule in versions"
             :key="rule.id"
             class="subscribe-version-item"
-            :class="{ 'subscribe-version-item--saving': saving }"
+            :class="{ 'subscribe-version-item--saving': isBusy }"
             rounded="lg"
             @click="selectVersion(rule)"
           >
@@ -375,7 +394,7 @@ function addVersion() {
               <IconBtn
                 :size="actionBtnSize"
                 :color="rule.enabled ? 'success' : 'grey'"
-                :disabled="saving"
+                :disabled="isBusy"
                 :aria-label="rule.enabled ? t('common.pause') : t('common.enable')"
                 @click.stop="toggleVersion(rule)"
               >
@@ -386,7 +405,7 @@ function addVersion() {
               </IconBtn>
               <IconBtn
                 :size="actionBtnSize"
-                :disabled="saving"
+                :disabled="isBusy"
                 :aria-label="t('dialog.subscribeEdit.deleteVersion')"
                 class="subscribe-version-delete"
                 @click.stop="deleteVersion(rule)"
@@ -410,7 +429,7 @@ function addVersion() {
           variant="flat"
           prepend-icon="mdi-plus"
           class="px-5"
-          :disabled="saving"
+          :disabled="isBusy"
           @click="addVersion"
         >
           {{ t('dialog.subscribeVersions.addVersion') }}

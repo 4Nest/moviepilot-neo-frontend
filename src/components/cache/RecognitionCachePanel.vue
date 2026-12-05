@@ -29,8 +29,20 @@ const recognitionFilterPlaceholder = computed(() =>
   t('setting.cache.filterRecognitionCache', { source: recognitionSourceName.value }),
 )
 const loading = ref(false)
-const searchFilter = ref('')
+const searchFilter = ref<string | null>('')
 const statusFilter = ref<RecognitionStatusFilter>('all')
+
+const normalizedSearchFilter = computed(() => searchFilter.value ?? '')
+
+function handleSearchFilterUpdate(value: string | null) {
+  searchFilter.value = value ?? ''
+}
+
+watch(searchFilter, value => {
+  if (value === null || value === undefined) {
+    searchFilter.value = ''
+  }
+})
 const selectedItems = ref<string[]>([])
 const cacheData = ref<RecognitionCacheData>({
   count: 0,
@@ -61,12 +73,14 @@ const tableHeaders = computed(() => [
 ])
 
 const filteredData = computed(() => {
-  const keyword = searchFilter.value.trim().toLowerCase()
+  const keyword = normalizedSearchFilter.value.trim().toLowerCase()
   return cacheData.value.data.filter(item => {
     const matchesKeyword =
       !keyword ||
       [item.key, getRecognitionQueryText(item.key), item.title, item.year, getRecognitionId(item)].some(value =>
-        value.toLowerCase().includes(keyword),
+        String(value ?? '')
+          .toLowerCase()
+          .includes(keyword),
       )
     const matchesStatus =
       statusFilter.value === 'all' || (statusFilter.value === 'recognized' ? isRecognized(item) : !isRecognized(item))
@@ -151,7 +165,7 @@ async function clearAllCache() {
   try {
     loading.value = true
     const response = (await api.delete(RECOGNITION_CACHE_ENDPOINT)) as unknown as ApiResponse
-    if (!response.success) throw new Error(response.message)
+    if (!response?.success) throw new Error(response?.message)
     $toast.success(response.message || t('setting.cache.clearSuccess'))
     await loadCacheData()
     selectedItems.value = []
@@ -186,10 +200,11 @@ async function deleteSelectedItems() {
   })
   if (!isConfirmed) return
 
+  let failedKeys: string[] = []
   try {
     loading.value = true
     const targets = [...selectedItems.value]
-    const results = await Promise.all(
+    const settled = await Promise.allSettled(
       targets.map(async key => {
         const res = (await api.delete(
           `${RECOGNITION_CACHE_ENDPOINT}/${encodeURIComponent(key)}`,
@@ -197,19 +212,23 @@ async function deleteSelectedItems() {
         return { key, success: Boolean(res?.success) }
       }),
     )
-    const failedKeys = results.filter(r => !r.success).map(r => r.key)
-    const successCount = results.length - failedKeys.length
+    failedKeys = settled.reduce<string[]>((acc, outcome, index) => {
+      if (outcome.status === 'fulfilled' && outcome.value.success) return acc
+      acc.push(targets[index])
+      return acc
+    }, [])
+    const successCount = targets.length - failedKeys.length
     if (failedKeys.length > 0) {
       $toast.error(t('setting.cache.deleteSelectedFailed'))
     } else {
       $toast.success(t('setting.cache.deleteSelectedSuccess', { count: successCount }))
     }
-    await loadCacheData()
-    selectedItems.value = failedKeys.filter(key => filteredData.value.some(item => item.key === key))
   } catch (error) {
     console.error(error)
     $toast.error(t('setting.cache.deleteSelectedFailed'))
   } finally {
+    await loadCacheData()
+    selectedItems.value = failedKeys.filter(key => filteredData.value.some(item => item.key === key))
     loading.value = false
   }
 }
@@ -326,7 +345,8 @@ watch([searchFilter, statusFilter], () => {
 
     <div class="cache-panel-filter-bar">
       <VTextField
-        v-model="searchFilter"
+        :model-value="normalizedSearchFilter"
+        @update:model-value="handleSearchFilterUpdate"
         class="mp-search-field cache-panel-filter"
         :placeholder="recognitionFilterPlaceholder"
         :aria-label="recognitionFilterPlaceholder"

@@ -470,4 +470,53 @@ describe('NameTestView media identity', () => {
     expect(screen.getByTestId('transfer-preview')).toHaveTextContent('目标目录盗梦空间 (2010) {tmdbid=27205}')
     expect(screen.getByTestId('transfer-preview')).not.toHaveTextContent('海上钢琴师 (1998) {tmdbid=10376}')
   })
+
+  it('aborts saving custom words when loading existing CustomIdentifiers fails or returns non-array', async () => {
+    mocks.apiGet.mockResolvedValueOnce({ success: false, message: '读取失败', data: null })
+
+    await renderWithProviders(NameTestView, {
+      initialState: {
+        globalSettings: {
+          data: { RECOGNIZE_SOURCE: 'themoviedb' },
+        },
+      },
+    })
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('识别词'), 'BadWord => ')
+    await user.click(screen.getByRole('button', { name: /保存识别词/ }))
+
+    expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/CustomIdentifiers')
+    expect(mocks.apiPost).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalled()
+
+    // 即使 success 为 true 但 value 不是数组也必须中止，防止清空历史识别词
+    mocks.toastError.mockClear()
+    mocks.apiGet.mockResolvedValueOnce({ success: true, data: { value: null } })
+    await user.click(screen.getByRole('button', { name: /保存识别词/ }))
+    expect(mocks.apiPost).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalled()
+  })
+
+  it('restores recognize button text instead of getting stuck when recognize request fails', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.apiGet.mockRejectedValueOnce(new Error('识别超时'))
+    try {
+      await renderWithProviders(NameTestView, {
+        initialState: {
+          globalSettings: {
+            data: { RECOGNIZE_SOURCE: 'themoviedb' },
+          },
+        },
+      })
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('标题'), 'Broken.Title.2026')
+      await user.click(screen.getByRole('button', { name: '识别' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('识别超时')
+      expect(screen.getByRole('button', { name: '识别' })).toBeEnabled()
+      expect(screen.queryByRole('button', { name: '识别中...' })).not.toBeInTheDocument()
+    } finally {
+      consoleErrorSpy.mockRestore()
+    }
+  })
 })

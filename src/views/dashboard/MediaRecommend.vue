@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import api from '@/api'
+import api, { isRequestCanceledError } from '@/api'
 import type { MediaInfo } from '@/api/types'
 import DashboardRetryButton from '@/components/misc/DashboardRetryButton.vue'
 import { useDashboardSnapshot } from '@/composables/useDashboardSnapshot'
@@ -7,7 +7,7 @@ import { getMediaSubscribeId } from '@/composables/useMediaSubscribe'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { createBuiltInRecommendSources, type RecommendViewSource } from '@/utils/recommendSources'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import { useI18n } from '@/composables/useChineseText'
 import { useRouter } from 'vue-router'
 
@@ -45,6 +45,7 @@ const touchStartX = ref<number | null>(null)
 let requestId = 0
 let autoplayTimer: number | null = null
 let isComponentActive = false
+let needsReloadOnActivate = false
 
 const selectedSource = computed(
   () => sources.value.find(source => source.apipath === selectedSourcePath.value) ?? sources.value[0],
@@ -102,6 +103,7 @@ async function loadMedia(sourcePath = selectedSourcePath.value) {
   if (!cachedItems) hasSnapshot.value = false
   loading.value = !cachedItems
   loadFailed.value = false
+  needsReloadOnActivate = false
   try {
     const response = await api.get(sourcePath)
     if (currentRequestId !== requestId) return
@@ -113,6 +115,10 @@ async function loadMedia(sourcePath = selectedSourcePath.value) {
     activeIndex.value = 0
   } catch (error) {
     if (currentRequestId !== requestId) return
+    if (isRequestCanceledError(error)) {
+      needsReloadOnActivate = true
+      return
+    }
     console.error(error)
     loadFailed.value = true
     if (!cachedItems) {
@@ -135,9 +141,11 @@ function selectSource(source: RecommendViewSource) {
   void loadMedia(source.apipath)
 }
 
+const { fallbackImage } = useFallbackImage()
+
 /** 返回经过全局图片缓存与代理设置处理的背景图地址。 */
 function getBackdropUrl(item: MediaInfo) {
-  const sourceUrl = item.backdrop_path || item.poster_path || noImage
+  const sourceUrl = item.backdrop_path || item.poster_path || fallbackImage.value
   return getDisplayImageUrl(sourceUrl, globalSettingsStore.globalSettings.GLOBAL_IMAGE_CACHE)
 }
 
@@ -249,7 +257,13 @@ onMounted(async () => {
   resumeAutoplayIfReady()
 })
 
-onActivated(activateAutoplay)
+onActivated(() => {
+  activateAutoplay()
+  if (needsReloadOnActivate) {
+    needsReloadOnActivate = false
+    void loadMedia()
+  }
+})
 onDeactivated(deactivateAutoplay)
 onBeforeUnmount(() => {
   requestId += 1
@@ -272,22 +286,7 @@ onBeforeUnmount(() => {
       <VSkeletonLoader class="dashboard-recommend-skeleton" type="image" />
     </template>
 
-    <template v-else-if="mediaItems.length">
-      <VWindow v-model="activeIndex" class="dashboard-recommend-window" :touch="false">
-        <VWindowItem v-for="item in mediaItems" :key="getMediaKey(item)" class="dashboard-recommend-slide">
-          <VImg
-            :src="getBackdropUrl(item)"
-            :alt="item.title"
-            class="dashboard-recommend-image"
-            cover
-            eager
-            @click="goToMediaDetail"
-          />
-        </VWindowItem>
-      </VWindow>
-
-      <div class="dashboard-recommend-shade" aria-hidden="true"></div>
-
+    <template v-else>
       <div class="dashboard-recommend-topbar">
         <div class="dashboard-recommend-label">
           <VIcon icon="mdi-creation" size="16" color="primary" />
@@ -295,7 +294,12 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="dashboard-recommend-actions">
-          <DashboardRetryButton v-if="loadFailed" deferred :label="t('dashboard.staleData')" @retry="loadMedia()" />
+          <DashboardRetryButton
+            v-if="loadFailed && mediaItems.length"
+            deferred
+            :label="t('dashboard.staleData')"
+            @retry="loadMedia()"
+          />
           <VMenu location="bottom end">
             <template #activator="{ props: menuProps }">
               <VBtn
@@ -324,81 +328,98 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
+      <template v-if="mediaItems.length">
+        <VWindow v-model="activeIndex" class="dashboard-recommend-window" :touch="false">
+          <VWindowItem v-for="item in mediaItems" :key="getMediaKey(item)" class="dashboard-recommend-slide">
+            <VImg
+              :src="getBackdropUrl(item)"
+              :alt="item.title"
+              class="dashboard-recommend-image"
+              cover
+              eager
+              @click="goToMediaDetail"
+            />
+          </VWindowItem>
+        </VWindow>
+
+        <div class="dashboard-recommend-shade" aria-hidden="true"></div>
+
+        <div
+          class="dashboard-recommend-content"
+          role="link"
+          tabindex="0"
+          @click="goToMediaDetail"
+          @keydown.enter="goToMediaDetail"
+        >
+          <h2 class="dashboard-recommend-title">{{ activeMedia?.title }}</h2>
+          <div class="dashboard-recommend-meta">{{ activeMedia ? getMediaMeta(activeMedia) : '' }}</div>
+          <p v-if="activeMedia?.overview" class="dashboard-recommend-overview">{{ activeMedia.overview }}</p>
+        </div>
+
+        <VBtn
+          class="dashboard-recommend-detail"
+          variant="tonal"
+          color="white"
+          rounded="pill"
+          append-icon="mdi-chevron-right"
+          @click.stop="goToMediaDetail"
+        >
+          {{ t('common.viewDetails') }}
+        </VBtn>
+
+        <VBtn
+          v-if="mediaItems.length > 1"
+          class="dashboard-recommend-arrow dashboard-recommend-arrow--previous"
+          icon="mdi-chevron-left"
+          variant="tonal"
+          color="white"
+          :aria-label="t('dashboard.previousRecommend')"
+          @click.stop="showPrevious"
+        />
+
+        <div v-if="mediaItems.length > 1" class="dashboard-recommend-pagination">
+          <button
+            v-for="(_item, index) in mediaItems"
+            :key="index"
+            type="button"
+            class="dashboard-recommend-page"
+            :class="{ 'is-active': activeIndex === index }"
+            :aria-label="t('dashboard.showRecommend', { index: index + 1 })"
+            :aria-current="activeIndex === index ? 'true' : undefined"
+            @click.stop="showSlide(index)"
+          ></button>
+        </div>
+
+        <VBtn
+          v-if="mediaItems.length > 1"
+          class="dashboard-recommend-arrow dashboard-recommend-arrow--next"
+          icon="mdi-chevron-right"
+          variant="tonal"
+          color="white"
+          :aria-label="t('dashboard.nextRecommend')"
+          @click.stop="showNext"
+        />
+      </template>
+
       <div
-        class="dashboard-recommend-content"
-        role="link"
-        tabindex="0"
-        @click="goToMediaDetail"
-        @keydown.enter="goToMediaDetail"
+        v-else
+        class="dashboard-recommend-empty"
+        :role="loadFailed && !hasSnapshot ? 'alert' : 'status'"
+        aria-live="polite"
       >
-        <h2 class="dashboard-recommend-title">{{ activeMedia?.title }}</h2>
-        <div class="dashboard-recommend-meta">{{ activeMedia ? getMediaMeta(activeMedia) : '' }}</div>
-        <p v-if="activeMedia?.overview" class="dashboard-recommend-overview">{{ activeMedia.overview }}</p>
+        <DashboardRetryButton
+          v-if="loadFailed"
+          class="dashboard-recommend-retry"
+          :deferred="hasSnapshot"
+          :label="hasSnapshot ? t('dashboard.staleData') : t('dashboard.recommendLoadFailed')"
+          @retry="loadMedia()"
+        />
+        <VIcon icon="mdi-image-off-outline" size="34" />
+        <span>{{
+          loadFailed && !hasSnapshot ? t('dashboard.recommendLoadFailed') : t('dashboard.noRecommendations')
+        }}</span>
       </div>
-
-      <VBtn
-        class="dashboard-recommend-detail"
-        variant="tonal"
-        color="white"
-        rounded="pill"
-        append-icon="mdi-chevron-right"
-        @click.stop="goToMediaDetail"
-      >
-        {{ t('common.viewDetails') }}
-      </VBtn>
-
-      <VBtn
-        v-if="mediaItems.length > 1"
-        class="dashboard-recommend-arrow dashboard-recommend-arrow--previous"
-        icon="mdi-chevron-left"
-        variant="tonal"
-        color="white"
-        :aria-label="t('dashboard.previousRecommend')"
-        @click.stop="showPrevious"
-      />
-
-      <div v-if="mediaItems.length > 1" class="dashboard-recommend-pagination">
-        <button
-          v-for="(_item, index) in mediaItems"
-          :key="index"
-          type="button"
-          class="dashboard-recommend-page"
-          :class="{ 'is-active': activeIndex === index }"
-          :aria-label="t('dashboard.showRecommend', { index: index + 1 })"
-          :aria-current="activeIndex === index ? 'true' : undefined"
-          @click.stop="showSlide(index)"
-        ></button>
-      </div>
-
-      <VBtn
-        v-if="mediaItems.length > 1"
-        class="dashboard-recommend-arrow dashboard-recommend-arrow--next"
-        icon="mdi-chevron-right"
-        variant="tonal"
-        color="white"
-        :aria-label="t('dashboard.nextRecommend')"
-        @click.stop="showNext"
-      />
     </template>
-
-    <div
-      v-else
-      class="dashboard-recommend-empty"
-      :role="loadFailed && !hasSnapshot ? 'alert' : 'status'"
-      aria-live="polite"
-    >
-      <DashboardRetryButton
-        v-if="loadFailed"
-        class="dashboard-recommend-retry"
-        :deferred="hasSnapshot"
-        :label="hasSnapshot ? t('dashboard.staleData') : t('dashboard.recommendLoadFailed')"
-        @retry="loadMedia()"
-      />
-      <VIcon icon="mdi-image-off-outline" size="34" />
-      <span>{{
-        loadFailed && !hasSnapshot ? t('dashboard.recommendLoadFailed') : t('dashboard.noRecommendations')
-      }}</span>
-    </div>
   </VCard>
 </template>
 

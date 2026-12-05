@@ -9,7 +9,11 @@ import { useI18n } from '@/composables/useChineseText'
 import { useConfirm } from '@/composables/useConfirm'
 import { useSubscribeFormOptions, useSubscribeFormOptionsRevision } from '@/composables/useSubscribeFormOptions'
 import { filterDownloadDirectoryOption, toDownloadDirectoryValue } from '@/utils/downloadDirectory'
-import { createOptionalRegexValidator } from '@/utils/subscribeNormalize'
+import {
+  createOptionalRegexValidator,
+  normalizeSubscribeSiteIds,
+  normalizeSubscribeStringList,
+} from '@/utils/subscribeNormalize'
 
 /** 二级分类订阅规则，字段与后端 SUBSCRIBE_CATEGORY_RULE_FIELDS 对应 */
 interface CategoryRule {
@@ -54,9 +58,12 @@ const savingBackfill = ref(false)
 const savingToggle = ref(false)
 
 const categoryConfig = ref<CategoryConfig>({})
+const categoryConfigLoaded = ref(false)
 const {
   downloaderOptions,
+  downloadersLoaded,
   filterRuleGroupOptions,
+  filterRuleGroupsLoaded,
   getSiteLabel,
   getSiteSelectOptions,
   loadFormOptions,
@@ -92,9 +99,97 @@ const backfillOptions = computed(() => [
   { title: t('setting.subscribe.autoFill.fieldSite'), value: 'sites' },
 ])
 
+function bindDraftSelectField(field: 'resolution' | 'quality' | 'effect' | 'downloader') {
+  return computed<string | undefined>({
+    get: () => {
+      const raw = draft.value?.[field]
+      if (typeof raw !== 'string') return undefined
+      const trimmed = raw.trim()
+      return trimmed || undefined
+    },
+    set: value => {
+      if (!draft.value) return
+      const trimmed = typeof value === 'string' ? value.trim() : ''
+      draft.value[field] = trimmed || undefined
+    },
+  })
+}
+
+const draftResolutionModel = bindDraftSelectField('resolution')
+const draftQualityModel = bindDraftSelectField('quality')
+const draftEffectModel = bindDraftSelectField('effect')
+const draftDownloaderModel = bindDraftSelectField('downloader')
+
+const draftCategoriesModel = computed<string[]>({
+  get: () => normalizeSubscribeStringList(draft.value?.categories),
+  set: value => {
+    if (!draft.value) return
+    draft.value.categories = normalizeSubscribeStringList(value)
+  },
+})
+
+const draftSitesModel = computed<number[]>({
+  get: () => normalizeSubscribeSiteIds(draft.value?.sites),
+  set: value => {
+    if (!draft.value) return
+    draft.value.sites = normalizeSubscribeSiteIds(value)
+  },
+})
+
+const draftFilterGroupsModel = computed<string[]>({
+  get: () => normalizeSubscribeStringList(draft.value?.filter_groups),
+  set: value => {
+    if (!draft.value) return
+    draft.value.filter_groups = normalizeSubscribeStringList(value)
+  },
+})
+
 const siteOptions = computed(() =>
-  getSiteSelectOptions(draft.value?.sites, id => t('setting.subscribe.autoFill.inactiveSite', { id })),
+  getSiteSelectOptions(draftSitesModel.value, id => t('setting.subscribe.autoFill.inactiveSite', { id })),
 )
+
+function appendUnknownOption(
+  options: readonly { title: string; value: string }[],
+  currentValue: string | null | undefined,
+): { title: string; value: string }[] {
+  const normalized = (currentValue ?? '').trim()
+  if (!normalized || options.some(option => option.value === normalized)) {
+    return [...options]
+  }
+  return [...options, { title: `${normalized}（自定义）`, value: normalized }]
+}
+
+function appendUnknownMultiOptions(
+  options: readonly { title: string; value: string }[],
+  selectedValues: readonly unknown[] | null | undefined,
+  markUnknown: boolean,
+): { title: string; value: string }[] {
+  const known = new Set(options.map(option => option.value))
+  const extra: { title: string; value: string }[] = []
+  for (const normalized of normalizeSubscribeStringList(selectedValues)) {
+    if (known.has(normalized)) continue
+    known.add(normalized)
+    extra.push({ title: markUnknown ? `${normalized}（已失效）` : normalized, value: normalized })
+  }
+  return [...options, ...extra]
+}
+
+const resolvedResolutionOptions = computed(() =>
+  appendUnknownOption(resolutionOptions.value, draftResolutionModel.value),
+)
+const resolvedQualityOptions = computed(() => appendUnknownOption(qualityOptions.value, draftQualityModel.value))
+const resolvedEffectOptions = computed(() => appendUnknownOption(effectOptions.value, draftEffectModel.value))
+const resolvedDownloaderOptions = computed(() =>
+  appendUnknownOption(downloaderOptions.value, draftDownloaderModel.value),
+)
+const resolvedFilterRuleGroupOptions = computed(() =>
+  appendUnknownMultiOptions(filterRuleGroupOptions.value, draftFilterGroupsModel.value, filterRuleGroupsLoaded.value),
+)
+const resolvedCategoryOptions = computed(() => {
+  if (!draft.value) return []
+  const baseOptions = categoryOptions(draft.value.type).map(category => ({ title: category, value: category }))
+  return appendUnknownMultiOptions(baseOptions, draftCategoriesModel.value, categoryConfigLoaded.value)
+})
 
 // 保存路径组合输入绑定：统一归一并去除首尾空白
 const draftSavePathModel = computed({
@@ -127,21 +222,49 @@ const shadowedCategories = computed(() => {
   return shadowed
 })
 
-/** 规则卡片上展示的覆盖项 */
+/** 格式化规则卡片标题中的二级分类，对已从分类配置移除的旧分类显式标注「（已失效）」。 */
+function formatRuleCategories(rule: CategoryRule): string {
+  const validCategories = new Set(categoryOptions(rule.type))
+  return normalizeSubscribeStringList(rule.categories)
+    .map(category =>
+      categoryConfigLoaded.value && !validCategories.has(category) ? `${category}（已失效）` : category,
+    )
+    .join('、')
+}
+
+/** 规则卡片上展示的覆盖项（同步标注非标准枚举「（自定义）」与失效规则组「（已失效）」）。 */
 function ruleTags(rule: CategoryRule): string[] {
-  const labelOf = (options: { title: string; value: string }[], value?: string) =>
-    options.find(option => option.value === value)?.title ?? value ?? ''
+  const labelOf = (options: { title: string; value: string }[], rawValue?: string) => {
+    const trimmed = typeof rawValue === 'string' ? rawValue.trim() : ''
+    if (!trimmed) return ''
+    return options.find(option => option.value === trimmed)?.title ?? `${trimmed}（自定义）`
+  }
   const tags: string[] = []
-  if (rule.resolution) tags.push(labelOf(resolutionOptions.value, rule.resolution))
-  if (rule.quality) tags.push(labelOf(qualityOptions.value, rule.quality))
-  if (rule.effect) tags.push(labelOf(effectOptions.value, rule.effect))
-  if (rule.include) tags.push(`${t('setting.subscribe.autoFill.include')} ${rule.include}`)
-  if (rule.exclude) tags.push(`${t('setting.subscribe.autoFill.exclude')} ${rule.exclude}`)
-  rule.sites?.forEach(id => {
-    tags.push(getSiteLabel(id, siteId => t('setting.subscribe.autoFill.inactiveSite', { id: siteId })))
-  })
-  rule.filter_groups?.forEach(group => tags.push(group))
-  if (rule.downloader) tags.push(rule.downloader)
+  const resolutionTag = labelOf(resolutionOptions.value, rule.resolution)
+  if (resolutionTag) tags.push(resolutionTag)
+  const qualityTag = labelOf(qualityOptions.value, rule.quality)
+  if (qualityTag) tags.push(qualityTag)
+  const effectTag = labelOf(effectOptions.value, rule.effect)
+  if (effectTag) tags.push(effectTag)
+  const includeText = typeof rule.include === 'string' ? rule.include.trim() : ''
+  if (includeText) tags.push(`${t('setting.subscribe.autoFill.include')} ${includeText}`)
+  const excludeText = typeof rule.exclude === 'string' ? rule.exclude.trim() : ''
+  if (excludeText) tags.push(`${t('setting.subscribe.autoFill.exclude')} ${excludeText}`)
+  for (const id of normalizeSubscribeSiteIds(rule.sites)) {
+    const siteLabel = getSiteLabel(id, siteId => t('setting.subscribe.autoFill.inactiveSite', { id: siteId }))
+    if (siteLabel) tags.push(siteLabel)
+  }
+  const knownFilterGroups = new Set(filterRuleGroupOptions.value.map(option => option.value))
+  for (const group of normalizeSubscribeStringList(rule.filter_groups)) {
+    tags.push(filterRuleGroupsLoaded.value && !knownFilterGroups.has(group) ? `${group}（已失效）` : group)
+  }
+  const downloaderText = typeof rule.downloader === 'string' ? rule.downloader.trim() : ''
+  if (downloaderText) {
+    const knownDownloaders = new Set(downloaderOptions.value.map(option => option.value).filter(Boolean))
+    tags.push(
+      downloadersLoaded.value && !knownDownloaders.has(downloaderText) ? `${downloaderText}（自定义）` : downloaderText,
+    )
+  }
   if (rule.save_path?.trim()) tags.push(rule.save_path.trim())
   return tags
 }
@@ -150,14 +273,27 @@ function newRuleId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-/** 归一化字符串字段并去掉空值，只保存实际设置的覆盖项（防止纯空格 save_path 触发后端路径校验拦截） */
+/** 归一化字符串、站点与数组字段并去掉空值，只保存实际设置的覆盖项。 */
 function serializeRule(rule: CategoryRule): Record<string, unknown> {
   const entries: Array<[string, unknown]> = []
   for (const [key, rawValue] of Object.entries(rule)) {
-    const value =
-      typeof rawValue === 'string' && (key === 'save_path' || key === 'include' || key === 'exclude')
-        ? rawValue.trim()
-        : rawValue
+    let value: unknown = rawValue
+    if (key === 'sites') {
+      value = normalizeSubscribeSiteIds(rawValue)
+    } else if (key === 'filter_groups' || key === 'categories') {
+      value = normalizeSubscribeStringList(rawValue)
+    } else if (
+      typeof rawValue === 'string' &&
+      (key === 'save_path' ||
+        key === 'include' ||
+        key === 'exclude' ||
+        key === 'resolution' ||
+        key === 'quality' ||
+        key === 'effect' ||
+        key === 'downloader')
+    ) {
+      value = rawValue.trim()
+    }
     if (Array.isArray(value) ? value.length > 0 : value !== '' && value != null) {
       entries.push([key, value])
     }
@@ -191,6 +327,7 @@ async function loadOptions() {
       .get('media/category/config')
       .then(res => {
         categoryConfig.value = (res as { data?: CategoryConfig })?.data ?? {}
+        categoryConfigLoaded.value = true
       })
       .catch(error => console.error(error)),
     loadFormOptions({ force: true }),
@@ -281,7 +418,7 @@ function onDraftTypeChange() {
 
 async function confirmDraft() {
   if (!draft.value || savingDraft.value || deletingDraft.value) return
-  if (!draft.value.categories.length) {
+  if (!draftCategoriesModel.value.length) {
     $toast.error(t('setting.subscribe.autoFill.categoryRequired'))
     return
   }
@@ -295,6 +432,13 @@ async function confirmDraft() {
   }
   const normalizedDraft: CategoryRule = {
     ...(JSON.parse(JSON.stringify(draft.value)) as CategoryRule),
+    categories: normalizeSubscribeStringList(draft.value.categories),
+    sites: normalizeSubscribeSiteIds(draft.value.sites),
+    filter_groups: normalizeSubscribeStringList(draft.value.filter_groups),
+    resolution: draft.value.resolution?.trim() || undefined,
+    quality: draft.value.quality?.trim() || undefined,
+    effect: draft.value.effect?.trim() || undefined,
+    downloader: draft.value.downloader?.trim() || undefined,
     include: draft.value.include?.trim() || undefined,
     exclude: draft.value.exclude?.trim() || undefined,
     save_path: draft.value.save_path?.trim() || undefined,
@@ -447,7 +591,7 @@ defineExpose({
               @update:model-value="enabled => toggleRule(rule, enabled)"
             />
           </div>
-          <div class="auto-fill__rule-title">{{ rule.categories.join('、') }}</div>
+          <div class="auto-fill__rule-title">{{ formatRuleCategories(rule) }}</div>
           <div class="auto-fill__rule-tags">
             <span v-for="tag in ruleTags(rule)" :key="tag" class="auto-fill__tag">{{ tag }}</span>
             <span v-if="!ruleTags(rule).length" class="auto-fill__tag auto-fill__tag--empty">
@@ -515,13 +659,28 @@ defineExpose({
       </header>
 
       <VCardText class="auto-fill-dialog__body">
-        <VForm ref="draftFormRef" class="auto-fill-dialog__form" @submit.prevent="() => {}">
+        <VForm
+          ref="draftFormRef"
+          autocomplete="off"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore="true"
+          data-form-type="other"
+          class="auto-fill-dialog__form"
+          @submit.prevent="() => {}"
+        >
           <div class="auto-fill-dialog__group mp-well">
             <div class="auto-fill-dialog__group-title">适用分类</div>
             <VRow>
               <VCol cols="12" sm="4">
                 <VSelect
                   v-model="draft.type"
+                  name="mp-autofill-type"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   :items="typeOptions"
                   :label="t('setting.subscribe.autoFill.mediaType')"
                   hide-details="auto"
@@ -530,8 +689,14 @@ defineExpose({
               </VCol>
               <VCol cols="12" sm="8">
                 <VAutocomplete
-                  v-model="draft.categories"
-                  :items="categoryOptions(draft.type)"
+                  v-model="draftCategoriesModel"
+                  name="mp-autofill-categories"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  :items="resolvedCategoryOptions"
                   :label="t('setting.subscribe.autoFill.categories')"
                   hide-details="auto"
                   chips
@@ -547,8 +712,14 @@ defineExpose({
             <VRow>
               <VCol cols="12" sm="4">
                 <VSelect
-                  v-model="draft.resolution"
-                  :items="resolutionOptions"
+                  v-model="draftResolutionModel"
+                  name="mp-autofill-resolution"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  :items="resolvedResolutionOptions"
                   :label="t('setting.subscribe.autoFill.fieldResolution')"
                   hide-details="auto"
                   clearable
@@ -556,8 +727,14 @@ defineExpose({
               </VCol>
               <VCol cols="12" sm="4">
                 <VSelect
-                  v-model="draft.quality"
-                  :items="qualityOptions"
+                  v-model="draftQualityModel"
+                  name="mp-autofill-quality"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  :items="resolvedQualityOptions"
                   :label="t('setting.subscribe.autoFill.fieldQuality')"
                   hide-details="auto"
                   clearable
@@ -565,8 +742,14 @@ defineExpose({
               </VCol>
               <VCol cols="12" sm="4">
                 <VSelect
-                  v-model="draft.effect"
-                  :items="effectOptions"
+                  v-model="draftEffectModel"
+                  name="mp-autofill-effect"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  :items="resolvedEffectOptions"
                   :label="t('setting.subscribe.autoFill.fieldEffect')"
                   hide-details="auto"
                   clearable
@@ -575,6 +758,12 @@ defineExpose({
               <VCol cols="12" sm="6">
                 <VTextField
                   v-model="draft.include"
+                  name="mp-autofill-include"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   :label="t('setting.subscribe.autoFill.include')"
                   :rules="[optionalRegexValidator]"
                   :placeholder="t('setting.subscribe.autoFill.regexPlaceholder')"
@@ -585,6 +774,12 @@ defineExpose({
               <VCol cols="12" sm="6">
                 <VTextField
                   v-model="draft.exclude"
+                  name="mp-autofill-exclude"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   :label="t('setting.subscribe.autoFill.exclude')"
                   :rules="[optionalRegexValidator]"
                   :placeholder="t('setting.subscribe.autoFill.regexPlaceholder')"
@@ -594,7 +789,13 @@ defineExpose({
               </VCol>
               <VCol cols="12" sm="6">
                 <VAutocomplete
-                  v-model="draft.sites"
+                  v-model="draftSitesModel"
+                  name="mp-autofill-sites"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   :items="siteOptions"
                   :label="t('setting.subscribe.autoFill.fieldSite')"
                   hide-details="auto"
@@ -616,8 +817,14 @@ defineExpose({
               </VCol>
               <VCol cols="12" sm="6">
                 <VAutocomplete
-                  v-model="draft.filter_groups"
-                  :items="filterRuleGroupOptions"
+                  v-model="draftFilterGroupsModel"
+                  name="mp-autofill-filter-groups"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  :items="resolvedFilterRuleGroupOptions"
                   :label="t('setting.subscribe.autoFill.filterGroups')"
                   hide-details="auto"
                   chips
@@ -634,15 +841,28 @@ defineExpose({
             <VRow>
               <VCol cols="12" sm="4">
                 <VSelect
-                  v-model="draft.downloader"
-                  :items="downloaderOptions"
+                  v-model="draftDownloaderModel"
+                  name="mp-autofill-downloader"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  :items="resolvedDownloaderOptions"
                   :label="t('setting.subscribe.autoFill.downloader')"
                   hide-details="auto"
+                  clearable
                 />
               </VCol>
               <VCol cols="12" sm="8">
                 <VCombobox
                   v-model="draftSavePathModel"
+                  name="mp-autofill-save-path"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
                   :items="targetDirectories"
                   item-title="title"
                   item-value="value"
@@ -988,6 +1208,73 @@ defineExpose({
 
   .auto-fill-dialog__group {
     padding: 11px 12px;
+  }
+
+  .auto-fill__tag {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  /* 窄屏单列全宽并允许长文本与 chip 折行，避免截断「（自定义）」「（已失效）」「#999」等关键后缀 */
+  .auto-fill-dialog__form :deep(.app-responsive-input--field) {
+    --app-responsive-input-value-alignment: start;
+
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+    min-block-size: auto;
+    padding-block: 0.625rem;
+    row-gap: 0.375rem;
+  }
+
+  .auto-fill-dialog__form :deep(.app-responsive-input--field .app-responsive-input__control) {
+    inline-size: 100%;
+  }
+
+  .auto-fill-dialog__form :deep(.app-responsive-input--field .v-field) {
+    background-color: rgba(var(--v-theme-on-surface), 0.04);
+  }
+
+  .auto-fill-dialog__form :deep(.app-responsive-input--field .v-field__input) {
+    min-block-size: 2.5rem;
+    overflow: visible;
+    flex-wrap: wrap;
+    padding: 0.4375rem 0.625rem;
+  }
+
+  .auto-fill-dialog__form
+    :deep(
+      .app-responsive-input--field
+        .app-responsive-input__native:is(.v-select--single, .v-autocomplete--single, .v-combobox--single)
+        :is(
+          .v-select__selection,
+          .v-select__selection-text,
+          .v-autocomplete__selection,
+          .v-autocomplete__selection-text,
+          .v-combobox__selection,
+          .v-combobox__selection-text
+        )
+    ) {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .auto-fill-dialog__form :deep(.app-responsive-input--field .v-chip) {
+    block-size: auto;
+    max-inline-size: 100%;
+    min-block-size: 24px;
+    padding-block: 2px;
+  }
+
+  .auto-fill-dialog__form :deep(.app-responsive-input--field .v-chip__content) {
+    overflow: visible;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
   }
 
   .auto-fill-dialog__footer {

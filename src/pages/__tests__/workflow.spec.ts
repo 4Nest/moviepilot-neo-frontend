@@ -1,7 +1,7 @@
 import WorkflowPage from '@/pages/workflow.vue'
 import { screen, waitFor } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
-import { defineComponent, h, ref, unref, type ComputedRef, type Ref } from 'vue'
+import { defineComponent, h, KeepAlive, nextTick, ref, unref, type ComputedRef, type Ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -108,5 +108,35 @@ describe('workflow page', () => {
     emitBtn.click()
     headerConfig.modelValue.value = 'list'
     await waitFor(() => expect(screen.getByLabelText('workflow list last action')).toHaveTextContent('refresh'))
+  })
+
+  it('ignores ?tab=share from other routes while KeepAlive-cached', async () => {
+    const showWorkflow = ref(true)
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(KeepAlive, null, { default: () => (showWorkflow.value ? h(WorkflowPage) : h('div', 'subscribe')) })
+      },
+    })
+
+    const { router } = await renderWithProviders(Host, {
+      initialRoute: '/workflow?tab=list',
+      global: {
+        stubs: {
+          WorkflowListView: WorkflowListViewStub,
+          WorkflowShareView: WorkflowShareViewStub,
+        },
+      },
+    })
+
+    const headerConfig = mocks.registerHeaderTab.mock.calls.at(-1)?.[0] as { modelValue: Ref<string> }
+    expect(headerConfig.modelValue.value).toBe('list')
+
+    // 离开工作流页后跳转到其他带同名 ?tab=share 的路由
+    await router.push('/subscribe/tv?tab=share')
+    showWorkflow.value = false
+    await nextTick()
+
+    expect(headerConfig.modelValue.value).toBe('list')
   })
 })

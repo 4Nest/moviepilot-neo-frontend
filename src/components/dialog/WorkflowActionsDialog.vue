@@ -135,7 +135,7 @@ const isSidebarCollapsed = ref(false)
 // 当前选中的流程边 ID
 const selectedEdgeId = ref<string | null>(null)
 // 流程边配置表单
-const edgeForm = ref({
+const edgeForm = ref<{ condition: string | null }>({
   condition: '',
 })
 
@@ -313,7 +313,7 @@ const normalizeWorkflowNode = (node: WorkflowNodeLike | GraphNode, includeSimula
     'events',
     'style',
   ]
-  const data = omitConfigKeys(node?.data as Record<string, unknown>, ['contract', '_contract'])
+  const data = omitConfigKeys(node?.data as Record<string, unknown>, ['contract', '_contract', '_action_params_error'])
   const nodePayload = omitConfigKeys(node as unknown as Record<string, unknown>, metadataOnlyKeys)
 
   // 兼容从 data 中迁移或读取节点高级策略到节点顶层
@@ -520,9 +520,6 @@ function computeCanvasSignature(): string {
   })
 }
 
-const currentSnapshot = computed(() => computeCanvasSignature())
-const isDirty = computed(() => Boolean(savedSnapshot.value) && currentSnapshot.value !== savedSnapshot.value)
-
 // 获取节点名称
 const getNodeName = (nodeId?: string) => {
   const node = nodes.value.find(item => item.id === nodeId) as (GraphNode & { name?: string }) | undefined
@@ -553,6 +550,8 @@ const canConfigureEdge = (edge: WorkflowEdgeLike | GraphEdge) => {
 async function handleEdgeClick(params: EdgeMouseEvent) {
   const edge = params?.edge
   if (!edge) return
+  if (selectedEdgeId.value === edge.id) return
+  if (!(await confirmDiscardPendingInspectorChanges('all'))) return
   closeNodePolicy()
   simulationPanelOpen.value = false
   if (!actionDefinitions.value.length) {
@@ -577,19 +576,31 @@ function closeEdgeSettings() {
   }
 }
 
+// 用户主动关闭边条件面板时校验未应用修改
+async function requestCloseEdgeSettings() {
+  if (!(await confirmDiscardPendingInspectorChanges('edge'))) return
+  closeEdgeSettings()
+}
+
+// 将流程边条件表单写回目标边（供面板保存与整图保存前自动合入共用）
+function commitSelectedEdgeSettings(): boolean {
+  if (!selectedEdgeId.value) return false
+  const condition = String(edgeForm.value.condition ?? '').trim()
+  const target = edges.value.find(edge => edge.id === selectedEdgeId.value)
+  if (!target) return false
+  ;(target as unknown as WorkflowEdgeLike).condition = condition || undefined
+  target.data = {
+    ...(target.data || {}),
+    condition: condition || undefined,
+  }
+  edgeForm.value = { condition }
+  syncCanvasNormalization(Boolean(simulationResult.value))
+  return true
+}
+
 // 保存流程边设置
 function saveEdgeSettings() {
-  if (!selectedEdgeId.value) return
-  const condition = String(edgeForm.value.condition || '').trim()
-  const target = edges.value.find(edge => edge.id === selectedEdgeId.value)
-  if (target) {
-    ;(target as unknown as WorkflowEdgeLike).condition = condition || undefined
-    target.data = {
-      ...(target.data || {}),
-      condition: condition || undefined,
-    }
-    syncCanvasNormalization(Boolean(simulationResult.value))
-  }
+  if (!commitSelectedEdgeSettings()) return
   $toast.success(t('dialog.workflowActions.edgeSaveSuccess'))
 }
 
@@ -651,6 +662,114 @@ const selectedNode = computed(() => {
   return nodes.value.find(node => node.id === selectedNodeId.value) || null
 })
 
+interface NormalizedNodePolicy {
+  fail_policy: string
+  join_policy: string
+  max_attempts: number
+  retry_interval: number
+  timeout: number | null
+}
+
+function normalizeNodePolicyFromNode(rawNode: GraphNode | WorkflowNodeLike | null | undefined): NormalizedNodePolicy {
+  const node = rawNode as unknown as WorkflowNodeLike | null | undefined
+  const retry = node?.retry && typeof node.retry === 'object' ? node.retry : {}
+  const timeoutVal =
+    node?.timeout !== undefined && node?.timeout !== null && Number(node.timeout) > 0
+      ? Math.floor(Number(node.timeout))
+      : null
+  return {
+    fail_policy: node?.fail_policy || 'stop',
+    join_policy: node?.join_policy || 'all_success',
+    max_attempts: Math.max(Math.floor(Number(retry.max_attempts || 1)), 1),
+    retry_interval: Math.max(Number(retry.interval || 0), 0),
+    timeout: timeoutVal,
+  }
+}
+
+function normalizeNodePolicyFromForm(): NormalizedNodePolicy {
+  const rawTimeout = nodePolicyForm.value.timeout
+  const timeoutNum =
+    rawTimeout !== null && rawTimeout !== undefined && String(rawTimeout).trim() !== '' ? Number(rawTimeout) : NaN
+  return {
+    fail_policy: nodePolicyForm.value.fail_policy || 'stop',
+    join_policy: nodePolicyForm.value.join_policy || 'all_success',
+    max_attempts: Math.max(Math.floor(Number(nodePolicyForm.value.max_attempts || 1)), 1),
+    retry_interval: Math.max(Number(nodePolicyForm.value.retry_interval || 0), 0),
+    timeout: Number.isFinite(timeoutNum) && timeoutNum > 0 ? Math.floor(timeoutNum) : null,
+  }
+}
+
+// 节点策略草稿未应用变更状态
+const hasPendingNodePolicyChanges = computed(() => {
+  if (!selectedNode.value) return false
+  const saved = normalizeNodePolicyFromNode(selectedNode.value)
+  const draft = normalizeNodePolicyFromForm()
+  return (
+    saved.fail_policy !== draft.fail_policy ||
+    saved.join_policy !== draft.join_policy ||
+    saved.max_attempts !== draft.max_attempts ||
+    saved.retry_interval !== draft.retry_interval ||
+    saved.timeout !== draft.timeout
+  )
+})
+
+// 流程边条件草稿未应用变更状态
+const hasPendingEdgeChanges = computed(() => {
+  if (!selectedEdge.value) return false
+  const savedCondition = String(getEdgeConfigValue(selectedEdge.value, 'condition') || '').trim()
+  const draftCondition = String(edgeForm.value.condition ?? '').trim()
+  return savedCondition !== draftCondition
+})
+
+// 检查画布中是否存在 JSON 参数非法的动作节点
+function findInvalidJsonParamNode(): { node: GraphNode; message: string } | null {
+  for (const node of nodes.value || []) {
+    const data = node.data as Record<string, unknown> | undefined
+    if (!data) continue
+    if (typeof data._action_params_error === 'string' && data._action_params_error.trim()) {
+      return { node, message: data._action_params_error.trim() }
+    }
+    if (typeof data.action_params === 'string' && data.action_params.trim()) {
+      try {
+        JSON.parse(data.action_params.trim())
+      } catch {
+        return { node, message: '请输入合法的 JSON 格式参数' }
+      }
+    }
+  }
+  return null
+}
+
+const hasInvalidNodeParams = computed(() => Boolean(findInvalidJsonParamNode()))
+const currentSnapshot = computed(() => computeCanvasSignature())
+const isDirty = computed(
+  () =>
+    Boolean(savedSnapshot.value) &&
+    (currentSnapshot.value !== savedSnapshot.value ||
+      hasPendingNodePolicyChanges.value ||
+      hasPendingEdgeChanges.value ||
+      hasInvalidNodeParams.value),
+)
+
+// 切换或关闭节点策略/边条件面板前确认是否丢弃未应用修改
+async function confirmDiscardPendingInspectorChanges(target: 'all' | 'edge' | 'node' = 'all'): Promise<boolean> {
+  if (target !== 'edge' && hasPendingNodePolicyChanges.value) {
+    const confirmed = await createConfirm({
+      title: t('dialog.workflowActions.unsavedConfirmTitle'),
+      content: '当前节点运行策略尚未应用，切换将丢失修改，是否继续？',
+    })
+    if (!confirmed) return false
+  }
+  if (target !== 'node' && hasPendingEdgeChanges.value) {
+    const confirmed = await createConfirm({
+      title: t('dialog.workflowActions.unsavedConfirmTitle'),
+      content: '当前流程边条件尚未保存，切换将丢失修改，是否继续？',
+    })
+    if (!confirmed) return false
+  }
+  return true
+}
+
 const failPolicyOptions = computed(() => [
   { title: t('dialog.workflowActions.nodePolicy.failStop'), value: 'stop' },
   { title: t('dialog.workflowActions.nodePolicy.failContinue'), value: 'continue' },
@@ -697,20 +816,25 @@ const selectedNodePolicyBadges = computed(() => {
 })
 
 // 选中动作节点：展示右上角紧凑可收起运行策略胶囊，不遮挡节点内部表单操作
-function handleNodeClick(params: NodeMouseEvent) {
-  closeEdgeSettings()
+async function handleNodeClick(params: NodeMouseEvent) {
   const node = params?.node
+  if (node && node.type !== 'NoteAction' && selectedNodeId.value === node.id) {
+    if (hasPendingEdgeChanges.value && !(await confirmDiscardPendingInspectorChanges('edge'))) return
+    closeEdgeSettings()
+    return
+  }
+  if (!(await confirmDiscardPendingInspectorChanges('all'))) return
+  closeEdgeSettings()
   if (!node || node.type === 'NoteAction') {
     closeNodePolicy()
     return
   }
-  if (selectedNodeId.value !== node.id) {
-    selectedNodeId.value = node.id
-    loadNodePolicyForm(node)
-  }
+  selectedNodeId.value = node.id
+  loadNodePolicyForm(node)
 }
 
-function handlePaneClick() {
+async function handlePaneClick() {
+  if (!(await confirmDiscardPendingInspectorChanges('all'))) return
   closeEdgeSettings()
   closeNodePolicy()
 }
@@ -720,39 +844,45 @@ function closeNodePolicy() {
   nodePolicyExpanded.value = false
 }
 
-function saveNodePolicy() {
-  if (!selectedNodeId.value) return
-  const maxAttempts = Math.max(Math.floor(Number(nodePolicyForm.value.max_attempts || 1)), 1)
-  const retryInterval = Math.max(Number(nodePolicyForm.value.retry_interval || 0), 0)
-  const timeoutVal =
-    nodePolicyForm.value.timeout !== null &&
-    nodePolicyForm.value.timeout !== undefined &&
-    Number(nodePolicyForm.value.timeout) > 0
-      ? Math.floor(Number(nodePolicyForm.value.timeout))
-      : undefined
+async function requestCloseNodePolicy() {
+  if (!(await confirmDiscardPendingInspectorChanges('node'))) return
+  closeNodePolicy()
+}
+
+// 将节点策略表单写回目标节点（供面板应用与整图保存前自动合入共用）
+function commitSelectedNodePolicy(): boolean {
+  if (!selectedNodeId.value) return false
+  const normalized = normalizeNodePolicyFromForm()
+  const timeoutVal = normalized.timeout ?? undefined
 
   const targetNode = nodes.value.find(node => node.id === selectedNodeId.value)
-  if (targetNode) {
-    const currentLike = targetNode as unknown as WorkflowNodeLike
-    const nextRetry =
-      maxAttempts > 1 || retryInterval > 0
-        ? {
-            ...(typeof currentLike.retry === 'object' ? currentLike.retry : {}),
-            max_attempts: maxAttempts,
-            interval: retryInterval,
-          }
-        : undefined
-    currentLike.fail_policy = nodePolicyForm.value.fail_policy || 'stop'
-    currentLike.join_policy = nodePolicyForm.value.join_policy || 'all_success'
-    currentLike.timeout = timeoutVal
-    currentLike.retry = nextRetry
-    updateNode(targetNode.id, {
-      fail_policy: currentLike.fail_policy,
-      join_policy: currentLike.join_policy,
-      timeout: timeoutVal,
-      retry: nextRetry,
-    } as Record<string, unknown>)
-  }
+  if (!targetNode) return false
+
+  const currentLike = targetNode as unknown as WorkflowNodeLike
+  const nextRetry =
+    normalized.max_attempts > 1 || normalized.retry_interval > 0
+      ? {
+          ...(typeof currentLike.retry === 'object' ? currentLike.retry : {}),
+          max_attempts: normalized.max_attempts,
+          interval: normalized.retry_interval,
+        }
+      : undefined
+  currentLike.fail_policy = normalized.fail_policy
+  currentLike.join_policy = normalized.join_policy
+  currentLike.timeout = timeoutVal
+  currentLike.retry = nextRetry
+  updateNode(targetNode.id, {
+    fail_policy: currentLike.fail_policy,
+    join_policy: currentLike.join_policy,
+    timeout: timeoutVal,
+    retry: nextRetry,
+  } as Record<string, unknown>)
+  loadNodePolicyForm(targetNode)
+  return true
+}
+
+function saveNodePolicy() {
+  if (!commitSelectedNodePolicy()) return
   nodePolicyExpanded.value = false
   $toast.success(t('dialog.workflowActions.nodePolicy.saveSuccess'))
 }
@@ -1182,6 +1312,17 @@ function clearSimulation() {
 
 async function runSimulation(scenario?: WorkflowSimulationScenario) {
   if (simulationLoading.value) return
+  const invalidJsonNode = findInvalidJsonParamNode()
+  if (invalidJsonNode) {
+    $toast.error(`节点「${getNodeName(invalidJsonNode.node.id)}」的参数格式无效：${invalidJsonNode.message}`)
+    return
+  }
+  if (hasPendingNodePolicyChanges.value) {
+    commitSelectedNodePolicy()
+  }
+  if (hasPendingEdgeChanges.value) {
+    commitSelectedEdgeSettings()
+  }
   if (scenario) {
     simulationScenario.value = scenario
   }
@@ -1407,6 +1548,19 @@ const saving = ref(false)
 // 调用 API 保存工作流流程（不替换存活 GraphNode 实例，保持画布拖拽与自动排版响应性）
 async function updateWorkflow() {
   if (saving.value) return
+  // 保存前校验所有动作节点内 JSON 参数有效性，拦截非法草稿存库
+  const invalidJsonNode = findInvalidJsonParamNode()
+  if (invalidJsonNode) {
+    $toast.error(`节点「${getNodeName(invalidJsonNode.node.id)}」的参数格式无效：${invalidJsonNode.message}`)
+    return
+  }
+  // 将尚未手动点应用的节点策略/边条件草稿合入画布，避免直接保存时静默丢失
+  if (hasPendingNodePolicyChanges.value) {
+    commitSelectedNodePolicy()
+  }
+  if (hasPendingEdgeChanges.value) {
+    commitSelectedEdgeSettings()
+  }
   const { cleanNodes, cleanEdges } = getCleanNodesAndEdges()
   workflowForm.value.actions = cleanNodes
   workflowForm.value.flows = cleanEdges
@@ -1486,8 +1640,20 @@ function saveCodeString(type: string, code: { value?: string } | null | undefine
         flows?: GraphEdge[]
         execution_config?: Record<string, unknown>
       }
+      if (
+        !codeObject ||
+        typeof codeObject !== 'object' ||
+        Array.isArray(codeObject) ||
+        (codeObject.actions !== undefined && !Array.isArray(codeObject.actions)) ||
+        (codeObject.flows !== undefined && !Array.isArray(codeObject.flows))
+      ) {
+        $toast.error(t('dialog.workflowActions.importFailed'))
+        return
+      }
       if (type === 'workflow') {
         clearSimulation()
+        closeEdgeSettings()
+        closeNodePolicy()
         applyCanvasElements(codeObject.actions || [], codeObject.flows || [])
         if (codeObject.execution_config) {
           workflowForm.value.execution_config = codeObject.execution_config
@@ -1761,7 +1927,7 @@ const isMacOS = computed(() => {
                 >
                   {{ t('dialog.workflowActions.nodePolicy.chipButton') }}
                 </VBtn>
-                <IconBtn size="x-small" @click="closeNodePolicy">
+                <IconBtn size="x-small" @click="requestCloseNodePolicy">
                   <VIcon icon="mdi-close" size="16" />
                 </IconBtn>
               </div>
@@ -1856,7 +2022,7 @@ const isMacOS = computed(() => {
                 <VIcon icon="mdi-source-branch" size="19" />
                 <span>{{ t('dialog.workflowActions.edgeSettingsTitle') }}</span>
               </div>
-              <VBtn icon variant="text" size="small" @click="closeEdgeSettings">
+              <VBtn icon variant="text" size="small" @click="requestCloseEdgeSettings">
                 <VIcon icon="mdi-close" size="18" />
               </VBtn>
             </div>
@@ -1884,7 +2050,7 @@ const isMacOS = computed(() => {
                 <VIcon icon="mdi-delete" size="18" />
               </VBtn>
               <VSpacer />
-              <VBtn variant="text" size="small" @click="closeEdgeSettings">
+              <VBtn variant="text" size="small" @click="requestCloseEdgeSettings">
                 {{ t('dialog.workflowActions.edgeCancel') }}
               </VBtn>
               <VBtn color="primary" size="small" @click="saveEdgeSettings">

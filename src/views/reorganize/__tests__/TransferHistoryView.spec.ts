@@ -3,7 +3,7 @@ import TransferHistoryView from '@/views/reorganize/TransferHistoryView.vue'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
 import { flushPromises } from '@vue/test-utils'
-import { computed, defineComponent, h, nextTick, ref, type PropType } from 'vue'
+import { KeepAlive, computed, defineComponent, h, nextTick, ref, type PropType } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -114,9 +114,21 @@ const HistoryTableStub = defineComponent({
       >,
       default: () => [],
     },
+    hideDefaultHeader: {
+      type: Boolean,
+      default: false,
+    },
+    hideNoData: {
+      type: Boolean,
+      default: false,
+    },
     items: {
       type: Array as PropType<TransferHistory[]>,
       default: () => [],
+    },
+    loading: {
+      type: Boolean,
+      default: false,
     },
     modelValue: {
       type: Array as PropType<TransferHistory[]>,
@@ -145,11 +157,13 @@ const HistoryTableStub = defineComponent({
           'aria-label': '整理历史桌面列表',
           'data-header-keys': headerKeys.join(','),
           'data-header-titles': props.headers.map(header => header.title ?? '').join(','),
+          'data-hide-default-header': String(props.hideDefaultHeader),
         },
         [
           h('div', { class: 'v-table__wrapper' }, [
             h('output', { 'aria-label': '整理历史排序结果' }, JSON.stringify(sortResults)),
             ...(slots['body.prepend']?.({ groupedItems: displayedItems.map(raw => ({ type: 'item', raw })) }) ?? []),
+            ...(!props.loading && !props.hideNoData && displayedItems.length === 0 ? (slots['no-data']?.() ?? []) : []),
             ...displayedItems.map(item =>
               h('article', { 'data-history-id': item.id }, [
                 slots['item.data-table-select']?.({ item }),
@@ -427,10 +441,49 @@ describe('TransferHistoryView', () => {
   })
 
   it('renders the desktop pagination total without a literal placeholder', async () => {
+    mocks.apiGet.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === 'system/setting/public/Storages'
+          ? storageResponse()
+          : historyResponse([createHistory(1, '分页测试记录')], 12),
+      ),
+    )
+
     await renderHistory()
 
-    expect(await screen.findByText('1 - 0 / 0')).toBeInTheDocument()
+    expect(await screen.findByText('1 - 12 / 12')).toBeInTheDocument()
     expect(screen.queryByText(/\{total\}/)).not.toBeInTheDocument()
+  })
+
+  it('hides redundant table header and pagination footer when desktop list is empty, and allows clearing search immediately', async () => {
+    const requests: Array<Record<string, unknown>> = []
+    mocks.apiGet.mockImplementation((path: string, config?: { params?: Record<string, unknown> }) => {
+      if (path === 'system/setting/public/Storages') return Promise.resolve(storageResponse())
+      const params = config?.params ?? {}
+      requests.push(params)
+      if (params.title) {
+        return Promise.resolve(historyResponse([], 0))
+      }
+      return Promise.resolve(historyResponse([createHistory(1, '恢复的记录')], 1))
+    })
+
+    const { container } = await renderHistory('/history?search=%E6%97%A0%E5%8C%B9%E9%85%8D')
+
+    expect(await screen.findByText('没有数据')).toBeInTheDocument()
+    const table = screen.getByLabelText('整理历史桌面列表')
+    expect(table).toHaveAttribute('data-hide-default-header', 'true')
+    expect(table.className).toContain('transfer-history-table--empty')
+    expect(container.querySelector('.transfer-history-footer')).toBeNull()
+
+    const clearSearchButton = screen.getByRole('button', { name: '清除搜索' })
+    await fireEvent.click(clearSearchButton)
+
+    expect(await screen.findByText('恢复的记录')).toBeInTheDocument()
+    expect(table).toHaveAttribute('data-hide-default-header', 'false')
+    expect(table.className).not.toContain('transfer-history-table--empty')
+    expect(container.querySelector('.transfer-history-footer')).not.toBeNull()
+    expect(screen.getByText('1 - 1 / 1')).toBeInTheDocument()
+    expect(requests.map(req => req.title)).toEqual(['无匹配', ''])
   })
 
   it('prevents an older desktop request from replacing a newer route search', async () => {
@@ -1441,5 +1494,151 @@ describe('TransferHistoryView', () => {
     expect(mocks.copyToClipboard).toHaveBeenCalledWith(strmPath)
     expect(mocks.toastSuccess).toHaveBeenCalledWith('已复制路径')
     expect(pathsBox).toHaveClass('transfer-history-mobile-record__paths--expanded')
+  })
+
+  it('only deletes currently visible mobile selections when hidden unloaded selections remain', async () => {
+    mocks.desktop = false
+    const item1 = createHistory(1, '第一项')
+    const item2 = createHistory(2, '可见失败项')
+    const item3 = createHistory(3, '未加载失败项')
+    let pageCalls = 0
+    mocks.apiGet.mockImplementation((path: string) => {
+      if (path === 'system/setting/public/Storages') return Promise.resolve(storageResponse())
+      pageCalls += 1
+      if (pageCalls === 1) return Promise.resolve(historyResponse([item1, item2, item3], 3))
+      return Promise.resolve(historyResponse([item2], 20))
+    })
+    mocks.apiDelete
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ message: 'busy', success: false })
+      .mockResolvedValueOnce({ message: 'busy', success: false })
+
+    await renderHistory()
+    await fireEvent.click(screen.getByRole('button', { name: '加载下一页' }))
+    expect(await screen.findByText('可见失败项')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await fireEvent.click(screen.getByRole('button', { name: '全部选中' }))
+    await nextTick()
+    await fireEvent.click(screen.getByRole('button', { name: '批量删除' }))
+    await getDialogCall(0).events.delete(false, false)
+
+    // 仅加载回包含 item2 的第一页（total=20，item3 尚未加载），此时可见选中仅 1 项
+    await fireEvent.click(screen.getByRole('button', { name: '加载下一页' }))
+    expect(await screen.findByText('可见失败项')).toBeInTheDocument()
+    expect(screen.getByText('已选择 1/1 项')).toBeInTheDocument()
+
+    // 再次点击批量删除，仅应删除可见的 item2，不得误删未加载的 item3
+    mocks.apiDelete.mockClear()
+    mocks.apiDelete.mockResolvedValueOnce({ message: 'still busy', success: false })
+    await fireEvent.click(screen.getByRole('button', { name: '批量删除' }))
+    await getDialogCall(mocks.openSharedDialog.mock.calls.length - 1).events.delete(false, false)
+    expect(mocks.apiDelete).toHaveBeenCalledTimes(1)
+    expect(mocks.apiDelete).toHaveBeenCalledWith(
+      'history/transfer?deletesrc=false&deletedest=false',
+      expect.objectContaining({ data: item2 }),
+    )
+  })
+
+  it('clears hidden unloaded mobile selections as well when clicking deselect-all', async () => {
+    mocks.desktop = false
+    const item1 = createHistory(1, '第一项')
+    const item2 = createHistory(2, '可见失败项')
+    const item3 = createHistory(3, '未加载失败项')
+    const pageFillers = Array.from({ length: 24 }, (_, idx) => createHistory(100 + idx, `占位项${idx}`))
+    let pageCalls = 0
+    mocks.apiGet.mockImplementation((path: string) => {
+      if (path === 'system/setting/public/Storages') return Promise.resolve(storageResponse())
+      pageCalls += 1
+      if (pageCalls === 1) return Promise.resolve(historyResponse([item1, item2, item3], 3))
+      if (pageCalls === 2) return Promise.resolve(historyResponse([item2, ...pageFillers], 30))
+      return Promise.resolve(historyResponse([item3], 30))
+    })
+    mocks.apiDelete
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ message: 'busy', success: false })
+      .mockResolvedValueOnce({ message: 'busy', success: false })
+
+    await renderHistory()
+    await fireEvent.click(screen.getByRole('button', { name: '加载下一页' }))
+    expect(await screen.findByText('可见失败项')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '批量选择' }))
+    await fireEvent.click(screen.getByRole('button', { name: '全部选中' }))
+    await nextTick()
+    await fireEvent.click(screen.getByRole('button', { name: '批量删除' }))
+    await getDialogCall(0).events.delete(false, false)
+
+    // 加载第 1 页（含 item2 + 24 条占位，未加载 item3），先全选当前页再点击「取消全选」，应彻底清空包括 item3 在内的全部选择
+    await fireEvent.click(screen.getByRole('button', { name: '加载下一页' }))
+    expect(await screen.findByText('可见失败项')).toBeInTheDocument()
+    expect(screen.getByText('已选择 1/25 项')).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole('button', { name: '全部选中' }))
+    expect(screen.getByText('已选择 25/25 项')).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: '取消全选' }))
+    expect(screen.getByText('已选择 0/25 项')).toBeInTheDocument()
+
+    // 再加载出第 2 页的 item3，确认 item3 不再处于残留勾选状态
+    await fireEvent.click(screen.getByRole('button', { name: '加载下一页' }))
+    expect(await screen.findByText('未加载失败项')).toBeInTheDocument()
+    expect(screen.getByText('已选择 0/26 项')).toBeInTheDocument()
+  })
+
+  it('cancels debounced search navigation when deactivated inside KeepAlive', async () => {
+    vi.useFakeTimers()
+    try {
+      const Host = defineComponent({
+        setup() {
+          const show = ref(true)
+          return () =>
+            h('div', [
+              h('button', { onClick: () => (show.value = false), type: 'button' }, '切走页面'),
+              h(KeepAlive, null, () => (show.value ? h(TransferHistoryView) : null)),
+            ])
+        },
+      })
+
+      const { router } = await renderWithProviders(Host, {
+        global: {
+          stubs: {
+            ProgressiveCardGrid: ProgressiveGridStub,
+            VCombobox: SearchStub,
+            VDataTableVirtual: HistoryTableStub,
+            VInfiniteScroll: InfiniteScrollStub,
+            IconBtn: PassthroughStub,
+            VList: PassthroughStub,
+            VListItem: ListItemStub,
+            VListItemTitle: ListItemTitleStub,
+            VMenu: PassthroughStub,
+            VPageContentTitle: true,
+            VPagination: EmptyStub,
+            VSelect: EmptyStub,
+            VTooltip: TooltipStub,
+          },
+        },
+        initialRoute: '/history',
+        initialState: {
+          globalSettings: {
+            data: { GLOBAL_IMAGE_CACHE: false },
+          },
+        },
+      })
+
+      await flushPromises()
+      const searchInput = screen.getByRole('textbox')
+      await fireEvent.update(searchInput, '星际穿越')
+
+      // 在搜索防抖尚未到期前切离 KeepAlive 页面并跳转到其他路由
+      await fireEvent.click(screen.getByRole('button', { name: '切走页面' }))
+      await router.push('/dashboard')
+      await flushPromises()
+
+      await vi.advanceTimersByTimeAsync(1000)
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/dashboard')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -5,17 +5,19 @@ import { notifySubscribeChanged } from '@/composables/useSubscribeRefresh'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { formatDateDifference } from '@core/utils/formatters'
-import noImage from '@images/no-image.jpeg'
+import { useFallbackImage } from '@/composables/useFallbackImage'
 import { useDisplay } from 'vuetify'
 import ProgressDialog from './ProgressDialog.vue'
 import { useI18n } from '@/composables/useChineseText'
 import { mediaTypeDict } from '@/api/constants'
+import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from 'vue-toastification'
 
 // 国际化
 const { t } = useI18n()
 
 const $toast = useToast()
+const createConfirm = useConfirm()
 const globalSettingsStore = useGlobalSettingsStore()
 
 // 显示器宽度
@@ -149,11 +151,17 @@ async function reSubscribe(item: Subscribe) {
   }
 }
 
-// 删除记录
+// 删除记录（前置防重入锁并二次确认）
 async function deleteHistory(item: Subscribe) {
-  if (deletingHistoryId.value === item.id) return
+  if (deletingHistoryId.value !== null) return
   deletingHistoryId.value = item.id
   try {
+    const isConfirmed = await createConfirm({
+      title: t('common.confirm'),
+      content: `确定删除「${item.name}」的订阅历史记录吗？`,
+    })
+    if (!isConfirmed) return
+
     const result: { [key: string]: any } = await api.delete(`subscribe/history/${item.id}`)
     if (result.success) {
       historyList.value = historyList.value.filter(i => i.id !== item.id)
@@ -196,9 +204,11 @@ function getMediaTypeText(type: string | undefined) {
   return mediaTypeDict[type]
 }
 
+const { fallbackImage } = useFallbackImage()
+
 // 获取订阅历史海报地址，缺失时回退默认占位图
 function getHistoryPoster(item: Subscribe) {
-  if (!item.poster) return noImage
+  if (!item.poster) return fallbackImage.value
   return getDisplayImageUrl(item.poster, globalSettingsStore.globalSettings.GLOBAL_IMAGE_CACHE)
 }
 </script>

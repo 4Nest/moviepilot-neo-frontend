@@ -53,6 +53,7 @@ const createConfirm = useConfirm()
 // 路由
 const route = useRoute()
 const router = useRouter()
+const ownedRoutePath = route.path
 let syncingRouteQuery = false
 let fetchDataRequestSeed = 0
 let mobileFetchDataRequestSeed = 0
@@ -201,6 +202,14 @@ function setSearchValue(value: unknown) {
   search.value = typeof value === 'string' && value !== '' ? value : null
 }
 
+// 空态一键清除搜索条件并立即刷新，避免等待 1 秒防抖。
+async function clearDesktopSearch() {
+  setSearchValue('')
+  await nextTick()
+  debouncedReloadSearchPage.cancel()
+  await reloadPage(true)
+}
+
 // 搜索提示词列表
 const searchHintList = ref<string[]>([])
 
@@ -343,6 +352,13 @@ const TransferDict: { [key: string]: string } = {
 
 // 分页提示
 const pageTip = computed(() => {
+  if (totalItems.value <= 0) {
+    return {
+      begin: 0,
+      end: 0,
+      total: 0,
+    }
+  }
   const begin = itemsPerPage.value * (currentPage.value - 1) + 1
   const end = Math.min(itemsPerPage.value * currentPage.value, totalItems.value)
   return {
@@ -351,6 +367,15 @@ const pageTip = computed(() => {
     total: totalItems.value,
   }
 })
+
+// 桌面端当前无记录时隐藏空表头并让空态/加载区完整居中铺满画布
+const isDesktopTableEmpty = computed(() => dataList.value.length === 0)
+
+// 仅在存在记录时展示底部分页栏，避免空列表下多出一栏无效的「0 / 0」分页框
+const showDesktopFooter = computed(() => totalItems.value > 0 || dataList.value.length > 0)
+
+// 底部分页栏隐藏时将 51px 高度归还表格，保持外层卡片总高度与有数据态恒定一致
+const desktopTableHeight = computed(() => availableHeight.value + (showDesktopFooter.value ? 0 : 51))
 
 // 分页总数
 const totalPage = computed(() => {
@@ -407,6 +432,7 @@ watch(
 watch(
   () => route.query,
   () => {
+    if (!historyViewActive || route.path !== ownedRoutePath) return
     if (isDesktop.value) {
       void refreshDataFromRouteQuery()
     } else {
@@ -419,6 +445,8 @@ watch(
 
 // 响应桌面与移动端断点切换，进入对应布局后刷新对应数据源。
 watch(isDesktop, desktop => {
+  if (!historyViewActive) return
+  selected.value = []
   if (desktop) {
     void refreshDataFromRouteQuery()
   } else {
@@ -585,6 +613,11 @@ function appendMobileHistory(list: TransferHistory[], total: number) {
 
   if (list.length === 0) {
     mobileHasMore.value = false
+    // 所有分页均已加载完成时，裁剪仍不在列表中的残留选中项，防止不可见项误操作
+    if (selected.value.length > 0) {
+      const loadedIds = new Set(mobileDataList.value.map(item => item.id))
+      selected.value = selected.value.filter(item => loadedIds.has(item.id))
+    }
     updateSearchHintList(mobileDataList.value)
     return
   }
@@ -593,12 +626,18 @@ function appendMobileHistory(list: TransferHistory[], total: number) {
   const newItems = list.filter(item => !existingIds.has(item.id))
 
   mobileDataList.value = [...mobileDataList.value, ...newItems]
-  if (selected.value.length > 0) {
-    const refreshedItems = new Map(mobileDataList.value.map(item => [item.id, item]))
-    selected.value = selected.value.map(item => refreshedItems.get(item.id) ?? item)
-  }
   mobileCurrentPage.value++
   mobileHasMore.value = mobileDataList.value.length < total && list.length >= mobilePageSize
+  if (selected.value.length > 0) {
+    const refreshedItems = new Map(mobileDataList.value.map(item => [item.id, item]))
+    if (!mobileHasMore.value) {
+      selected.value = selected.value
+        .map(item => refreshedItems.get(item.id))
+        .filter((item): item is TransferHistory => Boolean(item))
+    } else {
+      selected.value = selected.value.map(item => refreshedItems.get(item.id) ?? item)
+    }
+  }
   updateSearchHintList(mobileDataList.value)
 }
 
@@ -768,12 +807,13 @@ async function removeSingle(deleteSrc: boolean, deleteDest: boolean) {
   await refreshDataAfterOperation(isMobile.value ? selected.value : [])
 }
 
-// 批量删除记录
+// 批量删除记录（严格只操作当前可见/已加载列表中的选中项，避免隐藏残留项被连带误删物理文件）
 async function removeBatch(deleteSrc: boolean, deleteDest: boolean) {
   // 关闭弹窗
   closeDeleteConfirmDialog()
   // 总条数
-  const total = selected.value.length
+  const targetItems = effectiveSelectedItems.value
+  const total = targetItems.length
   if (total === 0) return
 
   // 已处理条数
@@ -782,7 +822,7 @@ async function removeBatch(deleteSrc: boolean, deleteDest: boolean) {
   // 显示进度条
   openProgressDialog()
   // 循环调用removeHistory
-  for (const item of selected.value) {
+  for (const item of targetItems) {
     // 开始删除
     const seasonEpisode = `${item.seasons || ''}${item.episodes || ''}`
     const name = [item.title, seasonEpisode].filter(Boolean).join(' ')
@@ -796,7 +836,7 @@ async function removeBatch(deleteSrc: boolean, deleteDest: boolean) {
     progressValue.value = (handled / total) * 100
     progressDialogController?.updateProps({ text: progressText.value, value: progressValue.value })
   }
-  // 失败项保持选中，方便用户修正条件后重试。
+  // 失败项保持选中，方便用户修正条件后重试；同时剔除未参与本次操作的隐藏残留项。
   selected.value = failedItems
   if (isMobile.value && failedItems.length === 0) {
     mobileBatchMode.value = false
@@ -818,25 +858,27 @@ async function deleteConfirmHandler(deleteSrc: boolean, deleteDest: boolean) {
 
 // 批量删除历史记录
 async function removeHistoryBatch() {
-  if (selected.value.length === 0) return
+  const targetItems = effectiveSelectedItems.value
+  if (targetItems.length === 0) return
 
   // 清空当前操作记录
   currentHistory.value = undefined
   confirmTitle.value = t('transferHistory.deleteConfirmBatch', {
-    count: selected.value.length,
+    count: targetItems.length,
   })
   // 打开确认弹窗
   openDeleteConfirmDialog()
 }
 // 批量重新整理
 async function retransferBatch() {
-  if (selected.value.length === 0) return
+  const targetItems = effectiveSelectedItems.value
+  if (targetItems.length === 0) return
 
   // 清空当前操作记录与单条重整理残留的目标存储
   currentHistory.value = undefined
   redoTargetStorage.value = undefined
   // 重新整理IDS
-  redoIds.value = selected.value.map(item => item.id)
+  redoIds.value = targetItems.map(item => item.id)
   // 打开识别弹窗
   openRedoDialog()
 }
@@ -916,11 +958,13 @@ function createHistoryUrl(resetPage = false, page = resetPage ? 1 : currentPage.
 
 // 重载页面，先更新路由，再由路由监听统一拉取列表数据。
 async function reloadPage(resetPage = false) {
+  if (!historyViewActive || route.path !== ownedRoutePath) return
   await router.push(createHistoryUrl(resetPage))
 }
 
 // 移动端搜索同样以 URL 为持久事实源，刷新和断点切换后可恢复同一查询。
 async function reloadMobileSearchPage() {
+  if (!historyViewActive || route.path !== ownedRoutePath) return
   await router.push(createHistoryUrl(true))
 }
 
@@ -942,6 +986,13 @@ function ensurePageSize(value: any, defaultValue: number = 50) {
 
 // 已选历史记录 ID 集合，供移动端卡片和分组选择状态复用。
 const selectedIdSet = computed(() => new Set(selected.value.map(item => item.id)))
+
+// 当前视口中实际可见/已加载的已选记录集合，作为批量操作的唯一真相源，防止隐藏残留项误删。
+const effectiveSelectedItems = computed<TransferHistory[]>(() => {
+  if (!selected.value.length) return []
+  const visibleList = isDesktop.value ? dataList.value : mobileDataList.value
+  return visibleList.filter(item => selectedIdSet.value.has(item.id))
+})
 
 // 移动端当前已加载记录数量，用于批量菜单展示选择进度。
 const mobileBatchTotalCount = computed(() => mobileDataList.value.length)
@@ -1210,9 +1261,9 @@ function selectAllMobileHistory() {
   updateHistorySelection(mobileDataList.value, true)
 }
 
-// 取消移动端历史记录的全部选择。
+// 取消移动端历史记录的全部选择（连同未加载页的残留选中一并清空）。
 function deselectAllMobileHistory() {
-  updateHistorySelection(mobileDataList.value, false)
+  selected.value = []
 }
 
 // 按标题分组后的选中数量统计，键为标题，值为对应分组的选中数
@@ -1244,6 +1295,7 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  historyViewActive = true
   if (!hasActivatedOnce.value) {
     hasActivatedOnce.value = true
     return
@@ -1254,6 +1306,13 @@ onActivated(() => {
   } else if (isMobile.value && !mobileLoading.value) {
     resetMobileHistory()
   }
+})
+
+onDeactivated(() => {
+  historyViewActive = false
+  debouncedReloadPage.cancel()
+  debouncedReloadSearchPage.cancel()
+  debouncedReloadMobileSearchPage.cancel()
 })
 
 onUnmounted(() => {
@@ -1295,9 +1354,9 @@ onUnmounted(() => {
       </div>
 
       <div class="transfer-history-toolbar__actions">
-        <template v-if="selected.length > 0">
+        <template v-if="effectiveSelectedItems.length > 0">
           <span class="history-selected-badge">{{
-            t('transferHistory.selectedSimple', { count: selected.length })
+            t('transferHistory.selectedSimple', { count: effectiveSelectedItems.length })
           }}</span>
           <VBtn
             size="small"
@@ -1314,7 +1373,7 @@ onUnmounted(() => {
 
         <template v-if="isRefreshed">
           <VBtn
-            v-if="selected.length > 0"
+            v-if="effectiveSelectedItems.length > 0"
             size="small"
             color="secondary"
             variant="tonal"
@@ -1325,7 +1384,7 @@ onUnmounted(() => {
             {{ t('transferHistory.actions.batchRedo') }}
           </VBtn>
           <VBtn
-            v-if="selected.length > 0"
+            v-if="effectiveSelectedItems.length > 0"
             size="small"
             color="error"
             variant="tonal"
@@ -1393,17 +1452,20 @@ onUnmounted(() => {
     <VDataTableVirtual
       v-model="selected"
       class="transfer-history-table transfer-history-table--compact"
+      :class="{ 'transfer-history-table--empty': isDesktopTableEmpty }"
       :groupBy="group ? groupBy : undefined"
       :headers="activeHeaders"
       :items="dataList"
       :loading="loading"
+      :hide-default-header="isDesktopTableEmpty"
+      :hide-no-data="!isRefreshed"
       density="compact"
       return-object
       fixed-header
       show-select
       :loading-text="t('transferHistory.loading')"
       hover
-      :style="{ height: `${availableHeight}px` }"
+      :style="{ height: `${desktopTableHeight}px` }"
     >
       <template #body.prepend="{ groupedItems }">
         <DesktopDisplayOrderProbe :grouped-items="groupedItems" />
@@ -1608,13 +1670,29 @@ onUnmounted(() => {
       </template>
       <template #no-data>
         <div class="history-empty-state">
-          <VIcon icon="mdi-history" size="28" class="history-empty-state__icon" />
-          <span>{{ t('transferHistory.noData') }}</span>
+          <VIcon
+            :icon="search ? 'mdi-file-search-outline' : 'mdi-history'"
+            size="34"
+            class="history-empty-state__icon"
+          />
+          <span class="history-empty-state__title">{{ t('transferHistory.noData') }}</span>
+          <VBtn
+            v-if="search"
+            size="small"
+            color="primary"
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="mdi-filter-remove-outline"
+            class="history-empty-state__action"
+            @click="clearDesktopSearch"
+          >
+            {{ t('transferHistory.clearSearch') }}
+          </VBtn>
         </div>
       </template>
     </VDataTableVirtual>
 
-    <div class="transfer-history-footer">
+    <div v-if="showDesktopFooter" class="transfer-history-footer">
       <div class="transfer-history-footer__left">
         <VSelect
           v-model="itemsPerPage"
@@ -2145,10 +2223,37 @@ onUnmounted(() => {
   border-radius: 0;
 }
 
-:deep(.v-table tbody td) {
+:deep(.v-table tbody td.v-data-table__td),
+:deep(.v-table tbody tr.history-group-row > td) {
   padding-block: 8px !important;
   padding-inline: 8px !important;
   white-space: nowrap;
+}
+
+/* 空数据与首次加载态：移除多余占位行、边框与滚动条，让提示在整片画布正中央居中 */
+.transfer-history-table--empty :deep(.v-table__wrapper) {
+  overflow: hidden;
+}
+
+.transfer-history-table--empty :deep(.v-table__wrapper > table) {
+  block-size: 100%;
+}
+
+.transfer-history-table--empty :deep(.v-table__wrapper > table > tbody > tr:not([class])) {
+  display: none;
+}
+
+.transfer-history-table--empty :deep(.v-table__wrapper > table > tbody > tr.v-data-table-rows-no-data),
+.transfer-history-table--empty :deep(.v-table__wrapper > table > tbody > tr.v-data-table-rows-loading) {
+  block-size: 100%;
+}
+
+.transfer-history-table--empty :deep(.v-table__wrapper > table > tbody > tr.v-data-table-rows-no-data > td),
+.transfer-history-table--empty :deep(.v-table__wrapper > table > tbody > tr.v-data-table-rows-loading > td) {
+  padding: 0 !important;
+  border-block-end: 0 !important;
+  block-size: 100%;
+  vertical-align: middle;
 }
 
 :deep(.v-table tbody td.history-path-td) {
@@ -2458,14 +2563,24 @@ onUnmounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 36px 16px;
+  padding: 48px 16px;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 13.5px;
-  gap: 8px;
+  gap: 10px;
 }
 
 .history-empty-state__icon {
   color: rgba(var(--v-theme-on-surface), 0.34);
+}
+
+.history-empty-state__title {
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.history-empty-state__action {
+  margin-block-start: 4px;
 }
 
 /* 底部分页栏 */

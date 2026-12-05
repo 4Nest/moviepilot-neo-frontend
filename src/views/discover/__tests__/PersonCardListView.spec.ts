@@ -1,6 +1,6 @@
 import type { Person } from '@/api/types'
 import PersonCardListView from '@/views/discover/PersonCardListView.vue'
-import { screen } from '@testing-library/vue'
+import { screen, waitFor } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
 import { server } from '@tests/support/msw/server'
 import { renderWithProviders } from '@tests/support/render'
@@ -162,5 +162,35 @@ describe('PersonCardListView', () => {
     expect(await screen.findByText('暂无数据')).toBeInTheDocument()
     expect(screen.getByText('没有找到相关内容')).toBeInTheDocument()
     expect(screen.queryByText('无法获取到媒体信息，请检查网络连接。')).not.toBeInTheDocument()
+  })
+
+  it('keeps component page ahead of props.params.page and stops on repeated page signatures to prevent infinite loops (P1-17)', async () => {
+    vi.spyOn(document.body, 'scrollHeight', 'get').mockReturnValue(500)
+    const requestedPages: string[] = []
+    server.use(
+      http.get(LIST_URL, ({ request }) => {
+        const page = new URL(request.url).searchParams.get('page') ?? ''
+        requestedPages.push(page)
+        return HttpResponse.json([{ id: 301, name: '固定返回同一人物', source: 'themoviedb' } satisfies Person])
+      }),
+    )
+
+    await renderWithProviders(PersonCardListView, {
+      props: { apipath: LIST_PATH, params: { page: '99', title: '测试' } },
+      global: {
+        stubs: {
+          LoadingBanner: LoadingBannerStub,
+          NoDataFound: true,
+          PersonCard: PersonCardStub,
+          ProgressiveCardGrid: ProgressiveCardGridStub,
+          VInfiniteScroll: InfiniteScrollStub,
+        },
+      },
+    })
+
+    expect(await screen.findByText('固定返回同一人物')).toBeInTheDocument()
+    // 第 1 页 page=1（未被 props.params.page=99 覆盖），第 2 页 page=2 返回相同签名立即终止
+    await waitFor(() => expect(screen.getByRole('status', { name: '人物无限列表状态' })).toHaveTextContent('empty'))
+    expect(requestedPages).toEqual(['1', '2'])
   })
 })

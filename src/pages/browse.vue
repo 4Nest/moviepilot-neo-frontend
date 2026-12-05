@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { LocationQuery } from 'vue-router'
 import MediaCardListView from '@/views/discover/MediaCardListView.vue'
 import PersonCardListView from '@/views/discover/PersonCardListView.vue'
 import { useI18n } from '@/composables/useChineseText'
@@ -15,26 +16,41 @@ const props = defineProps({
 
 const route = useRoute()
 
-const type = computed(() => route.query?.type?.toString())
+// keepAliveByFullPath 下每个 /browse/* 实例归属固定路由，挂载时快照参数，防止跨页路由变更污染失活实例。
+const ownerFullPath = route.fullPath
+const ownerApiPath = props.paths.join('/')
+const ownerQuery: LocationQuery = { ...route.query }
+const isActive = ref(true)
+
+onActivated(() => {
+  isActive.value = true
+})
+
+onDeactivated(() => {
+  isActive.value = false
+})
+
+const type = computed(() => ownerQuery.type?.toString())
 
 const title = computed(() => {
-  const rawTitle = route.query?.title?.toString()
+  const rawTitle = ownerQuery.title?.toString()
   if (type.value === 'person') return `${t('browse.actor')}: ${rawTitle ?? ''}`
   return rawTitle
 })
 
-const showScrollToTop = computed(() => route.path === '/browse' || route.path.startsWith('/browse/'))
-
-function getApiPath(paths: string[]) {
-  return paths.join('/')
-}
+const showScrollToTop = computed(
+  () =>
+    isActive.value &&
+    route.fullPath === ownerFullPath &&
+    (route.path === '/browse' || route.path.startsWith('/browse/')),
+)
 </script>
 
 <template>
   <div>
     <VPageContentTitle :title="title" />
-    <PersonCardListView v-if="type === 'person'" :apipath="getApiPath(props.paths)" :params="route.query" />
-    <MediaCardListView v-else :apipath="getApiPath(props.paths)" :params="route.query" />
+    <PersonCardListView v-if="type === 'person'" :apipath="ownerApiPath" :params="ownerQuery" />
+    <MediaCardListView v-else :apipath="ownerApiPath" :params="ownerQuery" />
     <Teleport v-if="showScrollToTop" to="body">
       <VScrollToTopBtn />
     </Teleport>

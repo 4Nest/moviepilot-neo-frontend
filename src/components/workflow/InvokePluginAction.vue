@@ -9,6 +9,8 @@ interface InvokePluginNodeData {
   plugin_id?: string
   action_id?: string
   action_params?: unknown
+  /** 运行期校验错误标记，供工作流画布保存前拦截，不持久化 */
+  _action_params_error?: string
 }
 
 const props = defineProps({
@@ -71,10 +73,37 @@ function formatActionParams(raw: unknown): string {
   }
 }
 
+const INVALID_ACTION_PARAMS_MESSAGE = '请输入合法的 JSON 格式参数'
+
 // 独立草稿 ref 避免打字期间实时 JSON.stringify 重排导致光标跳动
 const actionParamsText = ref(formatActionParams(props.data.action_params))
 const actionParamsError = ref(false)
+const actionParamsErrorMessage = ref('')
 let isEditingActionParams = false
+
+// 校验历史脏数据或外部回填的字符串参数是否为合法 JSON
+function syncActionParamsErrorState(raw: unknown) {
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      JSON.parse(raw.trim())
+      actionParamsError.value = false
+      actionParamsErrorMessage.value = ''
+      patchNodeData({ _action_params_error: undefined })
+    } catch {
+      actionParamsError.value = true
+      actionParamsErrorMessage.value = INVALID_ACTION_PARAMS_MESSAGE
+      patchNodeData({ _action_params_error: INVALID_ACTION_PARAMS_MESSAGE })
+    }
+    return
+  }
+  actionParamsError.value = false
+  actionParamsErrorMessage.value = ''
+  if (props.data._action_params_error !== undefined) {
+    patchNodeData({ _action_params_error: undefined })
+  }
+}
+
+syncActionParamsErrorState(props.data.action_params)
 
 watch(
   () => props.data.plugin_id,
@@ -90,7 +119,7 @@ watch(
   nextParams => {
     if (isEditingActionParams) return
     actionParamsText.value = formatActionParams(nextParams)
-    actionParamsError.value = false
+    syncActionParamsErrorState(nextParams)
   },
 )
 
@@ -102,39 +131,49 @@ function handleActionChange(actionId: string) {
   patchNodeData({ action_id: actionId })
 }
 
-function handleActionParamsInput(value: string) {
+function handleActionParamsInput(value: string | null) {
+  const rawValue = value ?? ''
   isEditingActionParams = true
-  actionParamsText.value = value
-  const trimmed = value.trim()
+  actionParamsText.value = rawValue
+  const trimmed = rawValue.trim()
   if (!trimmed) {
-    patchNodeData({ action_params: {} })
+    patchNodeData({ action_params: {}, _action_params_error: undefined })
     actionParamsError.value = false
+    actionParamsErrorMessage.value = ''
     return
   }
   try {
-    patchNodeData({ action_params: JSON.parse(trimmed) })
+    patchNodeData({ action_params: JSON.parse(trimmed), _action_params_error: undefined })
     actionParamsError.value = false
+    actionParamsErrorMessage.value = ''
   } catch {
-    patchNodeData({ action_params: value })
+    // 拦截非法 JSON：保留上次合法 action_params 不被覆盖，并标记错误状态供画布保存前拦截
+    actionParamsError.value = true
+    actionParamsErrorMessage.value = INVALID_ACTION_PARAMS_MESSAGE
+    patchNodeData({ _action_params_error: INVALID_ACTION_PARAMS_MESSAGE })
   }
 }
 
 function handleActionParamsBlur() {
   isEditingActionParams = false
-  const trimmed = actionParamsText.value.trim()
+  const trimmed = (actionParamsText.value ?? '').trim()
   if (!trimmed) {
-    patchNodeData({ action_params: {} })
+    patchNodeData({ action_params: {}, _action_params_error: undefined })
     actionParamsText.value = ''
     actionParamsError.value = false
+    actionParamsErrorMessage.value = ''
     return
   }
   try {
     const parsed = JSON.parse(trimmed)
-    patchNodeData({ action_params: parsed })
+    patchNodeData({ action_params: parsed, _action_params_error: undefined })
     actionParamsText.value = JSON.stringify(parsed, null, 2)
     actionParamsError.value = false
+    actionParamsErrorMessage.value = ''
   } catch (error) {
     actionParamsError.value = true
+    actionParamsErrorMessage.value = INVALID_ACTION_PARAMS_MESSAGE
+    patchNodeData({ _action_params_error: INVALID_ACTION_PARAMS_MESSAGE })
     console.error(error)
   }
 }
@@ -196,6 +235,7 @@ onMounted(() => {
                 :model-value="actionParamsText"
                 :label="t('workflow.invokePlugin.actionParams')"
                 :error="actionParamsError"
+                :error-messages="actionParamsErrorMessage"
                 variant="outlined"
                 density="compact"
                 hide-details="auto"

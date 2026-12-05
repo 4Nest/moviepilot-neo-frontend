@@ -4,7 +4,8 @@ import { useToast } from 'vue-toastification'
 import type { DownloaderConf, Site } from '@/api/types'
 import { doneNProgress, startNProgress } from '@/api/nprogress'
 import { numberValidator, requiredValidator } from '@/@validators'
-import api from '@/api'
+import api, { getApiErrorMessage } from '@/api'
+import { isSafeHttpUrl } from '@/utils/safeUrl'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
 
@@ -51,12 +52,20 @@ const isLimit = ref(false)
 const sentinelAlert = ref(true)
 // 加入 CookieCloud 同步域名黑名单状态
 const addingToCookieCloudBlacklist = ref(false)
-// 表单引用与保存加载状态
+// 表单引用与加载/保存状态守卫
 const siteFormRef = ref()
 const saving = ref(false)
+const loadingSiteInfo = ref(false)
+const siteLoaded = ref(props.oper === 'add')
+const loadErrorMessage = ref('')
 const optionalNumberValidator = (val: unknown) =>
   val === undefined || val === null || val === '' || numberValidator(val)
 const priorityRequiredValidator = (val: unknown) => val !== undefined && val !== null && val !== ''
+const httpUrlValidator = (val: unknown) => isSafeHttpUrl(val) || '请输入有效的 http:// 或 https:// 站点地址'
+const optionalHttpUrlValidator = (val: unknown) => {
+  if (val === undefined || val === null || (typeof val === 'string' && !val.trim())) return true
+  return isSafeHttpUrl(val) || '请输入有效的 http:// 或 https:// 地址'
+}
 
 // 状态下拉项
 const statusItems = [
@@ -119,27 +128,43 @@ function syncSentinelAlertToNote() {
   }
 }
 
-// 查询站点信息
+// 查询站点信息（失败时阻断保存，避免以空白默认值覆盖原站点数据）
 async function fetchSiteInfo() {
+  loadingSiteInfo.value = true
+  siteLoaded.value = false
+  loadErrorMessage.value = ''
   try {
-    siteForm.value = await api.get(`site/${props.siteid}`)
+    const result = (await api.get(`site/${props.siteid}`)) as Site
+    if (!result || typeof result !== 'object' || Array.isArray(result)) {
+      throw new Error('站点信息响应格式无效')
+    }
+    siteForm.value = result
     siteForm.value.proxy = siteForm.value.proxy === 1
     siteForm.value.render = siteForm.value.render === 1
     const noteObj = parseSiteNoteObject(siteForm.value.note)
     sentinelAlert.value = noteObj?.sentinel_alert !== false
+    isLimit.value = Boolean(siteForm.value.limit_interval || siteForm.value.limit_count || siteForm.value.limit_seconds)
+    siteType.value = siteForm.value.apikey || siteForm.value.token ? 'api' : 'cookie'
+    siteLoaded.value = true
   } catch (error) {
     console.error(error)
+    loadErrorMessage.value = getApiErrorMessage(error) || '加载站点信息失败，请重试'
+    $toast.error(loadErrorMessage.value)
+  } finally {
+    loadingSiteInfo.value = false
   }
 }
 
 // 调用API 新增站点
 async function addSite() {
   if (saving.value) return
-  const { valid } = (await siteFormRef.value?.validate()) || { valid: true }
-  if (!valid || !siteForm.value?.url) return
   saving.value = true
-  startNProgress()
+  let progressStarted = false
   try {
+    const { valid } = (await siteFormRef.value?.validate()) || { valid: true }
+    if (!valid || !isSafeHttpUrl(siteForm.value?.url)) return
+    startNProgress()
+    progressStarted = true
     syncSentinelAlertToNote()
     const result: { [key: string]: string } = await api.post('site/', siteForm.value)
     if (result.success) {
@@ -153,18 +178,24 @@ async function addSite() {
     console.error(error)
   } finally {
     saving.value = false
-    doneNProgress()
+    if (progressStarted) doneNProgress()
   }
 }
 
 // 调用API更新站点信息
 async function updateSiteInfo() {
-  if (saving.value) return
-  const { valid } = (await siteFormRef.value?.validate()) || { valid: true }
-  if (!valid || !siteForm.value?.url) return
+  if (saving.value || loadingSiteInfo.value) return
+  if (!siteLoaded.value || loadErrorMessage.value) {
+    $toast.error(loadErrorMessage.value || '站点信息未加载完成，请稍后重试')
+    return
+  }
   saving.value = true
-  startNProgress()
+  let progressStarted = false
   try {
+    const { valid } = (await siteFormRef.value?.validate()) || { valid: true }
+    if (!valid || !isSafeHttpUrl(siteForm.value?.url)) return
+    startNProgress()
+    progressStarted = true
     if (isLimit.value) {
       siteForm.value.limit_interval = siteForm.value.limit_interval || 0
       siteForm.value.limit_count = siteForm.value.limit_count || 0
@@ -187,7 +218,7 @@ async function updateSiteInfo() {
     console.error(error)
   } finally {
     saving.value = false
-    doneNProgress()
+    if (progressStarted) doneNProgress()
   }
 }
 
@@ -218,16 +249,20 @@ async function addToCookieCloudBlacklist() {
 onMounted(async () => {
   if (props.oper !== 'add') {
     await fetchSiteInfo()
-    if (siteForm.value.limit_interval || siteForm.value.limit_count || siteForm.value.limit_seconds)
-      isLimit.value = true
-    if (siteForm.value.apikey || siteForm.value.token) siteType.value = 'api'
   }
   await loadDownloaderSetting()
 })
 </script>
 
 <template>
-  <VDialog scrollable :close-on-back="false" eager max-width="46rem" :fullscreen="!display.mdAndUp.value">
+  <VDialog
+    scrollable
+    :persistent="saving"
+    :close-on-back="false"
+    eager
+    max-width="46rem"
+    :fullscreen="!display.mdAndUp.value"
+  >
     <VCard class="mp-dialog-card">
       <VCardItem class="mp-dialog-header">
         <template #prepend>
@@ -239,6 +274,20 @@ onMounted(async () => {
       <VDialogCloseBtn :disabled="saving" @click="emit('close')" />
       <VDivider />
       <VCardText class="mp-dialog-body">
+        <div
+          v-if="loadErrorMessage"
+          role="alert"
+          class="mp-inline-note mp-inline-note--error mb-4 d-flex align-center justify-space-between ga-3"
+          data-testid="site-edit-load-error"
+        >
+          <div class="d-flex align-center ga-2">
+            <VIcon icon="mdi-alert-circle-outline" size="18" />
+            <span>{{ loadErrorMessage }}</span>
+          </div>
+          <VBtn size="x-small" variant="tonal" color="error" :loading="loadingSiteInfo" @click="fetchSiteInfo">
+            {{ t('common.retry') }}
+          </VBtn>
+        </div>
         <VForm ref="siteFormRef" @submit.prevent="() => {}" class="mp-form-sections">
           <!-- 基础站点连接与调度 -->
           <section class="mp-form-section">
@@ -247,7 +296,7 @@ onMounted(async () => {
                 <VTextField
                   v-model="siteForm.url"
                   :label="t('site.fields.url')"
-                  :rules="[requiredValidator]"
+                  :rules="[requiredValidator, httpUrlValidator]"
                   :hint="t('site.hints.url')"
                   prepend-inner-icon="mdi-web"
                 />
@@ -256,6 +305,7 @@ onMounted(async () => {
                 <VTextField
                   v-model="siteForm.rss"
                   :label="t('site.fields.rss')"
+                  :rules="[optionalHttpUrlValidator]"
                   :hint="t('site.hints.rss')"
                   prepend-inner-icon="mdi-rss"
                 />
@@ -314,7 +364,7 @@ onMounted(async () => {
               </VTabs>
             </div>
             <VWindow v-model="siteType" class="mt-4 disable-tab-transition mp-tabbed-window--stable" :touch="false">
-              <VWindowItem value="cookie">
+              <VWindowItem value="cookie" :transition="false" :reverse-transition="false">
                 <VRow class="mp-form-grid">
                   <VCol cols="12">
                     <VTextarea
@@ -336,7 +386,7 @@ onMounted(async () => {
                   </VCol>
                 </VRow>
               </VWindowItem>
-              <VWindowItem value="api">
+              <VWindowItem value="api" :transition="false" :reverse-transition="false">
                 <VRow class="mp-form-grid">
                   <VCol cols="12" sm="6">
                     <VTextField
@@ -452,7 +502,9 @@ onMounted(async () => {
           size="small"
           prepend-icon="mdi-cloud-off-outline"
           :loading="addingToCookieCloudBlacklist"
-          :disabled="addingToCookieCloudBlacklist || saving"
+          :disabled="
+            addingToCookieCloudBlacklist || saving || loadingSiteInfo || !siteLoaded || Boolean(loadErrorMessage)
+          "
           @click="addToCookieCloudBlacklist"
         >
           {{ t('site.actions.addToBlacklist') }}
@@ -480,7 +532,7 @@ onMounted(async () => {
           size="small"
           class="px-4"
           :loading="saving"
-          :disabled="saving"
+          :disabled="saving || loadingSiteInfo || !siteLoaded || Boolean(loadErrorMessage)"
           @click="updateSiteInfo"
         >
           {{ t('common.save') }}

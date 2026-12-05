@@ -3,6 +3,7 @@ import { useToast } from 'vue-toastification'
 import type { Site } from '@/api/types'
 import { doneNProgress, startNProgress } from '@/api/nprogress'
 import api from '@/api'
+import { isSafeHttpUrl } from '@/utils/safeUrl'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
 
@@ -32,14 +33,14 @@ const currentStage = ref<ImportStage>(ImportStage.SELECT_FILE)
 // 是否拖拽中
 const isDragging = ref(false)
 
-// 导入的文件数据
-const importData = ref<Site[]>([])
+// 导入的文件数据（解析自外部 JSON，运行时可能包含无效非对象条目）
+const importData = ref<unknown[]>([])
 
 // 导入进度
 const importProgress = ref(0)
 
 // 预览数据
-const previewData = ref<Site[]>([])
+const previewData = ref<unknown[]>([])
 
 // 选中的文件
 const selectedFile = ref<File | null>(null)
@@ -83,33 +84,70 @@ async function handleDrop(event: DragEvent) {
   }
 }
 
+// 判断条目是否为非 null 普通对象
+function isPlainSiteObject(item: unknown): item is Record<string, unknown> {
+  return typeof item === 'object' && item !== null && !Array.isArray(item)
+}
+
 // 处理文件
 async function processFile(file: File) {
   try {
     const text = await file.text()
     const data = JSON.parse(text)
 
-    if (Array.isArray(data)) {
-      importData.value = data
-      previewData.value = data.slice(0, 5) // 只显示前5个站点作为预览
-      currentStage.value = ImportStage.PREVIEW_FILE
-    } else {
+    if (!Array.isArray(data)) {
       $toast.error(t('site.messages.invalidFileFormat'))
+      return
     }
+    if (data.length === 0) {
+      $toast.error(t('site.messages.noDataToImport'))
+      return
+    }
+    if (!data.some(isPlainSiteObject)) {
+      $toast.error(t('site.messages.invalidFileFormat'))
+      return
+    }
+
+    const nonObjectCount = data.filter(item => !isPlainSiteObject(item)).length
+    if (nonObjectCount > 0) {
+      $toast.warning(`文件包含 ${nonObjectCount} 条无效的非对象记录，导入时将自动跳过`)
+    }
+
+    importData.value = data
+    previewData.value = data.slice(0, 5) // 只显示前5个站点作为预览
+    currentStage.value = ImportStage.PREVIEW_FILE
   } catch (error) {
     console.error('Parse file error:', error)
     $toast.error(t('site.messages.parseFileError'))
   }
 }
 
-// 验证站点数据
-function validateSiteData(site: any): boolean {
-  const requiredFields = ['name', 'domain', 'url']
-  return requiredFields.every(field => site[field])
+// 验证站点数据（防御 null/非对象/缺失字段与非法协议 URL）
+function validateSiteData(site: unknown): site is Site {
+  if (!isPlainSiteObject(site)) return false
+  const name = typeof site.name === 'string' ? site.name.trim() : ''
+  const domain = typeof site.domain === 'string' ? site.domain.trim() : ''
+  const url = typeof site.url === 'string' ? site.url.trim() : ''
+  return Boolean(name && domain && url && isSafeHttpUrl(url))
+}
+
+function getPreviewSiteName(site: unknown): string {
+  if (!isPlainSiteObject(site)) return t('site.preview.invalid')
+  const name = typeof site.name === 'string' ? site.name.trim() : ''
+  return name || t('site.preview.unnamed')
+}
+
+function getPreviewSiteUrl(site: unknown): string {
+  if (!isPlainSiteObject(site)) return '条目格式无效（需为站点对象）'
+  const url = typeof site.url === 'string' ? site.url.trim() : ''
+  if (!url) return t('site.preview.noUrl')
+  if (!isSafeHttpUrl(url)) return `${url}（仅支持 http/https 地址）`
+  return url
 }
 
 // 批量导入站点
 async function importSites() {
+  if (currentStage.value === ImportStage.IMPORTING) return
   if (importData.value.length === 0) {
     $toast.error(t('site.messages.noDataToImport'))
     return
@@ -316,8 +354,8 @@ onUnmounted(() => {
                   class="flex-shrink-0"
                 />
                 <div class="site-preview-item__meta">
-                  <div class="site-preview-item__title">{{ site.name || t('site.preview.unnamed') }}</div>
-                  <div class="site-preview-item__subtitle">{{ site.url || t('site.preview.noUrl') }}</div>
+                  <div class="site-preview-item__title">{{ getPreviewSiteName(site) }}</div>
+                  <div class="site-preview-item__subtitle">{{ getPreviewSiteUrl(site) }}</div>
                 </div>
                 <VChip v-if="!validateSiteData(site)" size="x-small" color="error" variant="tonal">
                   {{ t('site.preview.invalid') }}

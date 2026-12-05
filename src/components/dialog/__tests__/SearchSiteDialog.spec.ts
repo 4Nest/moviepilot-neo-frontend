@@ -105,9 +105,15 @@ describe('useSearchSelection & SearchSiteDialog', () => {
       },
     })
 
-    // 在站点页快捷规则条一键切换到「不过滤」，不勾选「记住规则」
-    const quickNoFilter = screen.getAllByRole('button', { name: '不过滤' })[0]
-    await fireEvent.click(quickNoFilter)
+    // 站点页不再展示冗余快捷规则条，选择全部按钮收敛至底栏左下角
+    expect(screen.queryByText('快捷规则')).not.toBeInTheDocument()
+    const footer = document.querySelector('.mp-dialog-footer')
+    expect(footer?.textContent).toContain('选择全部')
+
+    // 切到过滤规则页选择「不过滤」，不勾选「记住规则」
+    await fireEvent.click(screen.getByRole('tab', { name: /过滤规则/ }))
+    expect(footer?.textContent).not.toContain('选择全部')
+    await fireEvent.click(screen.getByRole('button', { name: '不过滤' }))
     await fireEvent.click(screen.getByRole('button', { name: '搜索' }))
 
     expect(onSearch).toHaveBeenCalledWith([1], '__none__')
@@ -177,24 +183,46 @@ describe('useSearchSelection & SearchSiteDialog', () => {
       },
     })
 
-    await waitFor(() => {
-      // 快捷规则条在搜电视剧时仅展示适用规则组，不混入纯电影规则组
-      expect(screen.getByRole('button', { name: '剧集通用' })).toBeInTheDocument()
-    })
-    expect(screen.queryByRole('button', { name: '电影优先' })).not.toBeInTheDocument()
-
-    // 切到自定义页可看到全部规则组，其中电影规则组被标注「仅电影」并柔化
+    // 切到过滤规则自定义页，验证适用规则排前、不匹配媒体类型规则组标注「仅电影」并柔化
     await fireEvent.click(screen.getByRole('tab', { name: /过滤规则/ }))
     await fireEvent.click(screen.getByRole('button', { name: '自定义' }))
     await waitFor(() => {
       expect(screen.getByText('仅电影')).toBeInTheDocument()
     })
+    const ruleButtons = screen.getAllByRole('button', { name: /剧集通用|全类型兜底|电影优先/ })
+    expect(ruleButtons[0]).toHaveTextContent('剧集通用')
+    expect(ruleButtons[ruleButtons.length - 1]).toHaveTextContent('电影优先')
 
-    // 通过快捷规则条直接选中剧集通用并搜索
-    await fireEvent.click(screen.getByRole('tab', { name: /站点/ }))
-    await fireEvent.click(screen.getByRole('button', { name: '剧集通用' }))
+    // 选中剧集通用并搜索
+    await fireEvent.click(screen.getByRole('button', { name: /剧集通用/ }))
     await fireEvent.click(screen.getByRole('button', { name: '搜索' }))
     expect(onSearch).toHaveBeenCalledWith([1], '剧集通用')
+  })
+
+  it('toggles select-all and deselect-all sites from the bottom-left footer button', async () => {
+    const onSearch = vi.fn()
+    await renderWithProviders(SearchSiteDialog, {
+      global: { components: { VDialogCloseBtn: DialogCloseBtn } },
+      props: {
+        modelValue: true,
+        sites: mockSites,
+        selected: [1],
+        onSearch,
+      },
+    })
+
+    const footer = document.querySelector('.mp-dialog-footer')!
+    const selectAllBtn = screen.getByRole('button', { name: '选择全部' })
+    expect(footer).toContainElement(selectAllBtn)
+
+    await fireEvent.click(selectAllBtn)
+    expect(screen.getByRole('button', { name: '取消全选' })).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: '搜索' }))
+    expect(onSearch).toHaveBeenCalledWith([1, 2], undefined)
+
+    await fireEvent.click(screen.getByRole('button', { name: '取消全选' }))
+    expect(screen.getByRole('button', { name: '选择全部' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '搜索' })).toBeDisabled()
   })
 
   it('restores remembered selection and resets to defaults when clicking restore default', async () => {

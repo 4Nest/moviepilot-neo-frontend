@@ -24,21 +24,26 @@ export function isAllowedSubscribeUserPath(path: string): boolean {
 // Nprogress
 configureNProgress()
 
+/** 计算路由切换后的滚动目标；同页 keep-alive 仅变更 query（如切换 ?tab=）时不强行跨帧回顶。 */
+export function resolveRouterScrollBehavior(to: any, from: any, savedPosition: any) {
+  if (to.meta?.keepAlive && savedPosition) return savedPosition
+  if (from?.path && to.path === from.path && to.meta?.keepAlive && !to.meta?.keepAliveByFullPath && !to.hash) {
+    return false
+  }
+  return { top: 0 }
+}
+
 // Router
 const router = createRouter({
   history: createWebHashHistory(import.meta.env.BASE_URL),
-  scrollBehavior(to: any, from: any, savedPosition: any) {
-    // 如果页面有缓存那么恢复其位置, 否则始终滚动到顶部
-    if (to.meta.keepAlive && savedPosition) return savedPosition
-    return { top: 0 }
-  },
+  scrollBehavior: resolveRouterScrollBehavior,
   routes: [
     {
       path: '/',
       redirect: () => {
         const authStore = useAuthStore()
         const userStore = useUserStore()
-        if (!authStore.token) return '/login'
+        if (!authStore.token?.trim()) return '/login'
         return userStore.superUser ? '/dashboard' : '/recommend'
       },
     },
@@ -60,6 +65,7 @@ const router = createRouter({
           meta: {
             keepAlive: true,
             requiresAuth: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -68,6 +74,7 @@ const router = createRouter({
           meta: {
             keepAlive: true,
             requiresAuth: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -76,6 +83,7 @@ const router = createRouter({
           meta: {
             keepAlive: true,
             requiresAuth: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -86,6 +94,7 @@ const router = createRouter({
             keepAliveKey: 'subscribe-movie',
             requiresAuth: true,
             subType: '电影',
+            contentWidth: 'wide',
           },
         },
         {
@@ -96,6 +105,7 @@ const router = createRouter({
             keepAliveKey: 'subscribe-tv',
             requiresAuth: true,
             subType: '电视剧',
+            contentWidth: 'wide',
           },
         },
         {
@@ -103,6 +113,7 @@ const router = createRouter({
           component: () => import('../pages/subscribe-share.vue'),
           meta: {
             requiresAuth: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -111,6 +122,7 @@ const router = createRouter({
           meta: {
             keepAlive: true,
             requiresAuth: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -128,6 +140,7 @@ const router = createRouter({
             keepAlive: true,
             requiresAuth: true,
             hideFooter: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -159,6 +172,7 @@ const router = createRouter({
           name: 'plugin-app',
           component: () => import('../pages/plugin-app.vue'),
           meta: {
+            keepAlive: true,
             requiresAuth: true,
           },
         },
@@ -178,6 +192,7 @@ const router = createRouter({
             keepAlive: true,
             keepAliveByFullPath: true,
             requiresAuth: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -186,6 +201,7 @@ const router = createRouter({
           props: true,
           meta: {
             requiresAuth: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -194,6 +210,7 @@ const router = createRouter({
           props: true,
           meta: {
             requiresAuth: true,
+            contentWidth: 'focused',
           },
         },
         {
@@ -201,6 +218,7 @@ const router = createRouter({
           component: () => import('../pages/media.vue'),
           meta: {
             requiresAuth: true,
+            contentWidth: 'focused',
           },
         },
         {
@@ -210,6 +228,7 @@ const router = createRouter({
             keepAlive: true,
             requiresAuth: true,
             hideFooter: true,
+            contentWidth: 'wide',
           },
         },
         {
@@ -281,7 +300,7 @@ export function attachRouterNavigationGuards(targetRouter: Router) {
     const userStore = useUserStore()
     // 登录页的实验参数不是登录后可恢复的业务目标。
     if (to.path !== '/login') authStore.originalPath = to.fullPath
-    const isAuthenticated = authStore.token !== null
+    const isAuthenticated = Boolean(authStore.token && authStore.token.trim())
 
     if (to.meta.requiresAuth && !isAuthenticated) {
       // 用户未登录，重定向到登录页

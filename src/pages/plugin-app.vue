@@ -7,12 +7,40 @@ import { usePluginNativeSubscribe } from '@/composables/usePluginNativeSubscribe
 
 const route = useRoute()
 
-const pluginId = computed(() => route.params.pluginId as string)
-const navKey = computed(() => (route.params.navKey as string) || 'main')
+// 锁定当前 KeepAlive 实例在 setup 时的归属路径与参数，防止跨插件直切时 watch 早于 onDeactivated 击穿缓存
+const ownedRoutePath = route.path || ''
+const ownedPluginId = (route.params.pluginId as string) || ''
+const ownedNavKey = (route.params.navKey as string) || 'main'
+
+const activePluginId = ref(ownedPluginId)
+const activeNavKey = ref(ownedNavKey)
 
 const RemoteView = shallowRef<Component | null>(null)
 const loadError = ref(false)
+const isPageActive = ref(true)
+let hasDeactivated = false
+let loadedRouteKey = ''
+let loadingRouteKey = ''
 let loadGeneration = 0
+
+function isOwnedRouteActive() {
+  if (!isPageActive.value) return false
+  if (ownedRoutePath && route.path !== ownedRoutePath) return false
+  return true
+}
+
+function resolveTargetParams() {
+  if (ownedRoutePath) {
+    return {
+      pid: ownedPluginId,
+      nk: ownedNavKey,
+    }
+  }
+  return {
+    pid: (route.params.pluginId as string) || '',
+    nk: (route.params.navKey as string) || 'main',
+  }
+}
 
 // 侧栏联邦页面复用主应用 Toast 实例。
 const $toast = useToast()
@@ -22,24 +50,63 @@ provide('moviepilot:toast', $toast)
 const nativeSubscribe = usePluginNativeSubscribe()
 provide('moviepilot:nativeSubscribe', nativeSubscribe)
 
+async function loadCurrentRemotePage(pid: string | undefined, nk: string) {
+  const nextRouteKey = pid ? `${pid}:${nk}` : ''
+  // KeepAlive 复切回同一插件页且组件已就绪或正在加载同一目标时直接复用，零骨架屏闪烁与重复请求
+  if (
+    nextRouteKey &&
+    !loadError.value &&
+    ((nextRouteKey === loadedRouteKey && RemoteView.value) || nextRouteKey === loadingRouteKey)
+  ) {
+    return
+  }
+
+  const generation = ++loadGeneration
+  loadError.value = false
+  RemoteView.value = null
+  loadedRouteKey = ''
+  loadingRouteKey = nextRouteKey
+  if (!pid) {
+    loadingRouteKey = ''
+    return
+  }
+  try {
+    const remoteView = (await loadRemoteAppPageComponent(pid, nk)) as Component
+    if (generation !== loadGeneration) return
+    RemoteView.value = remoteView
+    loadedRouteKey = nextRouteKey
+    loadingRouteKey = ''
+  } catch (e) {
+    if (generation !== loadGeneration) return
+    loadingRouteKey = ''
+    console.error(e)
+    loadError.value = true
+  }
+}
+
+onActivated(() => {
+  isPageActive.value = true
+  if (!hasDeactivated || !isOwnedRouteActive()) return
+  const { pid, nk } = resolveTargetParams()
+  activePluginId.value = pid
+  activeNavKey.value = nk
+  void loadCurrentRemotePage(pid, nk)
+})
+
+onDeactivated(() => {
+  hasDeactivated = true
+  isPageActive.value = false
+})
+
 watch(
-  [pluginId, navKey],
-  async ([pid, nk]) => {
-    const generation = ++loadGeneration
-    loadError.value = false
-    RemoteView.value = null
-    if (!pid) {
-      return
-    }
-    try {
-      const remoteView = (await loadRemoteAppPageComponent(pid, nk)) as Component
-      if (generation !== loadGeneration) return
-      RemoteView.value = remoteView
-    } catch (e) {
-      if (generation !== loadGeneration) return
-      console.error(e)
-      loadError.value = true
-    }
+  [() => route.path, () => route.params.pluginId, () => route.params.navKey],
+  () => {
+    // 仅在实例处于活跃态且当前路由归属本实例时响应，彻底避免跨插件直切竞态击穿缓存
+    if (!isOwnedRouteActive()) return
+    const { pid, nk } = resolveTargetParams()
+    activePluginId.value = pid
+    activeNavKey.value = nk
+    void loadCurrentRemotePage(pid, nk)
   },
   { immediate: true },
 )
@@ -54,15 +121,15 @@ watch(
         <div class="plugin-app-error__desc">无法加载插件全页组件，请确认插件已启用或刷新后重试。</div>
       </div>
     </div>
-    <VSkeletonLoader v-else-if="!RemoteView" class="my-2" type="article, article, article" />
+    <VSkeletonLoader v-else-if="!RemoteView" class="my-2 plugin-app-skeleton" type="article, article, article" />
     <component
       v-else
       :is="RemoteView"
-      :key="`${pluginId}-${navKey}`"
+      :key="`${activePluginId}-${activeNavKey}`"
       :api="api"
       :native-subscribe="nativeSubscribe"
-      :nav-key="navKey"
-      :plugin-id="pluginId"
+      :nav-key="activeNavKey"
+      :plugin-id="activePluginId"
       @action="() => {}"
     />
   </div>
@@ -72,6 +139,27 @@ watch(
 .plugin-app-page {
   inline-size: 100%;
   min-inline-size: 0;
+}
+
+// 本地/局域网联邦插件加载极快，骨架屏延迟 150ms 柔和显影，避免首切时灰块一闪而过
+.plugin-app-skeleton {
+  animation: plugin-app-skeleton-reveal 160ms var(--mp-motion-ease-standard) 150ms backwards;
+}
+
+@keyframes plugin-app-skeleton-reveal {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plugin-app-skeleton {
+    animation: none;
+  }
 }
 
 .plugin-app-error {

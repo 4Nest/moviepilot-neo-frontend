@@ -109,6 +109,14 @@ function openPasskeyDialog() {
   )
 }
 
+// 清空内存中的二次验密状态，避免明文密码滞留
+function clearVerifyPasswordState() {
+  verifyPassword.value = ''
+  verifyCallback.value = null
+  verifyTitle.value = ''
+  verifyText.value = ''
+}
+
 // 打开共享密码验证弹窗。
 function openVerifyPasswordDialog() {
   verifyPasswordDialogController?.close()
@@ -121,20 +129,25 @@ function openVerifyPasswordDialog() {
     {
       close: () => {
         verifyPasswordDialogController = null
+        clearVerifyPasswordState()
       },
       confirm: confirmVerifyPassword,
       'update:modelValue': (value: boolean) => {
-        if (!value) verifyPasswordDialogController = null
+        if (!value) {
+          verifyPasswordDialogController = null
+          clearVerifyPasswordState()
+        }
       },
     },
     { closeOn: ['close', 'update:modelValue'] },
   )
 }
 
-// 关闭共享密码验证弹窗并清理控制器。
+// 关闭共享密码验证弹窗并清理控制器与明文验密密码。
 function closeVerifyPasswordDialog() {
   verifyPasswordDialogController?.close()
   verifyPasswordDialogController = null
+  clearVerifyPasswordState()
 }
 
 // 更新头像
@@ -215,14 +228,16 @@ function saveAccountInfo() {
     $toast.error(t('profile.savingInProgress'))
     return
   }
-  if (newPassword.value || confirmPassword.value) {
-    if (newPassword.value !== confirmPassword.value) {
+  const normalizedNewPassword = newPassword.value || ''
+  const normalizedConfirmPassword = confirmPassword.value || ''
+  if (normalizedNewPassword || normalizedConfirmPassword) {
+    if (normalizedNewPassword !== normalizedConfirmPassword) {
       $toast.error(t('profile.passwordMismatch'))
       return
     }
   }
   // 修改密码前需要验证当前登录密码
-  if (newPassword.value) {
+  if (normalizedNewPassword) {
     withPasswordVerification(
       t('profile.accountSecurity'),
       t('profile.confirmToChangePassword'),
@@ -249,12 +264,18 @@ async function doSaveAccountInfo(currentPassword?: string) {
       current_password?: string
       settings: User['settings']
     } = {
-      email: accountInfo.value.email,
+      email: accountInfo.value.email ?? '',
       avatar: currentAvatar.value,
-      settings: { ...accountInfo.value.settings, nickname: accountInfo.value.nickname ?? '' },
+      settings: {
+        ...accountInfo.value.settings,
+        nickname: accountInfo.value.nickname ?? '',
+        wechat_userid: accountInfo.value.settings?.wechat_userid ?? '',
+        telegram_userid: accountInfo.value.settings?.telegram_userid ?? '',
+      },
     }
-    if (newPassword.value) {
-      payload.password = newPassword.value
+    const normalizedNewPassword = newPassword.value || ''
+    if (normalizedNewPassword) {
+      payload.password = normalizedNewPassword
       if (currentPassword !== undefined) {
         payload.current_password = currentPassword
       }
@@ -313,10 +334,12 @@ async function confirmVerifyPassword(password = verifyPassword.value) {
     $toast.error(t('user.passwordHint'))
     return
   }
-  if (verifyCallback.value) {
-    verifyCallback.value(verifyPassword.value)
-  }
+  const verifiedSecret = verifyPassword.value
+  const callback = verifyCallback.value
   closeVerifyPasswordDialog()
+  if (callback) {
+    callback(verifiedSecret)
+  }
 }
 
 // 获取PassKey列表
@@ -334,6 +357,12 @@ async function fetchPassKeyList() {
 // 加载当前用户数据
 onMounted(() => {
   fetchUserInfo()
+})
+
+onUnmounted(() => {
+  clearVerifyPasswordState()
+  newPassword.value = ''
+  confirmPassword.value = ''
 })
 
 // 监听 localStorage 中的用户头像变化

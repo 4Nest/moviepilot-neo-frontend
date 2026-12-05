@@ -7,6 +7,7 @@ import { getCachedSiteIcon } from '@/utils/siteIconCache'
 import { downloadedTorrentMap, markTorrentDownloaded } from '@/utils/torrentDownloadCache'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { getTorrentPromotionKind, type TorrentPromotionKind } from '@/utils/torrent'
+import { openSafeExternalUrl } from '@/utils/safeUrl'
 
 const AddDownloadDialog = defineAsyncComponent(() => import('../dialog/AddDownloadDialog.vue'))
 
@@ -104,9 +105,7 @@ function addDownloadError(error: string) {
 
 // 打开种子详情页面
 function openTorrentDetail() {
-  if (torrent.value?.page_url) {
-    window.open(torrent.value.page_url, '_blank')
-  }
+  openSafeExternalUrl(torrent.value?.page_url)
 }
 
 watch(

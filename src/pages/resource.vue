@@ -71,11 +71,28 @@ const SILENT_REFRESH_MIN_INTERVAL_MS = 10 * 60 * 1000
 const searchDiagnostics = shallowRef<SearchDiagnostics | null>(null)
 const rejectedItems = shallowRef<RejectedSearchItem[]>([])
 const showRejected = ref(false)
+const REJECTED_BATCH_SIZE = 24
+const rejectedVisibleCount = ref(REJECTED_BATCH_SIZE)
+const visibleRejectedItems = computed(() => rejectedItems.value.slice(0, rejectedVisibleCount.value))
+const remainingRejectedCount = computed(() =>
+  Math.max(0, rejectedItems.value.length - visibleRejectedItems.value.length),
+)
+
+function loadMoreRejectedItems() {
+  rejectedVisibleCount.value += REJECTED_BATCH_SIZE
+}
 
 function resetRejectedResults() {
   rejectedItems.value = []
   showRejected.value = false
+  rejectedVisibleCount.value = REJECTED_BATCH_SIZE
 }
+
+watch(showRejected, open => {
+  if (!open) {
+    rejectedVisibleCount.value = REJECTED_BATCH_SIZE
+  }
+})
 
 function createSearchParams(query: LocationQuery): SearchParams {
   return {
@@ -265,16 +282,16 @@ const hasSearchTags = computed(() => {
 const enableFilterAnimation = ref(true)
 
 // 原始数据列表（未筛选）
-const rawDataList = ref<Array<Context>>([])
+const rawDataList = shallowRef<Array<Context>>([])
 
 // 筛选后的数据列表（用于行视图）
-const filteredRowDataList = ref<Array<Context>>([])
+const filteredRowDataList = shallowRef<Array<Context>>([])
 
 // 筛选后的数据列表（用于卡片视图）
 interface SearchTorrent extends Context {
   more?: Array<Context>
 }
-const filteredCardDataList = ref<Array<SearchTorrent>>([])
+const filteredCardDataList = shallowRef<Array<SearchTorrent>>([])
 
 // 是否刷新过
 const isRefreshed = ref(false)
@@ -295,6 +312,26 @@ const viewToggleIcon = computed(() => (viewType.value === 'card' ? 'mdi-view-lis
 function resetBatchSelection() {
   isBatchMode.value = false
   selectedTorrents.value = []
+}
+
+// 筛选/视图/排序变更时裁剪已不在当前可见列表中的勾选项，防止误下载隐藏种子。
+function pruneSelectedTorrents() {
+  if (!selectedTorrents.value.length) return
+  const visibleKeys = new Set(visibleTorrentItems.value.map(item => getTorrentItemKey(item)))
+  const nextSelected = selectedTorrents.value.filter(item => visibleKeys.has(getTorrentItemKey(item)))
+  if (nextSelected.length !== selectedTorrents.value.length) {
+    selectedTorrents.value = nextSelected
+  }
+}
+
+let activeBatchDialogController: ReturnType<typeof openSharedDialog> | null = null
+let activeSiteSettingDialogController: ReturnType<typeof openSharedDialog> | null = null
+
+function closeResourceSharedDialogs() {
+  activeBatchDialogController?.close()
+  activeBatchDialogController = null
+  activeSiteSettingDialogController?.close()
+  activeSiteSettingDialogController = null
 }
 
 function toggleBatchMode() {
@@ -320,23 +357,40 @@ function toggleSelectAllTorrents() {
 }
 
 function openBatchDownloadDialog() {
+  pruneSelectedTorrents()
   const selectedItems = [...selectedTorrents.value]
   const torrents = selectedItems.flatMap(item => (item.torrent_info ? [item.torrent_info] : []))
   if (!torrents.length) return
 
-  openSharedDialog(
+  activeBatchDialogController?.close()
+  activeBatchDialogController = openSharedDialog(
     AddDownloadDialog,
     { torrents },
     {
-      done: (downloaded: Array<{ enclosure?: string }>) => {
-        const downloadedUrls = new Set(downloaded.map(item => item.enclosure).filter(Boolean))
+      close: () => {
+        activeBatchDialogController = null
+      },
+      done: (downloaded: string | Array<{ enclosure?: string }> | undefined) => {
+        activeBatchDialogController = null
+        const downloadedUrls = new Set(
+          typeof downloaded === 'string'
+            ? downloaded
+              ? [downloaded]
+              : []
+            : Array.isArray(downloaded)
+              ? downloaded.map(item => item?.enclosure).filter((url): url is string => Boolean(url))
+              : [],
+        )
         selectedItems.forEach(item => {
           const url = item.torrent_info?.enclosure
           if (url && downloadedUrls.has(url)) markTorrentDownloaded(url)
         })
         resetBatchSelection()
       },
-      error: (error: string) => console.error(error),
+      error: (error: string) => {
+        activeBatchDialogController = null
+        console.error(error)
+      },
     },
     { closeOn: ['close', 'done', 'error'] },
   )
@@ -406,7 +460,7 @@ const searchStreamIdleTimeout = 5 * 60_000
 const searchStreamDoneCloseDelay = 1500
 
 const streamTotalCount = ref(0)
-const streamPreviewDataList = ref<Array<Context>>([])
+const streamPreviewDataList = shallowRef<Array<Context>>([])
 
 // 搜索过程中还没有任何可展示结果时，显示骨架卡片，等搜索结束后再切换为空态。
 const isSearchLoading = computed(() => {
@@ -432,17 +486,18 @@ let pendingStreamTotalCount: number | null = null
 
 // 监听筛选条件变化，重新筛选数据
 watch(
-  [() => torrentFilter.filterForm, () => torrentFilter.sortField.value, () => torrentFilter.sortType.value],
+  () => torrentFilter.filterForm,
   () => {
     applyFilter()
   },
   { deep: true },
 )
 
-// 排序变化时持久化到localStorage
+// 排序变化时持久化到localStorage，并仅执行纯排序避免重跑全量过滤与选项重建
 watch([() => torrentFilter.sortField.value, () => torrentFilter.sortType.value], ([field, type]) => {
   localStorage.setItem(sortFieldStorageKey, field)
   localStorage.setItem(sortTypeStorageKey, type)
+  applySortOnly()
 })
 
 // 应用筛选
@@ -452,6 +507,17 @@ function applyFilter() {
   } else {
     filteredCardDataList.value = torrentFilter.filterCardData(rawDataList.value)
   }
+  pruneSelectedTorrents()
+}
+
+// 仅应用排序（跳过选项重建和全量筛选）
+function applySortOnly() {
+  if (viewType.value === 'row') {
+    filteredRowDataList.value = torrentFilter.resortRowData(filteredRowDataList.value)
+  } else {
+    filteredCardDataList.value = torrentFilter.resortCardData(filteredCardDataList.value)
+  }
+  pruneSelectedTorrents()
 }
 
 // 处理筛选表单更新
@@ -963,9 +1029,9 @@ async function fetchData(options: { force?: boolean; params?: SearchParams; sile
       if (requestId !== activeSearchRequestId) return
       stopLoadingProgress()
       lastSearchSettledAt = Date.now()
-      // 搜索完成后移除地址栏参数，避免分享/刷新残留搜索条件
-      if (Object.keys(route.query).length > 0) {
-        await router.replace({ path: route.path, query: {} })
+      // 搜索完成后仅在当前页仍是 /resource 时移除地址栏参数，避免误抹除其他目标页 query
+      if (route.path === '/resource' && Object.keys(route.query).length > 0) {
+        await router.replace({ path: '/resource', query: {} })
       }
     }
     if (requestId !== activeSearchRequestId) return
@@ -975,10 +1041,12 @@ async function fetchData(options: { force?: boolean; params?: SearchParams; sile
   } catch (error) {
     if (requestId !== activeSearchRequestId) return
     console.error(error)
+    if (!errorDescription.value) {
+      errorDescription.value = error instanceof Error ? error.message : t('resource.noResourceFound')
+    }
     closeSearchEventSource()
     stopLoadingProgress()
     isRefreshed.value = true
-    return Promise.reject(error)
   }
 }
 
@@ -1124,7 +1192,8 @@ async function openResourceSearchSettingDialog() {
         .filter(id => Number.isInteger(id))
     : defaultSiteIds
 
-  openSharedDialog(
+  activeSiteSettingDialogController?.close()
+  activeSiteSettingDialogController = openSharedDialog(
     SearchSiteDialog,
     {
       sites: activeSites,
@@ -1133,7 +1202,11 @@ async function openResourceSearchSettingDialog() {
       initialRuleGroupsParam: baseParams.rule_groups,
     },
     {
+      close: () => {
+        activeSiteSettingDialogController = null
+      },
       search: (nextSites: number[], nextRuleGroups?: string) => {
+        activeSiteSettingDialogController = null
         void fetchData({
           force: true,
           params: {
@@ -1164,6 +1237,7 @@ const hasData = computed(() => {
 watch(
   () => route.query,
   query => {
+    if (route.path !== '/resource') return
     if (Object.keys(query).length === 0) return
 
     const nextSearchParams = createSearchParams(query)
@@ -1181,6 +1255,7 @@ onMounted(async () => {
 })
 
 useKeepAliveRefresh(async () => {
+  if (route.path !== '/resource') return
   if (progressActive.value || isRefreshing.value) return
   if (hasLoadedEmptySearchResult()) return
   if (hasFreshSearchResults()) return
@@ -1191,14 +1266,36 @@ useKeepAliveRefresh(async () => {
   await fetchData({ force: true, params: refreshParams, silent: true })
 })
 
+function abortInFlightSearchAndTimers() {
+  const hasActiveSearch = Boolean(
+    progressActive.value || isRefreshing.value || searchEventSource || cancelActiveSearchStream,
+  )
+  if (hasActiveSearch) {
+    activeSearchRequestId += 1
+  }
+  cancelActiveSearchStream?.()
+  closeSearchEventSource()
+  clearProgressResetTimer()
+  clearStreamPreviewState()
+  progressActive.value = false
+  progressEnabled.value = false
+  progressValue.value = 0
+  isRefreshing.value = false
+}
+
+// KeepAlive 失活时关闭弹窗并中止在途搜索流与定时器，防止后台继续推流或误清目标路由 query。
+onDeactivated(() => {
+  ruleMenuOpen.value = false
+  closeResourceSharedDialogs()
+  abortInFlightSearchAndTimers()
+})
+
 // 卸载时先让所有在途请求失效，并结束 EventSource.close() 不会主动完成的搜索 Promise。
 onUnmounted(() => {
   activeSearchRequestId += 1
-  cancelActiveSearchStream?.()
-  closeSearchEventSource()
-  stopLoadingProgress()
-  clearProgressResetTimer()
-  clearStreamPreviewState()
+  ruleMenuOpen.value = false
+  closeResourceSharedDialogs()
+  abortInFlightSearchAndTimers()
 })
 </script>
 
@@ -1614,7 +1711,7 @@ onUnmounted(() => {
       </div>
       <div v-if="viewType === 'row'" class="resource-list resource-list--rejected">
         <RejectedTorrentCard
-          v-for="(item, index) in rejectedItems"
+          v-for="(item, index) in visibleRejectedItems"
           :key="`${getTorrentItemKey(item.context, index)}-rejected-${index}`"
           :item="item"
           mode="row"
@@ -1622,11 +1719,16 @@ onUnmounted(() => {
       </div>
       <div v-else class="grid grid-rejected-torrent-card items-stretch">
         <RejectedTorrentCard
-          v-for="(item, index) in rejectedItems"
+          v-for="(item, index) in visibleRejectedItems"
           :key="`${getTorrentItemKey(item.context, index)}-rejected-${index}`"
           :item="item"
           mode="card"
         />
+      </div>
+      <div v-if="remainingRejectedCount > 0" class="d-flex justify-center mt-3">
+        <VBtn size="small" variant="tonal" color="secondary" rounded="lg" @click="loadMoreRejectedItems">
+          {{ t('message.loadMore') }} ({{ remainingRejectedCount }})
+        </VBtn>
       </div>
     </section>
 

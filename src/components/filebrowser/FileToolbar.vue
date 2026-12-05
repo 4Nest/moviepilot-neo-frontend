@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import type { AxiosRequestConfig, AxiosInstance } from 'axios'
 import type { ApiResponse, EndPoints, FileItem } from '@/api/types'
-import { getPathDisplayName, normalizeDirectoryPath, type QuickDirectoryItem } from './types'
+import { getPathDisplayName, isWindowsDrivePath, normalizeDirectoryPath, type QuickDirectoryItem } from './types'
 import { useToast } from 'vue-toastification'
 import { useI18n } from '@/composables/useChineseText'
 import { openSharedDialog } from '@/composables/useSharedDialog'
@@ -94,14 +94,16 @@ function changeSort() {
 // 计算PATH面包屑
 const pathSegments = computed(() => {
   let path_str = ''
-  const isFolder = inProps.item.path?.endsWith('/')
-  const segments = inProps.item.path?.split('/').filter(item => item)
+  const rawPath = (inProps.item.path || '').replace(/\\/g, '/')
+  const isWinDrive = isWindowsDrivePath(rawPath)
+  const isFolder = rawPath.endsWith('/')
+  const segments = rawPath.split('/').filter(item => item)
   return (
-    segments?.map((item, index) => {
+    segments.map((item, index) => {
       path_str += item + (index < segments.length - 1 || isFolder ? '/' : '')
       return {
         name: item,
-        path: path_str,
+        path: isWinDrive ? path_str : `/${path_str}`,
       }
     }) ?? []
   )
@@ -270,7 +272,7 @@ function resolveCrumbItem(index: number): FileItem {
     )
   }
 
-  const targetPath = `/${segment.path}`
+  const targetPath = segment.path
   const matched = inProps.itemstack.find(entry => entry?.path === targetPath)
   if (matched) return matched
 
@@ -299,7 +301,8 @@ async function mkdir() {
   creatingFolder.value = true
   emit('loading', true)
   try {
-    const url = inProps.endpoints?.mkdir.url.replace(/{name}/g, newFolderName.value)
+    const encodedFolderName = encodeURIComponent(newFolderName.value)
+    const url = inProps.endpoints?.mkdir.url.replace(/{name}/g, encodedFolderName)
 
     const config: AxiosRequestConfig<FileItem> = {
       url,
@@ -658,11 +661,11 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 12px;
-  border-block-end: 1px solid var(--mp-hairline);
+  padding: 0 16px;
+  border-block-end: 1px solid var(--mp-border-subtle);
   background: rgb(var(--v-theme-surface));
-  block-size: 48px;
-  gap: 8px;
+  block-size: 52px;
+  gap: 10px;
 }
 
 .file-toolbar__left {
@@ -670,7 +673,7 @@ defineExpose({
   overflow: hidden;
   flex: 1 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-inline-size: 0;
 }
 
@@ -678,21 +681,31 @@ defineExpose({
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  padding: 0 9px !important;
-  border: 0 !important;
-  border-radius: var(--app-control-radius) !important;
-  background: var(--mp-tile-bg) !important;
-  block-size: 28px !important;
+  padding: 0 10px !important;
+  border: 1px solid var(--mp-border-subtle) !important;
+  border-radius: 8px !important;
+  background: var(--mp-surface-recessed) !important;
+  block-size: 32px !important;
   color: rgb(var(--v-theme-on-surface)) !important;
   font-size: 12.5px !important;
   font-weight: 500 !important;
-  gap: 5px;
+  gap: 6px;
   letter-spacing: 0 !important;
   min-inline-size: 0 !important;
   text-transform: none !important;
+  transition:
+    background-color 0.16s var(--mp-motion-ease-standard),
+    border-color 0.16s var(--mp-motion-ease-standard);
+}
+
+.file-toolbar__storage-pill :deep(.v-btn__content) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .file-toolbar__storage-pill:hover {
+  border-color: var(--mp-border-hover) !important;
   background: var(--mp-tile-hover-bg) !important;
 }
 
@@ -706,15 +719,25 @@ defineExpose({
 
 .file-toolbar__storage-caret {
   color: rgba(var(--v-theme-on-surface), 0.5);
-  margin-inline-start: 1px;
+  margin-inline-start: -1px;
 }
 
 .file-toolbar__path-bar {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
+  padding: 2px 4px;
+  border: 1px solid var(--mp-border-subtle);
+  border-radius: 8px;
+  background: var(--mp-surface-recessed);
+  block-size: 32px;
   gap: 4px;
   min-inline-size: 0;
+  transition: border-color 0.16s var(--mp-motion-ease-standard);
+}
+
+.file-toolbar__path-bar:hover {
+  border-color: var(--mp-border-hover);
 }
 
 .file-toolbar__breadcrumbs {
@@ -722,7 +745,7 @@ defineExpose({
   overflow-x: auto;
   flex: 1 1 auto;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   min-inline-size: 0;
   scroll-behavior: smooth;
   scrollbar-width: none;
@@ -734,31 +757,32 @@ defineExpose({
 
 .file-toolbar__slash {
   flex-shrink: 0;
-  color: rgba(var(--v-theme-on-surface), 0.3);
-  font-size: 13px;
+  color: rgba(var(--v-theme-on-surface), 0.28);
+  font-size: 12px;
+  padding-inline: 1px;
   user-select: none;
 }
 
 .file-toolbar__crumb {
   flex-shrink: 0;
   padding: 0 7px !important;
-  border-radius: 7px !important;
-  block-size: 28px !important;
-  color: rgba(var(--v-theme-on-surface), 0.64) !important;
-  font-size: 13px !important;
-  font-weight: 400 !important;
+  border-radius: 6px !important;
+  block-size: 26px !important;
+  color: rgba(var(--v-theme-on-surface), 0.66) !important;
+  font-size: 12.5px !important;
+  font-weight: 450 !important;
   letter-spacing: 0 !important;
-  min-inline-size: 28px !important;
+  min-inline-size: 26px !important;
   text-transform: none !important;
 }
 
 .file-toolbar__crumb:hover {
-  background: rgba(var(--v-theme-on-surface), 0.05) !important;
+  background: var(--mp-tile-hover-bg) !important;
   color: rgb(var(--v-theme-on-surface)) !important;
 }
 
 .file-toolbar__crumb--active {
-  background: rgba(var(--v-theme-on-surface), 0.06) !important;
+  background: var(--mp-tile-bg) !important;
   color: rgb(var(--v-theme-on-surface)) !important;
   font-weight: 600 !important;
 }
@@ -767,7 +791,7 @@ defineExpose({
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-inline-size: 0;
 }
 
@@ -782,7 +806,7 @@ defineExpose({
 .file-toolbar__path-editor-icon {
   position: absolute;
   color: rgba(var(--v-theme-on-surface), 0.56);
-  inset-inline-start: 9px;
+  inset-inline-start: 10px;
   pointer-events: none;
 }
 
@@ -792,10 +816,10 @@ defineExpose({
 
 .file-toolbar__path-input {
   inline-size: 100%;
-  block-size: 30px;
+  block-size: 32px;
   font-size: 12.5px;
   min-inline-size: 0;
-  padding-inline-start: 28px;
+  padding-inline-start: 30px;
 }
 
 .file-toolbar__inline-btn {
@@ -805,10 +829,10 @@ defineExpose({
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: var(--app-control-radius);
+  border-radius: 6px;
   background: transparent;
   block-size: 26px;
-  color: rgba(var(--v-theme-on-surface), 0.62);
+  color: rgba(var(--v-theme-on-surface), 0.6);
   cursor: pointer;
   inline-size: 26px;
   transition:
@@ -827,17 +851,17 @@ defineExpose({
 }
 
 .file-toolbar__inline-btn--primary {
-  background: rgba(var(--v-theme-primary), 0.12);
+  background: rgba(var(--v-theme-primary), 0.14);
   color: rgb(var(--v-theme-primary));
 }
 
 .file-toolbar__inline-btn--primary:hover {
-  background: rgba(var(--v-theme-primary), 0.2);
+  background: rgba(var(--v-theme-primary), 0.22);
   color: rgb(var(--v-theme-primary));
 }
 
 .file-toolbar__edit-path-btn {
-  opacity: 0.72;
+  opacity: 0.68;
 }
 
 .file-toolbar__edit-path-btn:hover {
@@ -848,7 +872,7 @@ defineExpose({
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
 }
 
 .file-toolbar__action-btn {
@@ -857,13 +881,13 @@ defineExpose({
   justify-content: center;
   padding: 0 !important;
   border: 1px solid transparent;
-  border-radius: var(--app-control-radius) !important;
+  border-radius: 8px !important;
   background: transparent;
-  block-size: 30px !important;
-  color: rgba(var(--v-theme-on-surface), 0.68) !important;
+  block-size: 32px !important;
+  color: rgba(var(--v-theme-on-surface), 0.7) !important;
   cursor: pointer;
-  inline-size: 30px !important;
-  min-inline-size: 30px !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
   transition:
     background-color 0.16s var(--mp-motion-ease-standard),
     border-color 0.16s var(--mp-motion-ease-standard),

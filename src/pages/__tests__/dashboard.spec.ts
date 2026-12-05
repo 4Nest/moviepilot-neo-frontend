@@ -1,6 +1,7 @@
 import DashboardPage from '@/pages/dashboard.vue'
 import { renderWithProviders } from '@tests/support/render'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
+import { KeepAlive, defineComponent, h, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
@@ -1193,5 +1194,100 @@ describe('dashboard page initial layout', () => {
         expect.objectContaining({ x: 8, y: 0, w: 4, h: 6 }),
       )
     })
+  })
+
+  it('does not schedule plugin refresh timers when an in-flight plugin request settles after unmount (P1-16)', async () => {
+    const pluginDetailGate = deferred<unknown>()
+    localStorage.setItem(
+      'MP_DASHBOARD_GRID_LAYOUT',
+      JSON.stringify({
+        enabled: { ...enabledOnlySystemInfo, 'DemoPlugin:main': true },
+        items: {},
+        updatedAt: 10,
+      }),
+    )
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === '/user/config/DashboardOrder') return Promise.resolve({ data: { value: [] } })
+      if (url === '/user/config/DashboardGridLayout') return Promise.resolve({ data: { value: null } })
+      if (url === '/plugin/dashboard/meta')
+        return Promise.resolve([{ id: 'DemoPlugin', key: 'main', name: '演示插件' }])
+      if (url === '/plugin/dashboard/DemoPlugin/main') return pluginDetailGate.promise
+      return Promise.resolve({ data: { value: null } })
+    })
+
+    const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
+    const rendered = await renderDashboard()
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('/plugin/dashboard/DemoPlugin/main'))
+
+    setTimeoutSpy.mockClear()
+    rendered.unmount()
+
+    pluginDetailGate.resolve({
+      attrs: { refresh: 3 },
+      cols: { lg: 6 },
+      elements: [],
+      id: 'DemoPlugin',
+      key: 'main',
+      name: '演示插件',
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+
+    const pluginPollTimers = setTimeoutSpy.mock.calls.filter(([, delay]) => delay === 3000)
+    expect(pluginPollTimers).toHaveLength(0)
+    setTimeoutSpy.mockRestore()
+  })
+
+  it('defers breakpoint measurement while deactivated and closes settings dialog on KeepAlive deactivate (P1-16)', async () => {
+    const dialogClose = vi.fn()
+    mocks.openSharedDialog.mockReturnValue({ close: dialogClose, id: 1, updateProps: vi.fn() })
+    localStorage.setItem(
+      'MP_DASHBOARD_GRID_LAYOUT',
+      JSON.stringify({
+        enabled: enabledOnlySystemInfo,
+        items: {},
+        updatedAt: 10,
+      }),
+    )
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === '/plugin/dashboard/meta') return Promise.resolve([])
+      return Promise.resolve({ data: { value: null } })
+    })
+
+    const active = ref(true)
+    const Harness = defineComponent({
+      setup() {
+        return () =>
+          h('div', [
+            h('button', { type: 'button', onClick: () => (active.value = false) }, '停用仪表盘'),
+            h('button', { type: 'button', onClick: () => (active.value = true) }, '启用仪表盘'),
+            h(KeepAlive, null, { default: () => (active.value ? h(DashboardPage) : null) }),
+          ])
+      },
+    })
+
+    await renderWithProviders(Harness, { initialRoute: '/dashboard' })
+    await waitFor(() => expect(mocks.grid.makeWidget).toHaveBeenCalled())
+
+    await fireEvent.click(screen.getByTestId('dashboard-settings-btn'))
+    expect(mocks.openSharedDialog).toHaveBeenCalledOnce()
+
+    // 失活应立即关闭共享设置弹窗
+    await fireEvent.click(screen.getByRole('button', { name: '停用仪表盘' }))
+    expect(dialogClose).toHaveBeenCalledOnce()
+
+    // 失活状态下跨断点变更宽度，不得触碰 GridStack 列切换或写入自动高度缓存
+    mocks.grid.column.mockClear()
+    mocks.grid.resizeToContent.mockClear()
+    mocks.displayWidth.value = 390
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mocks.grid.column).not.toHaveBeenCalled()
+    expect(mocks.grid.resizeToContent).not.toHaveBeenCalled()
+    expect(localStorage.getItem('MP_DASHBOARD_GRID_AUTO_HEIGHT_MOBILE')).toBeNull()
+
+    // 重新激活后补齐跨断点布局切换
+    await fireEvent.click(screen.getByRole('button', { name: '启用仪表盘' }))
+    await waitFor(() => expect(mocks.grid.column).toHaveBeenCalled())
   })
 })

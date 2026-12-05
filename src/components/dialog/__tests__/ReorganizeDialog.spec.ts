@@ -55,9 +55,13 @@ const DialogStub = defineComponent({
   name: 'VDialog',
   props: {
     modelValue: { type: Boolean, default: true },
+    persistent: { type: Boolean, default: false },
   },
   setup(props, { slots }) {
-    return () => (props.modelValue ? h('div', { role: 'dialog' }, slots.default?.()) : null)
+    return () =>
+      props.modelValue
+        ? h('div', { 'data-persistent': String(props.persistent), role: 'dialog' }, slots.default?.())
+        : null
   },
 })
 
@@ -104,6 +108,7 @@ const TextFieldStub = defineComponent({
   name: 'NativeTextFieldStub',
   props: {
     appendInnerIcon: String,
+    disabled: Boolean,
     label: String,
     modelModifiers: { type: Object as PropType<Record<string, boolean>>, default: () => ({}) },
     modelValue: { default: '' },
@@ -115,6 +120,7 @@ const TextFieldStub = defineComponent({
         props.label,
         h('input', {
           'aria-label': props.label,
+          'disabled': props.disabled,
           'onInput': (event: Event) => {
             const value = (event.target as HTMLInputElement).value
             emit('update:modelValue', props.modelModifiers.number ? Number(value) : value)
@@ -125,6 +131,7 @@ const TextFieldStub = defineComponent({
           ? h(
               'button',
               {
+                disabled: props.disabled,
                 onClick: () => emit('click:append-inner'),
                 type: 'button',
               },
@@ -731,10 +738,10 @@ describe('ReorganizeDialog payloads and lifecycle', () => {
     const user = userEvent.setup()
     await renderDialog()
 
+    await selectOption('类型', 2)
     await user.click(screen.getByRole('button', { name: '查询媒体编号' }))
     await user.click(screen.getByRole('button', { name: '选择电视剧' }))
     await waitFor(() => expect(screen.getByRole('option', { name: '播出顺序' })).toBeInTheDocument())
-    await selectOption('类型', 2)
     await selectOption('剧集组', 1)
     await selectOption('季', 2)
     await fireEvent.input(screen.getByLabelText('集'), { target: { value: '1-3' } })
@@ -1373,5 +1380,66 @@ describe('ReorganizeDialog preview', () => {
     await user.click(screen.getByRole('button', { name: '预览' }))
     await user.click(screen.getByRole('button', { name: '预览' }))
     expect(await screen.findByText('暂无预览结果')).toBeInTheDocument()
+  })
+
+  it('disables media id input and search button until a media type is chosen', async () => {
+    await renderDialog()
+
+    const mediaIdInput = screen.getByLabelText(/TheMovieDb编号|媒体编号/) as HTMLInputElement
+    const searchButton = screen.getByRole('button', { name: '查询媒体编号' }) as HTMLButtonElement
+    expect(mediaIdInput).toBeDisabled()
+    expect(searchButton).toBeDisabled()
+
+    await selectOption('类型', 1)
+    await waitFor(() => expect(mediaIdInput).not.toBeDisabled())
+    expect(searchButton).not.toBeDisabled()
+  })
+
+  it('locks duplicate submit clicks and sets persistent dialog state while transfer is submitting', async () => {
+    const pendingTransfer = createDeferred<ApiResponse>()
+    let submitCount = 0
+    server.use(
+      http.post(new URL('transfer/manual', API_BASE_URL).href, async () => {
+        submitCount += 1
+        return HttpResponse.json(await pendingTransfer.promise)
+      }),
+    )
+
+    await renderDialog()
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveAttribute('data-persistent', 'false')
+
+    const submitButton = screen.getByRole('button', { name: '立即整理' })
+    await fireEvent.click(submitButton)
+    await fireEvent.click(submitButton)
+
+    await waitFor(() => expect(submitCount).toBe(1))
+    expect(dialog).toHaveAttribute('data-persistent', 'true')
+
+    pendingTransfer.resolve({ data: undefined, success: true })
+    await waitFor(() => expect(dialog).toHaveAttribute('data-persistent', 'false'))
+    expect(submitCount).toBe(1)
+  })
+
+  it('drops stale episode group responses after media type switches away from TV', async () => {
+    const slowGroups = createDeferred<Array<{ episode_count: number; group_count: number; id: string; name: string }>>()
+    server.use(
+      http.get(new URL('media/groups/600', API_BASE_URL).href, async () => HttpResponse.json(await slowGroups.promise)),
+    )
+    const user = userEvent.setup()
+    await renderDialog()
+
+    await selectOption('类型', 2)
+    await user.click(screen.getByRole('button', { name: '查询媒体编号' }))
+    await user.click(screen.getByRole('button', { name: '选择电视剧' }))
+
+    // 响应尚未返回时切回「电影」，应使旧剧集组请求代际失效
+    await selectOption('类型', 1)
+    slowGroups.resolve([{ episode_count: 12, group_count: 1, id: 'stale-group', name: '过期剧集组' }])
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    // 再切回电视剧时，不应出现旧请求写入的「过期剧集组」
+    await selectOption('类型', 2)
+    expect(screen.queryByRole('option', { name: '过期剧集组' })).not.toBeInTheDocument()
   })
 })

@@ -1,3 +1,4 @@
+import api from '@/api'
 import MediaRecommend from '@/views/dashboard/MediaRecommend.vue'
 import { getActiveRequestsCount } from '@/utils/requestOptimizer'
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue'
@@ -448,5 +449,76 @@ describe('MediaRecommend', () => {
 
     expect(screen.queryByText('过期结果')).not.toBeInTheDocument()
     expect(screen.getByText('初始结果')).toBeInTheDocument()
+  })
+
+  it('keeps the source switcher accessible in empty and error states so users can switch back (P1-16)', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    server.use(
+      recommendMediaHandler(DEFAULT_SOURCE, [], 200),
+      recommendMediaHandler(MOVIE_SOURCE, [createMediaInfo({ title: '切回成功电影' })], 200),
+    )
+
+    await renderWithProviders(MediaRecommend, {
+      initialRoute: '/dashboard',
+      initialState: {
+        user: { userID: -1 },
+        globalSettings: {
+          data: { GLOBAL_IMAGE_CACHE: false },
+          initialized: true,
+          loading: false,
+        },
+      },
+    })
+
+    expect(await screen.findByText('当前来源暂无推荐媒体')).toBeInTheDocument()
+    await user.click(getSourceMenuButton())
+    await user.click(await screen.findByText('TMDB热门电影'))
+
+    expect(await screen.findByText('切回成功电影')).toBeInTheDocument()
+  })
+
+  it('ignores request canceled errors without entering failed state and retries on KeepAlive reactivate (P1-16)', async () => {
+    const apiGetSpy = vi
+      .spyOn(api, 'get')
+      .mockRejectedValueOnce({ code: 'ERR_CANCELED', name: 'CanceledError', message: 'canceled' })
+      .mockResolvedValueOnce([createMediaInfo({ title: '激活后恢复推荐' })])
+
+    const KeepAliveHarness = defineComponent({
+      components: { MediaRecommend },
+      setup() {
+        const active = ref(true)
+        return { active }
+      },
+      template: `
+        <button type="button" @click="active = false">停用推荐</button>
+        <button type="button" @click="active = true">恢复推荐</button>
+        <KeepAlive><MediaRecommend v-if="active" /></KeepAlive>
+      `,
+    })
+
+    try {
+      await renderWithProviders(KeepAliveHarness, {
+        initialRoute: '/dashboard',
+        initialState: {
+          globalSettings: {
+            data: { GLOBAL_IMAGE_CACHE: false },
+            initialized: true,
+            loading: false,
+          },
+        },
+      })
+
+      await waitFor(() => expect(apiGetSpy).toHaveBeenCalledTimes(1))
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByText('推荐媒体加载失败')).not.toBeInTheDocument()
+
+      await fireEvent.click(screen.getByRole('button', { name: '停用推荐' }))
+      await fireEvent.click(screen.getByRole('button', { name: '恢复推荐' }))
+
+      expect(await screen.findByText('激活后恢复推荐')).toBeInTheDocument()
+    } finally {
+      apiGetSpy.mockRestore()
+    }
   })
 })

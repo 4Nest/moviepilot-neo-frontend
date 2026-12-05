@@ -5,6 +5,7 @@ import WorkflowExecutionDialog from '@/components/dialog/WorkflowExecutionDialog
 import WorkflowTemplateDialog from '@/components/dialog/WorkflowTemplateDialog.vue'
 import WorkflowSidebar from '@/components/workflow/WorkflowSidebar.vue'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
+import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@tests/support/render'
 import { defineComponent, h } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -464,5 +465,186 @@ describe('WorkflowExecutionDialog & WorkflowAddEditDialog & WorkflowActionsDialo
     } finally {
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: originalClipboard })
     }
+  })
+
+  it('tracks pending node policy and edge drafts in isDirty, confirms before discarding, commits on save, and blocks invalid JSON params', async () => {
+    mocks.apiGet.mockResolvedValue([
+      {
+        type: 'FetchRssAction',
+        name: '获取RSS资源',
+        contract: { outputs: [{ name: 'torrents', label: '资源列表', kind: 'list' }] },
+      },
+    ])
+    mocks.apiPut.mockResolvedValue({ success: true })
+    mocks.confirm.mockResolvedValueOnce(false)
+
+    const VueFlowInteractiveStub = defineComponent({
+      props: ['nodes', 'edges'],
+      emits: ['node-click', 'edge-click', 'pane-click'],
+      setup(props, { emit, slots }) {
+        return () =>
+          h('div', { 'data-testid': 'vue-flow-interactive' }, [
+            h(
+              'button',
+              {
+                type: 'button',
+                onClick: () => emit('node-click', { node: props.nodes[0] }),
+              },
+              'select-first-node',
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                onClick: () => emit('edge-click', { edge: props.edges[0] }),
+              },
+              'select-first-edge',
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                onClick: () => emit('pane-click', {}),
+              },
+              'click-canvas-pane',
+            ),
+            slots.default?.(),
+          ])
+      },
+    })
+
+    const firstDialog = await renderWithProviders(WorkflowActionsDialog, {
+      global: {
+        stubs: {
+          VueFlow: VueFlowInteractiveStub,
+          Controls: true,
+          MiniMap: true,
+          DropzoneBackground: true,
+          WorkflowSidebar: true,
+        },
+      },
+      props: {
+        modelValue: true,
+        workflow: {
+          id: '33',
+          name: '脏态与JSON校验测试',
+          actions: [
+            {
+              id: 'n1',
+              type: 'FetchRssAction',
+              name: '获取RSS资源',
+              position: { x: 100, y: 100 },
+              data: {},
+            },
+            {
+              id: 'n2',
+              type: 'InvokePluginAction',
+              name: '调用插件',
+              position: { x: 420, y: 100 },
+              data: { action_params: { ok: 1 } },
+            },
+          ],
+          flows: [{ id: 'e1', source: 'n1', target: 'n2', sourceHandle: 'edge_out', targetHandle: 'edge_in' }],
+        },
+      },
+    })
+
+    // 1. 选中节点并展开运行策略面板修改超时时间（不点「应用」），isDirty 立即标亮
+    await fireEvent.click(screen.getByRole('button', { name: 'select-first-node' }))
+    await fireEvent.click(await screen.findByRole('button', { name: '运行策略' }))
+    const timeoutInput = await screen.findByLabelText('超时时间（秒）')
+    await fireEvent.update(timeoutInput, '90')
+    expect(await screen.findByText('未保存')).toBeInTheDocument()
+
+    // 点击空白画布尝试丢弃未应用的节点策略时应触发确认拦截，取消后保留编辑面板
+    await fireEvent.click(screen.getByRole('button', { name: 'click-canvas-pane' }))
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+    expect(screen.getByLabelText('超时时间（秒）')).toBeInTheDocument()
+
+    // 直接 Ctrl+S 保存应自动合入未应用的节点策略，不静默丢失
+    await fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await waitFor(() => expect(mocks.apiPut).toHaveBeenCalledOnce())
+    expect(mocks.apiPut.mock.calls[0][1].actions[0].timeout).toBe(90)
+
+    // 1.5 选中流程边修改条件（不点边面板保存），验证边条件变更计入 isDirty、关闭时弹窗拦截且 Ctrl+S 直接合入保存
+    const user = userEvent.setup()
+    await fireEvent.click(screen.getByRole('button', { name: 'select-first-edge' }))
+    expect(await screen.findByText('流程条件')).toBeInTheDocument()
+    const edgeSelect = document.querySelector('.workflow-edge-panel .v-field') as HTMLElement
+    await user.click(edgeSelect)
+    await user.click(await screen.findByText('有资源列表输出'))
+    expect(await screen.findByText('未保存')).toBeInTheDocument()
+
+    mocks.confirm.mockResolvedValueOnce(false)
+    await fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('流程条件')).toBeInTheDocument()
+
+    await fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await waitFor(() => expect(mocks.apiPut).toHaveBeenCalledTimes(2))
+    expect(mocks.apiPut.mock.calls[1][1].flows[0].condition).toBe('outputs.n1.torrents.count > 0')
+    firstDialog.unmount()
+
+    // 2. 存在非法 JSON 参数节点时阻断保存并弹错
+    const invalidWorkflow = {
+      id: '34',
+      name: '非法JSON阻断',
+      actions: [
+        {
+          id: 'n_bad',
+          type: 'InvokePluginAction',
+          name: '调用插件',
+          position: { x: 100, y: 100 },
+          data: { action_params: '{invalid json' },
+        },
+      ],
+      flows: [],
+    }
+    await renderWithProviders(WorkflowActionsDialog, {
+      global: {
+        stubs: {
+          VueFlow: VueFlowInteractiveStub,
+          Controls: true,
+          MiniMap: true,
+          DropzoneBackground: true,
+          WorkflowSidebar: true,
+        },
+      },
+      props: { modelValue: true, workflow: invalidWorkflow },
+    })
+    mocks.apiPut.mockClear()
+    await fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    expect(mocks.apiPut).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining('调用插件'))
+  })
+
+  it('does not mutate workflow prop and runs form validation before submitting in WorkflowAddEditDialog', async () => {
+    mocks.apiGet.mockResolvedValue([])
+    mocks.apiPut.mockResolvedValue({ success: true })
+
+    const rawWorkflowProp = Object.freeze({
+      id: '55',
+      name: '   ',
+      timer: '0 8 * * *',
+      execution_config: { max_workers: 2 },
+    })
+
+    await renderWithProviders(WorkflowAddEditDialog, {
+      global: {
+        components: { VDialogCloseBtn: DialogCloseBtn },
+        stubs: { VCronField: true },
+      },
+      props: {
+        modelValue: true,
+        workflow: rawWorkflowProp as unknown as Record<string, unknown>,
+      },
+    })
+
+    // 原始冻结 prop 未被 mutate 抛错，且纯空格名称会被表单校验拦截
+    expect('trigger_type' in rawWorkflowProp).toBe(false)
+    await fireEvent.click(screen.getByRole('button', { name: '确认' }))
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('请填写完整信息！'))
+    expect(mocks.apiPut).not.toHaveBeenCalled()
   })
 })

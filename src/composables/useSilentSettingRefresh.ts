@@ -5,6 +5,7 @@ type RefreshHandler = (context?: KeepAliveRefreshContext) => void | Promise<void
 
 interface SilentSettingRefreshOptions {
   active?: MaybeRefOrGetter<boolean>
+  isDirty?: MaybeRefOrGetter<boolean>
 }
 
 function isEditingFormField() {
@@ -18,12 +19,12 @@ function isEditingFormField() {
 }
 
 /**
- * 设置面板重新可见时静默刷新数据；如果用户正在编辑表单，则本轮刷新让路给输入体验。
+ * 设置面板重新可见时静默刷新数据；如果用户正在编辑表单或页面存在未保存修改（脏态），则跳过本轮静默刷新。
  */
 export function useSilentSettingRefresh(refresh: RefreshHandler, options: SilentSettingRefreshOptions = {}) {
   return useKeepAliveRefresh(
     async context => {
-      if (context?.silent && isEditingFormField()) return
+      if (context?.silent && (isEditingFormField() || Boolean(toValue(options.isDirty)))) return
       await refresh(context)
     },
     {

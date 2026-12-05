@@ -9,6 +9,7 @@ import { isNullOrEmptyObject } from '@/@core/utils'
 import { formatFileSize } from '@/@core/utils/formatters'
 import { useConfirm } from '@/composables/useConfirm'
 import { clearSiteIconCache, getCachedSiteIcon } from '@/utils/siteIconCache'
+import { openSafeExternalUrl } from '@/utils/safeUrl'
 import { useDisplay } from 'vuetify'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 
@@ -151,9 +152,9 @@ function handleSiteEdit() {
   )
 }
 
-// 打开站点页面
+// 打开站点页面（仅允许 http/https 协议并强制 noopener,noreferrer）
 function openSitePage() {
-  window.open(cardProps.site?.url, '_blank')
+  openSafeExternalUrl(cardProps.site?.url)
 }
 
 function handleCardClick() {

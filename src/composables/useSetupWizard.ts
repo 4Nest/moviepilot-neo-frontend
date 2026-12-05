@@ -1,8 +1,10 @@
-import { ref, computed } from 'vue'
+import { ref, computed, getCurrentInstance, onUnmounted, watch } from 'vue'
+import { getActivePinia } from 'pinia'
 import { useToast } from 'vue-toastification'
 import { useRouter } from 'vue-router'
 import { useChineseText } from '@/composables/useChineseText'
 import api, { getApiErrorMessage } from '@/api'
+import { useAuthStore, useUserStore } from '@/stores'
 import { copyToClipboard } from '@/@core/utils/navigator'
 import type {
   DownloaderConf,
@@ -26,6 +28,7 @@ export interface WizardData {
     appDomain: string
     apiToken: string
     username: string
+    currentPassword: string
     password: string
     confirmPassword: string
     recognizeSource: string
@@ -114,6 +117,104 @@ export interface ValidationErrorState {
   }
 }
 
+function createInitialExistingSettings() {
+  return {
+    storages: [] as StorageConf[],
+    directories: [] as TransferDirectoryConf[],
+    downloaders: [] as DownloaderConf[],
+    mediaServers: [] as MediaServerConf[],
+    notifications: [] as NotificationConf[],
+    userFilterRuleGroups: [] as FilterRuleGroup[],
+  }
+}
+
+function createInitialWizardData(): WizardData {
+  return {
+    basic: {
+      appDomain: '',
+      apiToken: '',
+      username: '',
+      currentPassword: '',
+      password: '',
+      confirmPassword: '',
+      recognizeSource: 'themoviedb',
+      ocrHost: '',
+      proxyHost: '',
+      githubToken: '',
+    },
+    siteAuth: {
+      site: '',
+      params: {},
+    },
+    storage: {
+      downloadPath: '',
+      libraryPath: '',
+      transferType: 'link',
+      overwriteMode: 'never',
+    },
+    downloader: {
+      type: '',
+      name: '',
+      config: {},
+    },
+    mediaServer: {
+      type: '',
+      name: '',
+      config: {},
+      sync_libraries: [],
+      switchs: [],
+    },
+    notification: {
+      type: '',
+      name: '',
+      enabled: false,
+      config: {},
+      switchs: [],
+    },
+    preferences: {
+      quality: '4K',
+      subtitle: 'chinese',
+      resolution: '2160p',
+    },
+  }
+}
+
+function createInitialConnectivityTest(): ConnectivityTestState {
+  return {
+    isTesting: false,
+    testMessage: '',
+    testProgress: 0,
+    testResult: null,
+    showResult: false,
+  }
+}
+
+function createInitialValidationErrors(): ValidationErrorState {
+  return {
+    siteAuth: {
+      site: false,
+    },
+    downloader: {
+      name: false,
+      host: false,
+      apikey: false,
+      username: false,
+      password: false,
+    },
+    mediaServer: {
+      name: false,
+      host: false,
+      apikey: false,
+      token: false,
+      username: false,
+      password: false,
+    },
+    notification: {
+      name: false,
+    },
+  }
+}
+
 // 全局状态，所有组件共享
 const currentStep = ref(1)
 const totalSteps = 7
@@ -128,21 +229,7 @@ const isSavingStep = ref(false)
 const savedMediaServerNames = ref<string[]>([])
 
 // 二次进入向导时的存量多实例配置快照，保存时保留索引 >= 1 的其余配置项
-const existingSettings = ref<{
-  storages: StorageConf[]
-  directories: TransferDirectoryConf[]
-  downloaders: DownloaderConf[]
-  mediaServers: MediaServerConf[]
-  notifications: NotificationConf[]
-  userFilterRuleGroups: FilterRuleGroup[]
-}>({
-  storages: [],
-  directories: [],
-  downloaders: [],
-  mediaServers: [],
-  notifications: [],
-  userFilterRuleGroups: [],
-})
+const existingSettings = ref(createInitialExistingSettings())
 
 // 选中的预设规则
 const selectedPreset = ref('')
@@ -164,92 +251,79 @@ const authSites = ref<{
 }>({})
 
 // 向导数据
-const wizardData = ref<WizardData>({
-  basic: {
-    appDomain: '',
-    apiToken: '',
-    username: '',
-    password: '',
-    confirmPassword: '',
-    recognizeSource: 'themoviedb',
-    ocrHost: '',
-    proxyHost: '',
-    githubToken: '',
-  },
-  siteAuth: {
-    site: '',
-    params: {},
-  },
-  storage: {
-    downloadPath: '',
-    libraryPath: '',
-    transferType: 'link',
-    overwriteMode: 'never',
-  },
-  downloader: {
-    type: '',
-    name: '',
-    config: {},
-  },
-  mediaServer: {
-    type: '',
-    name: '',
-    config: {},
-    sync_libraries: [],
-    switchs: [],
-  },
-  notification: {
-    type: '',
-    name: '',
-    enabled: false,
-    config: {},
-    switchs: [],
-  },
-  preferences: {
-    quality: '4K',
-    subtitle: 'chinese',
-    resolution: '2160p',
-  },
-})
+const wizardData = ref<WizardData>(createInitialWizardData())
 
 // 连通性测试状态
-const connectivityTest = ref<ConnectivityTestState>({
-  isTesting: false,
-  testMessage: '',
-  testProgress: 0,
-  testResult: null,
-  showResult: false,
-})
+const connectivityTest = ref<ConnectivityTestState>(createInitialConnectivityTest())
 
 // 验证错误状态
-const validationErrors = ref<ValidationErrorState>({
-  siteAuth: {
-    site: false,
-  },
-  downloader: {
-    name: false,
-    host: false,
-    apikey: false,
-    username: false,
-    password: false,
-  },
-  mediaServer: {
-    name: false,
-    host: false,
-    apikey: false,
-    token: false,
-    username: false,
-    password: false,
-  },
-  notification: {
-    name: false,
-  },
-})
+const validationErrors = ref<ValidationErrorState>(createInitialValidationErrors())
+
+// 活跃向导组件消费计数，最后一个挂载的向导组件卸载时自动清理敏感状态
+let activeWizardConsumers = 0
+
+// 校验失败 Toast 去重记录，防止移动端连续点击导致 Toast 堆积溢出
+const VALIDATION_TOAST_DEDUPE_MS = 1500
+let lastValidationToastMessage = ''
+let lastValidationToastAt = 0
+let lastValidationToastId: string | number | null = null
+
+/** 清零内存中的明文密码字段，避免密码在向导流转或离开后滞留内存。 */
+export function clearSetupWizardPasswords() {
+  wizardData.value.basic.currentPassword = ''
+  wizardData.value.basic.password = ''
+  wizardData.value.basic.confirmPassword = ''
+}
+
+/** 重置向导单例状态并清零敏感凭据，供离开向导、完成向导、登出或测试清理调用。 */
+export function resetSetupWizardState() {
+  clearSetupWizardPasswords()
+  currentStep.value = 1
+  isLoading.value = false
+  isSavingStep.value = false
+  savedMediaServerNames.value = []
+  existingSettings.value = createInitialExistingSettings()
+  selectedPreset.value = ''
+  authSites.value = {}
+  wizardData.value = createInitialWizardData()
+  connectivityTest.value = createInitialConnectivityTest()
+  validationErrors.value = createInitialValidationErrors()
+  lastValidationToastMessage = ''
+  lastValidationToastAt = 0
+  lastValidationToastId = null
+}
+
+let authLogoutWatcherInitialized = false
 
 export function useSetupWizard() {
   const { t } = useChineseText()
   const router = useRouter()
   const $toast = useToast()
+
+  // 组件实例生命周期绑定：当所有向导相关组件均卸载离开时重置单例状态并清零密码
+  if (getCurrentInstance()) {
+    activeWizardConsumers += 1
+    onUnmounted(() => {
+      activeWizardConsumers = Math.max(0, activeWizardConsumers - 1)
+      if (activeWizardConsumers === 0) {
+        resetSetupWizardState()
+      }
+    })
+  }
+
+  // 在 Pinia 激活环境下监听登出事件，清空向导内存状态与明文密码
+  if (!authLogoutWatcherInitialized && getActivePinia()) {
+    authLogoutWatcherInitialized = true
+    const authStore = useAuthStore()
+    watch(
+      () => authStore.token,
+      (token, prevToken) => {
+        if (prevToken && !token) {
+          resetSetupWizardState()
+        }
+      },
+    )
+  }
 
   // 类型到模块ID的映射关系
   const typeToModuleMapping = {
@@ -617,14 +691,20 @@ export function useSetupWizard() {
     if (!wizardData.value.basic.username) {
       errors.push(t('setupWizard.basic.usernameRequired'))
     }
-    // 密码是可选的，但如果输入了密码则需要验证
-    if (wizardData.value.basic.password) {
-      if (wizardData.value.basic.password.length < 6) {
+    // 密码是可选的，但如果输入了新密码则需要校验当前密码、长度及一致性
+    const nextPassword = wizardData.value.basic.password ?? ''
+    const confirmPassword = wizardData.value.basic.confirmPassword ?? ''
+    const currentPassword = wizardData.value.basic.currentPassword ?? ''
+    if (nextPassword) {
+      if (!currentPassword) {
+        errors.push('修改密码请输入当前登录密码，或留空后在个人中心修改')
+      }
+      if (nextPassword.length < 6) {
         errors.push(t('setupWizard.basic.passwordMinLength'))
       }
-      if (!wizardData.value.basic.confirmPassword) {
+      if (!confirmPassword) {
         errors.push(t('setupWizard.basic.confirmPasswordRequired'))
-      } else if (wizardData.value.basic.password !== wizardData.value.basic.confirmPassword) {
+      } else if (nextPassword !== confirmPassword) {
         errors.push(t('setupWizard.basic.passwordMismatch'))
       }
     }
@@ -910,17 +990,39 @@ export function useSetupWizard() {
     }
   }
 
+  // 弹出单条去重后的校验错误 Toast，避免移动端连续点击触发多条 Toast 堆积溢出
+  function showValidationErrorToast(errors: string[]) {
+    const uniqueErrors = Array.from(new Set(errors.map(err => err.trim()).filter(Boolean)))
+    if (!uniqueErrors.length) return
+
+    const message = uniqueErrors.join('；')
+    const now = Date.now()
+    if (message === lastValidationToastMessage && now - lastValidationToastAt < VALIDATION_TOAST_DEDUPE_MS) {
+      return
+    }
+
+    const toastWithDismiss = $toast as typeof $toast & { dismiss?: (id: string | number) => void }
+    if (lastValidationToastId !== null && typeof toastWithDismiss.dismiss === 'function') {
+      toastWithDismiss.dismiss(lastValidationToastId)
+    }
+
+    lastValidationToastMessage = message
+    lastValidationToastAt = now
+    const toastId = $toast.error(message)
+    lastValidationToastId = typeof toastId === 'string' || typeof toastId === 'number' ? toastId : null
+  }
+
   // 下一步
   async function nextStep() {
     // 验证当前步骤的必输项
     const validation = validateCurrentStep()
     if (!validation.isValid) {
-      // 显示验证错误
-      validation.errors.forEach(error => {
-        $toast.error(error)
-      })
+      showValidationErrorToast(validation.errors)
       return false
     }
+
+    lastValidationToastMessage = ''
+    lastValidationToastAt = 0
 
     // 保存当前步骤的设置
     const saved = await saveCurrentStepSettings()
@@ -952,6 +1054,8 @@ export function useSetupWizard() {
       currentStep.value--
     }
     connectivityTest.value.showResult = false
+    lastValidationToastMessage = ''
+    lastValidationToastAt = 0
   }
 
   // 保存当前步骤的设置
@@ -996,6 +1100,15 @@ export function useSetupWizard() {
       // 保存设置向导完成状态
       await saveSetupWizardState()
 
+      // 同步关闭当前用户会话中的首次向导标记
+      if (getActivePinia()) {
+        const userStore = useUserStore()
+        userStore.setWizard(false)
+      }
+
+      // 完成向导后清空内存中的明文密码与向导单例状态
+      resetSetupWizardState()
+
       $toast.success(t('setupWizard.completed'))
       router.push('/')
     } catch (error) {
@@ -1004,18 +1117,22 @@ export function useSetupWizard() {
     }
   }
 
-  // 更新用户密码
+  // 更新用户密码（统一由调用方弹出错误提示，避免 AxiosError instanceof Error 吞错；对齐后端强制 current_password 校验）
   async function updateUserPassword() {
-    if (wizardData.value.basic.username && wizardData.value.basic.password) {
+    const nextPassword = wizardData.value.basic.password ?? ''
+    const currentPassword = wizardData.value.basic.currentPassword ?? ''
+    if (wizardData.value.basic.username && nextPassword) {
+      if (!currentPassword) {
+        throw new Error('修改密码请输入当前登录密码，或留空后在个人中心修改')
+      }
       try {
-        // 唯一 admin 账号，直接更新当前用户密码
+        // 唯一 admin 账号，携带当前登录密码更新当前用户密码
         const result: { success?: boolean; message?: string } = await api.put('user/current', {
-          password: wizardData.value.basic.password,
+          password: nextPassword,
+          current_password: currentPassword,
         })
-        if (result && result.success === false) {
-          const message = result.message || t('setupWizard.passwordUpdateFailed')
-          $toast.error(message)
-          throw new Error(message)
+        if (!result?.success) {
+          throw new Error(result?.message || t('setupWizard.passwordUpdateFailed'))
         }
       } catch (error) {
         console.error('Update user password failed:', error)
@@ -1038,7 +1155,8 @@ export function useSetupWizard() {
 
       // 保存基础设置
       const response: WizardApiEnvelope = await api.post('system/env', basicSettings)
-      if (!response.success) {
+      if (!response?.success) {
+        $toast.error(response?.message || t('setupWizard.saveBasicSettingsFailed'))
         return false
       }
 
@@ -1048,20 +1166,19 @@ export function useSetupWizard() {
           $toast.error(t('setupWizard.basic.passwordMismatch'))
           return false
         }
-        // 更新用户密码
+        // 更新用户密码，不论业务失败或网络/AxiosError 异常均显式弹错不吞错
         try {
           await updateUserPassword()
+          clearSetupWizardPasswords()
         } catch (passwordError) {
-          if (!(passwordError instanceof Error && passwordError.message)) {
-            $toast.error(getApiErrorMessage(passwordError) || t('setupWizard.passwordUpdateFailed'))
-          }
+          $toast.error(getApiErrorMessage(passwordError) || t('setupWizard.passwordUpdateFailed'))
           return false
         }
       }
       return true
     } catch (error) {
       console.error('Save basic settings failed:', error)
-      $toast.error(t('setupWizard.saveBasicSettingsFailed'))
+      $toast.error(getApiErrorMessage(error) || t('setupWizard.saveBasicSettingsFailed'))
       return false
     }
   }
@@ -1080,7 +1197,11 @@ export function useSetupWizard() {
         item => item && item.type !== 'local' && item.name !== storage.name,
       )
       const mergedStorages = [storage, ...restStorages]
-      await api.post('system/setting/Storages', mergedStorages)
+      const storageResponse: WizardApiEnvelope = await api.post('system/setting/Storages', mergedStorages)
+      if (!storageResponse?.success) {
+        $toast.error(storageResponse?.message || t('setupWizard.saveStorageSettingsFailed'))
+        return false
+      }
       existingSettings.value.storages = mergedStorages
 
       // 更新首项目录配置并保留索引 >= 1 的其余目录配置
@@ -1110,12 +1231,16 @@ export function useSetupWizard() {
         .filter(item => item && item.name !== directory.name)
       const mergedDirectories = [directory, ...restDirectories]
 
-      await api.post('system/setting/Directories', mergedDirectories)
+      const directoryResponse: WizardApiEnvelope = await api.post('system/setting/Directories', mergedDirectories)
+      if (!directoryResponse?.success) {
+        $toast.error(directoryResponse?.message || t('setupWizard.saveStorageSettingsFailed'))
+        return false
+      }
       existingSettings.value.directories = mergedDirectories
       return true
     } catch (error) {
       console.error('Save storage settings failed:', error)
-      $toast.error(t('setupWizard.saveStorageSettingsFailed'))
+      $toast.error(getApiErrorMessage(error) || t('setupWizard.saveStorageSettingsFailed'))
       return false
     }
   }
@@ -1166,12 +1291,16 @@ export function useSetupWizard() {
           .map(item => ({ ...item, default: false }))
         const mergedDownloaders = [downloader, ...restDownloaders]
 
-        await api.post('system/setting/Downloaders', mergedDownloaders)
+        const response: WizardApiEnvelope = await api.post('system/setting/Downloaders', mergedDownloaders)
+        if (!response?.success) {
+          $toast.error(response?.message || t('setupWizard.saveDownloaderSettingsFailed'))
+          return false
+        }
         existingSettings.value.downloaders = mergedDownloaders
         return true
       } catch (error) {
         console.error('Save downloader settings failed:', error)
-        $toast.error(t('setupWizard.saveDownloaderSettingsFailed'))
+        $toast.error(getApiErrorMessage(error) || t('setupWizard.saveDownloaderSettingsFailed'))
         return false
       }
     } else {
@@ -1201,7 +1330,11 @@ export function useSetupWizard() {
           .filter(item => item && item.name !== mediaServer.name)
         const mergedMediaServers = [mediaServer, ...restMediaServers]
 
-        await api.post('system/setting/MediaServers', mergedMediaServers)
+        const response: WizardApiEnvelope = await api.post('system/setting/MediaServers', mergedMediaServers)
+        if (!response?.success) {
+          $toast.error(response?.message || t('setupWizard.saveMediaServerSettingsFailed'))
+          return false
+        }
         existingSettings.value.mediaServers = mergedMediaServers
         if (mediaServer.name && !savedMediaServerNames.value.includes(mediaServer.name)) {
           savedMediaServerNames.value = [...savedMediaServerNames.value, mediaServer.name]
@@ -1209,7 +1342,7 @@ export function useSetupWizard() {
         return true
       } catch (error) {
         console.error('Save media server settings failed:', error)
-        $toast.error(t('setupWizard.saveMediaServerSettingsFailed'))
+        $toast.error(getApiErrorMessage(error) || t('setupWizard.saveMediaServerSettingsFailed'))
         return false
       }
     } else {
@@ -1244,13 +1377,17 @@ export function useSetupWizard() {
           .filter(item => item && item.name !== notification.name && (!channelId || item.id !== channelId))
         const mergedNotifications = [notification, ...restNotifications]
 
-        await api.post('system/setting/Notifications', mergedNotifications)
+        const response: WizardApiEnvelope = await api.post('system/setting/Notifications', mergedNotifications)
+        if (!response?.success) {
+          $toast.error(response?.message || t('setupWizard.saveNotificationSettingsFailed'))
+          return false
+        }
         wizardData.value.notification.id = channelId
         existingSettings.value.notifications = mergedNotifications
         return true
       } catch (error) {
         console.error('Save notification settings failed:', error)
-        $toast.error(t('setupWizard.saveNotificationSettingsFailed'))
+        $toast.error(getApiErrorMessage(error) || t('setupWizard.saveNotificationSettingsFailed'))
         return false
       }
     } else {
@@ -1264,43 +1401,53 @@ export function useSetupWizard() {
     try {
       // 如果有自定义规则序列，保存到用户过滤规则组
       if (wizardData.value.preferences.ruleSequences && wizardData.value.preferences.ruleSequences.length > 0) {
-        try {
-          const newRuleSequences = wizardData.value.preferences.ruleSequences
-          const newNames = new Set(newRuleSequences.map(rule => rule.name))
-          const hasMatchingExisting = existingSettings.value.userFilterRuleGroups.some(group =>
-            newNames.has(group?.name),
-          )
-          const restRuleGroups = (
-            hasMatchingExisting
-              ? existingSettings.value.userFilterRuleGroups
-              : existingSettings.value.userFilterRuleGroups.slice(1)
-          ).filter(group => group && !newNames.has(group.name))
-          const mergedRuleGroups = [...newRuleSequences, ...restRuleGroups]
+        const newRuleSequences = wizardData.value.preferences.ruleSequences
+        const newNames = new Set(newRuleSequences.map(rule => rule.name))
+        const hasMatchingExisting = existingSettings.value.userFilterRuleGroups.some(group => newNames.has(group?.name))
+        const restRuleGroups = (
+          hasMatchingExisting
+            ? existingSettings.value.userFilterRuleGroups
+            : existingSettings.value.userFilterRuleGroups.slice(1)
+        ).filter(group => group && !newNames.has(group.name))
+        const mergedRuleGroups = [...newRuleSequences, ...restRuleGroups]
 
-          // 保存当前选中的规则组并保留其余存量规则组到 UserFilterRuleGroups
-          const filterResponse: WizardApiEnvelope = await api.post(
-            'system/setting/UserFilterRuleGroups',
-            mergedRuleGroups,
-          )
-          if (filterResponse.success) {
-            existingSettings.value.userFilterRuleGroups = mergedRuleGroups
-            // 保存规则组名称（一维字符串数组）到其他设置
-            const ruleGroupNames = newRuleSequences.map(rule => rule.name)
+        // 保存当前选中的规则组并保留其余存量规则组到 UserFilterRuleGroups
+        const filterResponse: WizardApiEnvelope = await api.post(
+          'system/setting/UserFilterRuleGroups',
+          mergedRuleGroups,
+        )
+        if (!filterResponse?.success) {
+          $toast.error(filterResponse?.message || t('setupWizard.savePreferenceSettingsFailed'))
+          return false
+        }
+        existingSettings.value.userFilterRuleGroups = mergedRuleGroups
+        // 保存规则组名称（一维字符串数组）到其他设置
+        const ruleGroupNames = newRuleSequences.map(rule => rule.name)
 
-            // 保存到 SubscribeFilterRuleGroups
-            await api.post('system/setting/SubscribeFilterRuleGroups', ruleGroupNames)
+        // 保存到 SubscribeFilterRuleGroups
+        const subscribeRuleRes: WizardApiEnvelope = await api.post(
+          'system/setting/SubscribeFilterRuleGroups',
+          ruleGroupNames,
+        )
+        if (!subscribeRuleRes?.success) {
+          $toast.error(subscribeRuleRes?.message || t('setupWizard.savePreferenceSettingsFailed'))
+          return false
+        }
 
-            // 保存到 BestVersionFilterRuleGroups
-            await api.post('system/setting/BestVersionFilterRuleGroups', ruleGroupNames)
-          }
-        } catch (error) {
-          console.error('Save rule sequences failed:', error)
+        // 保存到 BestVersionFilterRuleGroups
+        const bestVersionRuleRes: WizardApiEnvelope = await api.post(
+          'system/setting/BestVersionFilterRuleGroups',
+          ruleGroupNames,
+        )
+        if (!bestVersionRuleRes?.success) {
+          $toast.error(bestVersionRuleRes?.message || t('setupWizard.savePreferenceSettingsFailed'))
+          return false
         }
       }
       return true
     } catch (error) {
       console.error('Save preference settings failed:', error)
-      $toast.error(t('setupWizard.savePreferenceSettingsFailed'))
+      $toast.error(getApiErrorMessage(error) || t('setupWizard.savePreferenceSettingsFailed'))
       return false
     }
   }
@@ -1376,12 +1523,10 @@ export function useSetupWizard() {
     }
   }
 
-  // 加载存储与目录设置
+  // 加载存储与目录设置（管理员向导使用完整存储接口以保留 config 凭据，防止被脱敏写空）
   async function loadStorageSettings() {
     try {
-      const storageResult: WizardApiEnvelope<{ value?: StorageConf[] }> = await api.get(
-        'system/setting/public/Storages',
-      )
+      const storageResult: WizardApiEnvelope<{ value?: StorageConf[] }> = await api.get('system/setting/Storages')
       const storageList = Array.isArray(storageResult?.data?.value) ? storageResult.data.value : []
       existingSettings.value.storages = storageList
     } catch (error) {
@@ -1541,5 +1686,7 @@ export function useSetupWizard() {
     completeWizard,
     loadExistingSettings,
     initialize,
+    clearSetupWizardPasswords,
+    resetSetupWizardState,
   }
 }

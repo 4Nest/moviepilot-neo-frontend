@@ -42,7 +42,20 @@ vi.mock('@/components/cards/DirectoryCard.vue', async () => {
 
 vi.mock('@/components/cards/StorageCard.vue', async () => {
   const { defineComponent } = await import('vue')
-  return { default: defineComponent({ name: 'StorageCardStub', template: '<div />' }) }
+  return {
+    default: defineComponent({
+      name: 'StorageCardStub',
+      props: ['storage'],
+      emits: ['close', 'done'],
+      template: `
+        <div :data-storage-type="storage?.type">
+          <span>{{ storage?.name }}</span>
+          <button type="button" @click="$emit('close')">删除存储-{{ storage?.type }}</button>
+          <button type="button" @click="$emit('done')">完成配置-{{ storage?.type }}</button>
+        </div>
+      `,
+    }),
+  }
 })
 
 vi.mock('vuedraggable', async () => {
@@ -51,8 +64,15 @@ vi.mock('vuedraggable', async () => {
   return {
     default: defineComponent({
       name: 'DraggableStub',
-      setup(_props, { slots }) {
-        return () => h('div', slots.default?.())
+      props: ['modelValue'],
+      setup(props, { slots }) {
+        return () =>
+          h(
+            'div',
+            slots.item && Array.isArray(props.modelValue)
+              ? props.modelValue.map((element: unknown, index: number) => slots.item?.({ element, index }))
+              : slots.default?.(),
+          )
       },
     }),
   }
@@ -69,7 +89,7 @@ const AceEditorStub = defineComponent({
 function mockSettings(settingValue: boolean | null) {
   mocks.apiGet.mockImplementation((endpoint: string) => {
     if (endpoint === 'system/setting/public/Directories') return { data: { value: [] } }
-    if (endpoint === 'system/setting/public/Storages') return { data: { value: [] } }
+    if (endpoint === 'system/setting/Storages') return { data: { value: [] } }
     if (endpoint === 'media/category') return {}
     if (endpoint === 'system/env') return { data: {}, success: true }
     if (endpoint === 'system/setting/MountedLocalDiskDeleteEmptyDirs') {
@@ -188,6 +208,63 @@ describe('mounted local disk empty directory cleanup setting', () => {
     await fireEvent.click(await screen.findByText('阿里云盘'))
 
     expect(mocks.apiPost).not.toHaveBeenCalledWith('system/setting/Storages', expect.anything())
+  })
+
+  it('loads admin Storages endpoint, deduplicates custom storage types after deletion, and preserves dirty additions on StorageCard done', async () => {
+    const initialStorages: Array<{ name: string; type: string; config: Record<string, unknown> }> = [
+      { name: '本地存储', type: 'local', config: { old: true } },
+      { name: '自定义 1', type: 'custom1', config: {} },
+      { name: '自定义 2', type: 'custom2', config: {} },
+    ]
+    let remoteStorages = initialStorages
+    mocks.apiGet.mockImplementation((endpoint: string) => {
+      if (endpoint === 'system/setting/public/Directories') return Promise.resolve({ data: { value: [] } })
+      if (endpoint === 'system/setting/Storages') return Promise.resolve({ data: { value: remoteStorages } })
+      if (endpoint === 'media/category') return Promise.resolve({})
+      if (endpoint === 'system/env') return Promise.resolve({ data: {}, success: true })
+      if (endpoint === 'system/setting/MountedLocalDiskDeleteEmptyDirs') {
+        return Promise.resolve({ data: { value: true }, success: true })
+      }
+      throw new Error(`Unexpected GET ${endpoint}`)
+    })
+    mocks.apiPost.mockResolvedValue({ success: true })
+
+    const { container } = await renderDirectorySettings()
+    expect(await screen.findByText('自定义 1')).toBeInTheDocument()
+    expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/Storages')
+    expect(mocks.apiGet).not.toHaveBeenCalledWith('system/setting/public/Storages')
+
+    // 删除 custom1 后再添加自定义存储，生成的新 custom type 不得与现存 custom2 冲突
+    await fireEvent.click(screen.getByRole('button', { name: '删除存储-custom1' }))
+    await fireEvent.click(screen.getByRole('button', { name: /添加存储/ }))
+    await fireEvent.click(await screen.findByText('自定义'))
+
+    const types = Array.from(container.querySelectorAll('[data-storage-type]')).map(el =>
+      el.getAttribute('data-storage-type'),
+    )
+    expect(new Set(types).size).toBe(types.length)
+    expect(types).toContain('custom2')
+
+    // 脏态下触发 local 卡片的 @done，仅应合并 local.config，不应冲掉当前未保存的增删改动
+    remoteStorages = [{ name: '本地存储', type: 'local', config: { refreshed: true } }]
+    const storagesGetBefore = mocks.apiGet.mock.calls.filter(c => c[0] === 'system/setting/Storages').length
+    await fireEvent.click(screen.getByRole('button', { name: '完成配置-local' }))
+    await waitFor(() =>
+      expect(mocks.apiGet.mock.calls.filter(c => c[0] === 'system/setting/Storages').length).toBe(
+        storagesGetBefore + 1,
+      ),
+    )
+
+    const storageCard = screen.getByText('存储').closest('.v-card') as HTMLElement
+    await fireEvent.click(within(storageCard).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/Storages', expect.any(Array)))
+
+    const savedPayload = mocks.apiPost.mock.calls.find(call => call[0] === 'system/setting/Storages')?.[1] as Array<{
+      type: string
+      config: Record<string, unknown>
+    }>
+    expect(savedPayload).toHaveLength(3)
+    expect(savedPayload.find(item => item.type === 'local')?.config).toEqual({ refreshed: true })
   })
 })
 

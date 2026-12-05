@@ -5,8 +5,13 @@ import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@tests/support/render'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-async function renderSearchBar() {
+async function renderSearchBar(options: { superUser?: boolean } = {}) {
   return renderWithProviders(SearchBarDialog, {
+    initialState: {
+      user: {
+        superUser: options.superUser ?? true,
+      },
+    },
     props: {
       modelValue: true,
       showActivator: true,
@@ -232,7 +237,13 @@ describe('SearchBarDialog media source selection', () => {
         return () => h(SearchBarDialog, { ref: dialogRef, modelValue: false, showActivator: false })
       },
     })
-    const { router } = await renderWithProviders(Host)
+    const { router } = await renderWithProviders(Host, {
+      initialState: {
+        user: {
+          superUser: true,
+        },
+      },
+    })
 
     const initialPanel = dialogRef.value?.nativePanel()
     expect(initialPanel?.title).toBe('搜索')
@@ -269,6 +280,100 @@ describe('SearchBarDialog media source selection', () => {
         title: '沙丘',
         type: 'media',
       })
+    })
+  })
+
+  it('allows desktop Enter submission after pressing Escape to close the dropdown (P1-15)', async () => {
+    const open = ref(true)
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(SearchBarDialog, {
+            modelValue: open.value,
+            showActivator: true,
+            'onUpdate:modelValue': (val: boolean) => {
+              open.value = val
+            },
+          })
+      },
+    })
+    const user = userEvent.setup()
+    const { router } = await renderWithProviders(Host, {
+      initialRoute: '/dashboard',
+    })
+    const input = await screen.findByPlaceholderText('搜索电影、剧集以及更多...')
+
+    await user.click(input)
+    await user.keyboard('{Escape}')
+    expect(open.value).toBe(false)
+
+    await user.type(input, 'Interstellar{Enter}')
+
+    await waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/browse/media/search')
+      expect(router.currentRoute.value.query).toEqual({
+        source: 'themoviedb',
+        title: 'Interstellar',
+        type: 'media',
+      })
+    })
+  })
+
+  it('rejects whitespace-only queries and tolerates malformed MP_RecentSearches storage', async () => {
+    localStorage.setItem('MP_RecentSearches', '{broken-json')
+    const user = userEvent.setup()
+    const { router } = await renderSearchBar()
+    const input = await screen.findByPlaceholderText('搜索电影、剧集以及更多...')
+
+    expect(localStorage.getItem('MP_RecentSearches')).toBeNull()
+
+    await user.type(input, '   {Enter}')
+    expect(router.currentRoute.value.path).not.toBe('/browse/media/search')
+    expect(screen.queryByText('在站点中搜索种子资源')).not.toBeInTheDocument()
+    expect(localStorage.getItem('MP_RecentSearches')).toBeNull()
+
+    await user.clear(input)
+    await user.type(input, '  盗梦空间  {Enter}')
+    await waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/browse/media/search')
+      expect(router.currentRoute.value.query.title).toBe('盗梦空间')
+    })
+    expect(JSON.parse(localStorage.getItem('MP_RecentSearches') || '[]')).toEqual(['盗梦空间'])
+  })
+
+  it('closes the search dropdown menu before opening SearchSiteDialog', async () => {
+    const open = ref(false)
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(SearchBarDialog, {
+            modelValue: open.value,
+            showActivator: true,
+            'onUpdate:modelValue': (val: boolean) => {
+              open.value = val
+            },
+          })
+      },
+    })
+    const user = userEvent.setup()
+    await renderWithProviders(Host, {
+      initialState: {
+        user: {
+          superUser: true,
+        },
+      },
+    })
+
+    const input = await screen.findByPlaceholderText('搜索电影、剧集以及更多...')
+    await user.type(input, '沙丘')
+    expect(open.value).toBe(true)
+
+    const selectSitesBtn = await screen.findByRole('button', { name: '选择站点' })
+    await user.click(selectSitesBtn)
+
+    await waitFor(() => {
+      expect(open.value).toBe(false)
+      expect(document.querySelector('.site-dialog')).not.toBeNull()
     })
   })
 })

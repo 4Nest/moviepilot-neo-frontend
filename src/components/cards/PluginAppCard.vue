@@ -9,6 +9,7 @@ import { useToast } from 'vue-toastification'
 import { useI18n } from '@/composables/useChineseText'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useConfirm } from '@/composables/useConfirm'
+import { openSafeExternalUrl } from '@/utils/safeUrl'
 
 const PluginMarketDetailDialog = defineAsyncComponent(() => import('@/components/dialog/PluginMarketDetailDialog.vue'))
 const PluginVersionHistoryDialog = defineAsyncComponent(
@@ -106,7 +107,7 @@ function visitPluginPage() {
   if (!repoUrl) {
     repoUrl = props.plugin?.author_url
   }
-  window.open(repoUrl, '_blank')
+  openSafeExternalUrl(repoUrl)
 }
 
 // 显示更新日志

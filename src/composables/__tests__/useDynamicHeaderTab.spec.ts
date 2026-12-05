@@ -56,7 +56,7 @@ describe('useDynamicHeaderTab', () => {
     expect(register.mock.calls.at(-1)?.[0].routePath).toBe('/recommend')
 
     await wrapper.get('button').trigger('click')
-    expect(unregister).toHaveBeenCalledWith('/recommend')
+    expect(unregister).toHaveBeenCalledWith('/recommend', expect.stringMatching(/^header:/))
 
     const registrationsBeforeActivation = register.mock.calls.length
     await wrapper.get('button').trigger('click')

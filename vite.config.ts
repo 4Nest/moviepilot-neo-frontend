@@ -159,7 +159,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
               'name': '推荐',
               'short_name': '推荐',
               'description': '查看推荐内容',
-              'url': './recommend',
+              'url': './#/recommend',
               'icons': [
                 {
                   'src': './sparkles-icon-192x192.png',
@@ -172,7 +172,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
               'name': '探索',
               'short_name': '探索',
               'description': '探索新内容',
-              'url': './discover',
+              'url': './#/discover',
               'icons': [
                 {
                   'src': './clock-icon-192x192.png',
@@ -185,7 +185,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
               'name': '更多',
               'short_name': '更多',
               'description': '更多功能',
-              'url': './apps',
+              'url': './#/apps',
               'icons': [
                 {
                   'src': './cog-icon-192x192.png',

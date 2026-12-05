@@ -1265,4 +1265,231 @@ describe('SubscribeEditDialog', () => {
     await waitFor(() => expect(screen.getByLabelText('订阅时编辑更多规则')).toBeChecked())
     expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
   })
+
+  it('disables browser autofill, surfaces unknown option values cleanly, and strips dirty default-config keys', async () => {
+    const dirtyRecord = createSubscribe({
+      id: 925,
+      name: '非标准字段测试剧',
+      season: 1,
+      tmdbid: 9250,
+      type: '电视剧',
+      resolution: '4K',
+      effect: 'HDRVivid',
+      downloader: 'removed-qb',
+      filter_groups: ['高优先级', '已删除规则组'],
+    })
+    const savedDefault = vi.fn()
+    server.use(
+      subscribeDetailsHandler(925, dirtyRecord),
+      defaultSubscribeConfigHandler('电视剧', {
+        id: 0,
+        name: '',
+        type: '',
+        username: 'legacy-dirty-user',
+        resolution: '4K|2160p|x2160',
+        show_edit_dialog: true,
+      } as unknown as Subscribe),
+      saveDefaultSubscribeConfigHandler('电视剧', { success: true }, 200, savedDefault),
+    )
+    useDialogOptions({
+      downloaders: [createSubscribeDownloader({ name: 'qb-main' })],
+      filterRuleGroups: [createSubscribeRuleGroup({ name: '高优先级' })],
+      tmdbId: 9250,
+    })
+
+    const user = userEvent.setup()
+    const { rerender } = await renderDialog({ subid: 925 })
+    await screen.findByText('非标准字段测试剧 S01')
+
+    // 表单及输入控件禁用浏览器自动填充，防止把登录用户名错填入关键词或过滤字段
+    const form = document.querySelector('form')
+    expect(form).toHaveAttribute('autocomplete', 'off')
+    expect(screen.getByLabelText('搜索关键词')).toHaveAttribute('autocomplete', 'off')
+
+    // 非标准枚举值不会静默显示空白，而是显式标注「（自定义）」
+    expect(screen.getByText('4K（自定义）')).toBeInTheDocument()
+    expect(screen.getByText('HDRVivid（自定义）')).toBeInTheDocument()
+    expect(screen.getByText('removed-qb（自定义）')).toBeInTheDocument()
+
+    // 已失效的优先级规则组同样可见而非静默丢失
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    expect(screen.getByLabelText('包含（关键字、正则式）')).toHaveAttribute('autocomplete', 'off')
+    expect(screen.getByLabelText('排除（关键字、正则式）')).toHaveAttribute('autocomplete', 'off')
+    expect(screen.getByText('已删除规则组（已失效）')).toBeInTheDocument()
+
+    // 切到默认配置模式时，历史脏键 id/name/type/username 不会污染表单或保存载荷
+    await rerender({ modelValue: true, subid: undefined, default: true, type: '电视剧' })
+    await waitFor(() => expect(screen.getByLabelText('订阅时编辑更多规则')).toBeChecked())
+    expect(screen.getByText(/^4k$/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(savedDefault).toHaveBeenCalledOnce())
+    const savedPayload = savedDefault.mock.calls[0][0] as Record<string, unknown>
+    expect(savedPayload).not.toHaveProperty('username')
+    expect(savedPayload).not.toHaveProperty('id')
+    expect(savedPayload).not.toHaveProperty('type')
+    expect(savedPayload.resolution).toBe('4K|2160p|x2160')
+  })
+
+  it('surfaces invalid episode_group fallback, trims spaced enums, resolves non-RssSites names, supports closing individual site chips, and hardens anti-autofill attributes', async () => {
+    const record = createSubscribe({
+      downloader: '  deleted-qb  ',
+      effect: '  HDRVivid  ',
+      episode_group: '654f1a2b3c4d5e6f7a8b9c0d',
+      filter_groups: [' 高优先级 ', '', null as unknown as string, '已删规则组'],
+      id: 926,
+      name: '全链路脏值测试剧',
+      quality: '  BDRip  ',
+      resolution: ' 4K|2160p|x2160 ',
+      season: 1,
+      sites: ['1' as unknown as number, 5, null as unknown as number, 999],
+      tmdbid: 9260,
+      type: '电视剧',
+    })
+    const updated = vi.fn()
+    server.use(subscribeDetailsHandler(926, record), updateSubscribeHandler({ success: true }, 200, updated))
+    useDialogOptions({
+      allSites: [
+        createSubscribeSite({ id: 1, is_active: true, name: 'MTeam' }),
+        createSubscribeSite({ id: 5, is_active: true, name: '非RSS启用站' }),
+      ],
+      downloaders: [createSubscribeDownloader({ name: 'qb-main' })],
+      episodeGroups: [{ episode_count: 12, group_count: 1, id: 'other-group', name: '其它排序' }],
+      filterRuleGroups: [createSubscribeRuleGroup({ name: '高优先级' })],
+      sites: [createSubscribeSite({ id: 1, is_active: true, name: 'MTeam' })],
+      tmdbId: 9260,
+    })
+
+    const user = userEvent.setup()
+    await renderDialog({ subid: 926 })
+    await screen.findByText('全链路脏值测试剧 S01')
+
+    // 1. 带空格标准枚举命中标准项（4K），带空格非标准枚举显式标注「（自定义）」
+    expect(screen.getByText(/^4k$/i)).toBeInTheDocument()
+    expect(screen.getByText('BDRip（自定义）')).toBeInTheDocument()
+    expect(screen.getByText('HDRVivid（自定义）')).toBeInTheDocument()
+    expect(screen.getByText('deleted-qb（自定义）')).toBeInTheDocument()
+
+    // 2. 字符串站点 ID "1" 不误标停用、非 RssSites 启用站展示原名、null 不产生 #null、失效站点 chip 支持单独关闭
+    expect(await screen.findByText('MTeam')).toBeInTheDocument()
+    expect(screen.getByText('非RSS启用站')).toBeInTheDocument()
+    expect(screen.getByText('已停用/移除站点 #999')).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('#null')
+
+    const removedSiteChip = screen.getByText('已停用/移除站点 #999').closest('.v-chip') as HTMLElement | null
+    expect(removedSiteChip).not.toBeNull()
+    const chipCloseBtn = removedSiteChip?.querySelector<HTMLElement>('.v-chip__close, button[aria-label]')
+    expect(chipCloseBtn).not.toBeNull()
+    await fireEvent.click(chipCloseBtn as HTMLElement)
+    await waitFor(() => expect(screen.queryByText('已停用/移除站点 #999')).not.toBeInTheDocument())
+
+    // 3. 验证基础页表单与所有下拉/输入框均携带防自动填充属性与非语义 name
+    const form = document.querySelector('form') as HTMLFormElement
+    expect(form).toHaveAttribute('autocomplete', 'off')
+    expect(form).toHaveAttribute('data-1p-ignore')
+    expect(form).toHaveAttribute('data-lpignore', 'true')
+    expect(form).toHaveAttribute('data-bwignore', 'true')
+    expect(form).toHaveAttribute('data-form-type', 'other')
+
+    for (const [label, expectedName] of [
+      ['搜索关键词', 'mp-subscribe-keyword'],
+      ['总集数', 'mp-subscribe-total-episode'],
+      ['开始集数', 'mp-subscribe-start-episode'],
+      ['质量', 'mp-subscribe-quality'],
+      ['分辨率', 'mp-subscribe-resolution'],
+      ['特效', 'mp-subscribe-effect'],
+      ['订阅站点', 'mp-subscribe-sites'],
+      ['下载器', 'mp-subscribe-downloader'],
+      ['保存路径', 'mp-subscribe-save-path'],
+    ] as const) {
+      const input = screen.getByLabelText(label)
+      expect(input).toHaveAttribute('autocomplete', 'off')
+      expect(input).toHaveAttribute('name', expectedName)
+    }
+
+    // 4. 切到进阶页签：失效剧集组显式显示「（已失效/未知）」而非幽灵空白；规则组过滤 null/空串并标失效
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    expect(screen.getByText('654f1a2b3c4d5e6f7a8b9c0d（已失效/未知）')).toBeInTheDocument()
+    expect(screen.getByText('高优先级')).toBeInTheDocument()
+    expect(screen.getByText('已删规则组（已失效）')).toBeInTheDocument()
+    for (const [label, expectedName] of [
+      ['字幕组', 'mp-subscribe-release-group'],
+      ['包含（关键字、正则式）', 'mp-subscribe-include'],
+      ['排除（关键字、正则式）', 'mp-subscribe-exclude'],
+      ['优先级规则组', 'mp-subscribe-filter-groups'],
+      ['指定剧集组', 'mp-subscribe-episode-group'],
+      ['指定季', 'mp-subscribe-season'],
+      ['自定义识别词', 'mp-subscribe-custom-words'],
+    ] as const) {
+      const input = screen.getByLabelText(label)
+      expect(input).toHaveAttribute('autocomplete', 'off')
+      expect(input).toHaveAttribute('name', expectedName)
+    }
+
+    // 5. 保存时清洗后的 sites / filter_groups / trimmed 枚举干净落盘
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce())
+    const saved = updated.mock.calls[0][0] as Subscribe
+    expect(saved.sites).toEqual([1, 5])
+    expect(saved.filter_groups).toEqual(['高优先级', '已删规则组'])
+    expect(saved.resolution).toBe('4K|2160p|x2160')
+    expect(saved.quality).toBe('BDRip')
+    expect(saved.effect).toBe('HDRVivid')
+    expect(saved.downloader).toBe('deleted-qb')
+  })
+
+  it('guards loadEpisodeGroups against stale responses when switching subscriptions and forces best_version_full=false for movie default config', async () => {
+    let releaseFirstGroups!: () => void
+    const firstGroupsGate = new Promise<void>(resolve => {
+      releaseFirstGroups = resolve
+    })
+    const firstSub = createSubscribe({ id: 930, name: '旧剧A', season: 1, tmdbid: 9300, type: '电视剧' })
+    const secondSub = createSubscribe({ id: 931, name: '新剧B', season: 1, tmdbid: 9310, type: '电视剧' })
+    const savedMovieDefault = vi.fn()
+
+    useDialogOptions({ tmdbId: 9300 })
+    server.use(
+      subscribeDetailsHandler(930, firstSub),
+      subscribeDetailsHandler(931, secondSub),
+      http.get(subscribeApiUrls.episodeGroups(9300), async () => {
+        await firstGroupsGate
+        return HttpResponse.json([{ episode_count: 24, group_count: 2, id: 'stale-eg', name: '旧剧过期剧集组' }])
+      }),
+      http.get(subscribeApiUrls.episodeGroups(9310), () =>
+        HttpResponse.json([{ episode_count: 12, group_count: 1, id: 'fresh-eg', name: '新剧正确剧集组' }]),
+      ),
+      defaultSubscribeConfigHandler('电影', {
+        best_version: true,
+        best_version_full: true,
+        sites: ['1' as unknown as number, null as unknown as number],
+        filter_groups: [' 规则A ', ''],
+      }),
+      saveDefaultSubscribeConfigHandler('电影', { success: true }, 200, savedMovieDefault),
+    )
+
+    const user = userEvent.setup()
+    const { rerender } = await renderDialog({ subid: 930 })
+    await screen.findByText('旧剧A S01')
+
+    // 切到新剧B，先让新剧B剧集组加载完成，再释放旧剧A延迟响应
+    await rerender({ modelValue: true, subid: 931, default: false })
+    await screen.findByText('新剧B S01')
+    releaseFirstGroups()
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    await user.click(screen.getByLabelText('指定剧集组'))
+    expect(await screen.findByText('新剧正确剧集组')).toBeInTheDocument()
+    expect(screen.queryByText('旧剧过期剧集组')).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    // 切换到电影默认配置：历史 best_version_full=true 在保存时强制置为 false，且清洗脏数组
+    await rerender({ modelValue: true, subid: undefined, default: true, type: '电影' })
+    await waitFor(() => expect(screen.getByLabelText('洗版')).toBeChecked())
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(savedMovieDefault).toHaveBeenCalledOnce())
+    expect(savedMovieDefault.mock.calls[0][0]).toMatchObject({
+      best_version: true,
+      best_version_full: false,
+      filter_groups: ['规则A'],
+      sites: [1],
+    })
+  })
 })

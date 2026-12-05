@@ -213,42 +213,63 @@ async function openDB(): Promise<IDBDatabase> {
 }
 
 async function get(key: string, storeName: string = 'badge'): Promise<any> {
+  let db: IDBDatabase | null = null
   try {
-    const db = await openDB()
-    return new Promise((resolve, reject) => {
-      if (!db.objectStoreNames.contains(storeName)) {
+    db = await openDB()
+    const database = db
+    return await new Promise((resolve, reject) => {
+      if (!database.objectStoreNames.contains(storeName)) {
         resolve(null)
         return
       }
-      const tx = db.transaction([storeName], 'readonly')
+      const tx = database.transaction([storeName], 'readonly')
       const store = tx.objectStore(storeName)
       const request = store.get(key)
       request.onerror = () => reject(request.error)
       request.onsuccess = () => resolve(request.result)
     })
-  } catch (e) {
+  } catch {
     return null
+  } finally {
+    db?.close()
   }
 }
 
 async function set(key: string, value: any, storeName: string = 'badge'): Promise<void> {
+  let db: IDBDatabase | null = null
   try {
-    const db = await openDB()
-    return new Promise((resolve, reject) => {
-      if (!db.objectStoreNames.contains(storeName)) {
+    db = await openDB()
+    const database = db
+    await new Promise<void>((resolve, reject) => {
+      if (!database.objectStoreNames.contains(storeName)) {
         console.warn(`Store ${storeName} not found`)
         resolve()
         return
       }
-      const tx = db.transaction([storeName], 'readwrite')
+      const tx = database.transaction([storeName], 'readwrite')
       const store = tx.objectStore(storeName)
       store.put(value, key)
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'))
     })
   } catch (e) {
     console.error(`[SW] Failed to set IndexedDB key "${key}" in store "${storeName}":`, e)
+  } finally {
+    db?.close()
   }
+}
+
+// 串行化未读计数读写，避免并发 push/clear/update 产生丢失更新竞态
+let unreadMutationChain: Promise<unknown> = Promise.resolve()
+
+function enqueueUnreadMutation<T>(task: () => Promise<T>): Promise<T> {
+  const next = unreadMutationChain.then(task, task)
+  unreadMutationChain = next.then(
+    () => undefined,
+    () => undefined,
+  )
+  return next
 }
 
 async function getStoredUnreadCount(): Promise<number> {
@@ -407,7 +428,7 @@ self.addEventListener('push', function (event) {
     }
 
     event.waitUntil(
-      (async () => {
+      enqueueUnreadMutation(async () => {
         const currentCount = await getStoredUnreadCount()
         const newCount = currentCount + 1
         await setStoredUnreadCount(newCount)
@@ -416,9 +437,9 @@ self.addEventListener('push', function (event) {
           updateBadge(newCount),
           broadcastUnreadCount(newCount),
         ])
-      })(),
+      }),
     )
-  } catch (e) {
+  } catch {
     // 忽略错误
   }
 })
@@ -426,17 +447,25 @@ self.addEventListener('push', function (event) {
 // 监听通知点击
 self.addEventListener('notificationclick', function (event) {
   const info = event.notification
+  // 无论点击关闭还是打开目标页面，均先关闭通知，防止系统通知栏残留
+  info.close()
   if (event.action === 'close') {
-    info.close()
-  } else if (info.data?.url) {
-    event.waitUntil(self.clients.openWindow(info.data?.url))
+    return
+  }
+  const targetUrl = typeof info.data?.url === 'string' ? info.data.url.trim() : ''
+  if (
+    targetUrl &&
+    (/^https?:\/\//i.test(targetUrl) ||
+      (targetUrl.startsWith('/') && !targetUrl.startsWith('//') && !targetUrl.startsWith('/\\')))
+  ) {
+    event.waitUntil(self.clients.openWindow(targetUrl))
   }
 })
 
 // 监听消息
 self.addEventListener('message', function (event) {
   if (event.data && event.data.type === 'CLEAR_BADGE') {
-    clearBadge()
+    enqueueUnreadMutation(() => clearBadge())
       .then(() => {
         event.ports[0]?.postMessage({ success: true })
       })
@@ -445,9 +474,11 @@ self.addEventListener('message', function (event) {
       })
   } else if (event.data && event.data.type === 'UPDATE_BADGE') {
     const count = event.data.count || 0
-    setStoredUnreadCount(count)
-      .then(() => updateBadge(count))
-      .then(() => broadcastUnreadCount(count))
+    enqueueUnreadMutation(async () => {
+      await setStoredUnreadCount(count)
+      await updateBadge(count)
+      await broadcastUnreadCount(count)
+    })
       .then(() => {
         event.ports[0]?.postMessage({ success: true })
       })

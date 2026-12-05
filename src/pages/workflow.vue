@@ -3,31 +3,60 @@ import WorkflowListView from '@/views/workflow/WorkflowListView.vue'
 import WorkflowShareView from '@/views/workflow/WorkflowShareView.vue'
 import { useI18n } from '@/composables/useChineseText'
 import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
+import { useTabWindowMotion } from '@/composables/useTabWindowMotion'
 import { getWorkflowTabs } from '@/router/i18n-menu'
 
 // 国际化
 const { t } = useI18n()
 
 const route = useRoute()
+const ownerRoutePath = route.path || '/workflow'
+const isPageActive = ref(true)
 
 const activeTab = ref((route.query.tab as string) || 'list')
 const workflowListViewRef = ref<InstanceType<typeof WorkflowListView> | null>(null)
+
+function isCurrentWorkflowRoute() {
+  return isPageActive.value && route.path === ownerRoutePath
+}
 
 // 获取标签页
 const workflowTabs = computed(() => {
   return getWorkflowTabs(t)
 })
+const { windowMotionClasses } = useTabWindowMotion(
+  activeTab,
+  computed(() => workflowTabs.value.map(item => item.tab)),
+)
 
 function refreshWorkflowList() {
   workflowListViewRef.value?.refresh()
 }
 
+function syncTabFromRouteQuery() {
+  const nextTab = route.query.tab
+  if (typeof nextTab === 'string' && workflowTabs.value.some(item => item.tab === nextTab)) {
+    activeTab.value = nextTab
+  }
+}
+
+onActivated(() => {
+  isPageActive.value = true
+  if (isCurrentWorkflowRoute()) {
+    syncTabFromRouteQuery()
+  }
+})
+
+onDeactivated(() => {
+  isPageActive.value = false
+})
+
 watch(
   () => route.query.tab,
-  nextTab => {
-    if (typeof nextTab === 'string' && workflowTabs.value.some(item => item.tab === nextTab)) {
-      activeTab.value = nextTab
-    }
+  () => {
+    // KeepAlive 后台缓存实例不响应他页的同名 ?tab=（如 /subscribe/tv?tab=share），防止后台误切页签
+    if (!isCurrentWorkflowRoute()) return
+    syncTabFromRouteQuery()
   },
 )
 
@@ -99,13 +128,18 @@ onMounted(() => {
 
 <template>
   <div>
-    <VWindow v-model="activeTab" class="disable-tab-transition content-window" :touch="false">
-      <VWindowItem value="list">
+    <VWindow
+      v-model="activeTab"
+      class="disable-tab-transition content-window"
+      :class="windowMotionClasses"
+      :touch="false"
+    >
+      <VWindowItem value="list" :transition="false" :reverse-transition="false">
         <div>
           <WorkflowListView ref="workflowListViewRef" />
         </div>
       </VWindowItem>
-      <VWindowItem value="share">
+      <VWindowItem value="share" :transition="false" :reverse-transition="false">
         <div>
           <WorkflowShareView @update="refreshWorkflowList" />
         </div>

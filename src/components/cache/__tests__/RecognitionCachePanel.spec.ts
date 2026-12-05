@@ -168,4 +168,53 @@ describe('RecognitionCachePanel shared recognition statistics', () => {
     await fireEvent.click(screen.getByRole('button', { name: /删除选中/ }))
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('删除缓存项失败'))
   })
+
+  it('清空搜索框传 null 不崩溃，批量删除部分 reject 时仍刷新列表并保留失败项', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280, writable: true })
+    window.dispatchEvent(new Event('resize'))
+    let loadCount = 0
+    mocks.apiGet.mockImplementation(() => {
+      loadCount += 1
+      return Promise.resolve({
+        data: {
+          count: loadCount === 1 ? 2 : 1,
+          recognized: loadCount === 1 ? 2 : 1,
+          unrecognized: 0,
+          data:
+            loadCount === 1
+              ? [
+                  { key: 'k-ok', title: 'Alpha Movie', year: '2024', media_type: 'movie', tmdb_id: 100 },
+                  { key: 'k-fail', title: 'Beta Movie', year: '2024', media_type: 'movie', tmdb_id: 101 },
+                ]
+              : [{ key: 'k-fail', title: 'Beta Movie', year: '2024', media_type: 'movie', tmdb_id: 101 }],
+        },
+      })
+    })
+    mocks.apiDelete.mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new Error('network timeout'))
+
+    const { container } = await renderRecognitionCachePanel()
+    expect(await screen.findByText('Alpha Movie')).toBeInTheDocument()
+
+    // 模拟 clearable 搜索框置空（触发 clear 按钮将 modelValue 置为 null）
+    const searchInput = screen.getAllByRole('textbox')[0]
+    await fireEvent.update(searchInput, 'Alpha')
+    expect(screen.queryByText('Beta Movie')).not.toBeInTheDocument()
+    const clearBtn = container.querySelector('.v-field__clearable button, .v-field__clearable i, [aria-label*="Clear"]')
+    if (clearBtn) {
+      await fireEvent.click(clearBtn)
+    } else {
+      await fireEvent.update(searchInput, '')
+    }
+    expect(await screen.findByText('Beta Movie')).toBeInTheDocument()
+
+    // 全选两项并批量删除：1 项成功，1 项 reject，Promise.allSettled 兜底后始终重新加载
+    const checkboxes = container.querySelectorAll('input[type="checkbox"]')
+    await fireEvent.click(checkboxes[0])
+    await fireEvent.click(screen.getByRole('button', { name: /删除选中/ }))
+
+    await waitFor(() => expect(loadCount).toBe(2))
+    expect(mocks.toastError).toHaveBeenCalledWith('删除缓存项失败')
+    expect(screen.queryByText('Alpha Movie')).not.toBeInTheDocument()
+    expect(screen.getByText('Beta Movie')).toBeInTheDocument()
+  })
 })

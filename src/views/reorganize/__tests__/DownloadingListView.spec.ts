@@ -220,11 +220,91 @@ describe('DownloadingListView loading and listing', () => {
     expect(screen.queryByTestId('loading-banner')).not.toBeInTheDocument()
   })
 
-  it('does not misrepresent an HTTP failure as a successful empty snapshot', async () => {
+  it('does not misrepresent an HTTP failure as a successful empty snapshot and supports retry', async () => {
     await renderList({}, { status: 503 })
 
-    await waitFor(() => expect(console.error).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByTestId('downloading-load-error')).toBeInTheDocument())
     expect(screen.queryByTestId('no-data')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('loading-banner')).not.toBeInTheDocument()
+
+    // 切回 200 并点击重试按钮后应恢复列表展示
+    server.use(downloadingListHandler(() => [downloading('recovered-1', 'Recovered Task')], 200))
+    await fireEvent.click(screen.getByRole('button', { name: /重试/ }))
+    expect(await screen.findByText('Recovered Task|primary')).toBeInTheDocument()
+    expect(screen.queryByTestId('downloading-load-error')).not.toBeInTheDocument()
+  })
+
+  it('prevents an in-flight poll response from resurrecting an optimistically removed task', async () => {
+    let callIndex = 0
+    let resolveInFlightPoll: ((value: DownloadingInfo[]) => void) | undefined
+
+    await renderList(
+      { name: 'qb-race' },
+      {
+        response: () => {
+          callIndex += 1
+          if (callIndex === 1) {
+            return [downloading('hash-a', 'Task A'), downloading('hash-b', 'Task B')]
+          }
+          if (callIndex === 2) {
+            return new Promise<DownloadingInfo[]>(resolve => {
+              resolveInFlightPoll = resolve
+            })
+          }
+          return [downloading('hash-b', 'Task B')]
+        },
+      },
+    )
+
+    expect(await screen.findByText('Task A|qb-race')).toBeInTheDocument()
+    expect(screen.getByText('Task B|qb-race')).toBeInTheDocument()
+
+    // 发起第 2 次后台轮询（尚未返回），在途期间用户乐观删除 Task A
+    const inflightPromise = runRegisteredRefreshes()
+    await waitFor(() => expect(resolveInFlightPoll).toBeTypeOf('function'))
+
+    await fireEvent.click(screen.getByRole('button', { name: 'remove-hash-a' }))
+    expect(screen.queryByText('Task A|qb-race')).not.toBeInTheDocument()
+
+    // 在途旧轮询返回仍含 Task A 的快照，不应把 Task A 写回页面
+    resolveInFlightPoll?.([downloading('hash-a', 'Task A'), downloading('hash-b', 'Task B')])
+    await inflightPromise
+    expect(screen.queryByText('Task A|qb-race')).not.toBeInTheDocument()
+    expect(screen.getByText('Task B|qb-race')).toBeInTheDocument()
+
+    // 下一轮轮询返回真实已删除后的快照，正常刷新
+    await runRegisteredRefreshes()
+    expect(screen.queryByText('Task A|qb-race')).not.toBeInTheDocument()
+    expect(screen.getByText('Task B|qb-race')).toBeInTheDocument()
+  })
+
+  it('restores a task when a subsequent authoritative poll still contains the hash (delete failed or re-added)', async () => {
+    let serverSnapshot: DownloadingInfo[] = [downloading('hash-x', 'Task X'), downloading('hash-y', 'Task Y')]
+
+    await renderList(
+      { name: 'qb-readd' },
+      {
+        response: () => serverSnapshot,
+      },
+    )
+
+    expect(await screen.findByText('Task X|qb-readd')).toBeInTheDocument()
+
+    // 本地乐观移除 Task X
+    await fireEvent.click(screen.getByRole('button', { name: 'remove-hash-x' }))
+    expect(screen.queryByText('Task X|qb-readd')).not.toBeInTheDocument()
+
+    // 下一轮权威轮询（发起于删除之后）仍包含 hash-x（如后端删种失败或用户重下同一 hash）
+    await runRegisteredRefreshes()
+    expect(await screen.findByText('Task X|qb-readd')).toBeInTheDocument()
+    expect(screen.getByText('Task Y|qb-readd')).toBeInTheDocument()
+
+    // 再次真实移除并服务端同步消失后正常消失
+    await fireEvent.click(screen.getByRole('button', { name: 'remove-hash-x' }))
+    serverSnapshot = [downloading('hash-y', 'Task Y')]
+    await runRegisteredRefreshes()
+    expect(screen.queryByText('Task X|qb-readd')).not.toBeInTheDocument()
+    expect(screen.getByText('Task Y|qb-readd')).toBeInTheDocument()
   })
 })
 

@@ -48,8 +48,10 @@ const BACKGROUND_TASK_RUNNING_ICON = 'mdi-loading'
 
 // 将正在运行的服务和整理队列排在前面，再补充最近即将执行的定时任务。
 const backgroundTasks = computed<BackgroundTaskItem[]>(() => {
-  const runningSchedulers = schedulerList.value.filter(isScheduleRunning)
-  const waitingSchedulers = schedulerList.value.filter(item => !isScheduleRunning(item))
+  const safeSchedulers = Array.isArray(schedulerList.value) ? schedulerList.value.filter(Boolean) : []
+  const safeQueue = Array.isArray(transferQueue.value) ? transferQueue.value.filter(Boolean) : []
+  const runningSchedulers = safeSchedulers.filter(isScheduleRunning)
+  const waitingSchedulers = safeSchedulers.filter(item => !isScheduleRunning(item))
   const schedulerTasks = [...runningSchedulers, ...waitingSchedulers].map(item => {
     const isRunning = isScheduleRunning(item)
     const visual = getSchedulerVisual(item)
@@ -65,11 +67,11 @@ const backgroundTasks = computed<BackgroundTaskItem[]>(() => {
       progress: isRunning ? getScheduleProgressValue(item) : undefined,
     }
   })
-  const transferTasks = transferQueue.value.map((item, index) => {
-    const tasks = item.tasks ?? []
-    const completed = tasks.filter(task => task.state === 'completed').length
+  const transferTasks = safeQueue.map((item, index) => {
+    const tasks = Array.isArray(item.tasks) ? item.tasks : []
+    const completed = tasks.filter(task => task?.state === 'completed').length
     const progress = tasks.length ? Math.round((completed / tasks.length) * 100) : 0
-    const isRunning = tasks.some(task => task.state === 'running')
+    const isRunning = tasks.some(task => task?.state === 'running')
 
     return {
       id: `transfer-${item.media?.tmdb_id ?? index}-${item.season ?? ''}`,
@@ -92,8 +94,8 @@ async function loadSchedulerList() {
   }
   try {
     const [schedulers, queue] = await Promise.all([api.get('dashboard/schedule'), api.get('transfer/queue')])
-    schedulerList.value = schedulers as unknown as ScheduleInfo[]
-    transferQueue.value = queue as unknown as TransferQueue[]
+    schedulerList.value = Array.isArray(schedulers) ? (schedulers as unknown as ScheduleInfo[]) : []
+    transferQueue.value = Array.isArray(queue) ? (queue as unknown as TransferQueue[]) : []
   } catch (e) {
     console.log(e)
   }

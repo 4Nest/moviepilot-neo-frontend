@@ -137,4 +137,16 @@ describe('AccountSettingRule', () => {
       expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/TorrentsPriority', [])
     })
   })
+
+  it('rejects malformed import arrays containing null entries without throwing TypeError', async () => {
+    await renderWithProviders(AccountSettingRule)
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/CustomFilterRules'))
+
+    const moreBtns = screen.getAllByRole('button', { name: '更多操作' })
+    await fireEvent.click(moreBtns[0])
+    await fireEvent.click(await screen.findByText('导入'))
+
+    expect(() => mocks.importSaveHandler!('custom', { value: '[null]' })).not.toThrow()
+    expect(mocks.toastError).toHaveBeenCalled()
+  })
 })

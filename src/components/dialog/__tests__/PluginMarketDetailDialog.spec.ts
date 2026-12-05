@@ -353,7 +353,7 @@ describe('PluginMarketDetailDialog', () => {
     await fireEvent.contextMenu(screen.getByTestId('plugin-image'))
     await fireEvent.click(await screen.findByText('MoviePilot'))
 
-    expect(open).toHaveBeenCalledWith('https://github.com/example/plugins', '_blank')
+    expect(open).toHaveBeenCalledWith('https://github.com/example/plugins', '_blank', 'noopener,noreferrer')
   })
 
   it('reports rating business and HTTP failures with stable feedback', async () => {

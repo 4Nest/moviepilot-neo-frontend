@@ -429,4 +429,31 @@ describe('subscribe page', () => {
     expect(screen.getByRole('button', { name: '批量暂停' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '批量删除' })).toBeDisabled()
   })
+
+  it('ignores cross-route query changes from other pages to prevent KeepAlive state crosstalk', async () => {
+    const { router } = await renderSubscribe({
+      initialRoute: '/subscribe/movie?id=42',
+      subType: '电影',
+    })
+    const header = getHeaderConfig()
+    expect(header.modelValue.value).toBe('mysub')
+    expect(getListOutput('list subscription id')).toHaveTextContent('42')
+
+    // 模拟切到其他携带 tab/id 的页面（如电视剧订阅页或插件页），后台电影订阅实例不应被篡改状态
+    await router.push('/subscribe/tv?tab=share&id=999')
+    await nextTick()
+    expect(header.modelValue.value).toBe('mysub')
+    expect(getListOutput('list subscription id')).toHaveTextContent('42')
+
+    await router.push('/plugins?id=DemoPlugin')
+    await nextTick()
+    expect(header.modelValue.value).toBe('mysub')
+    expect(getListOutput('list subscription id')).toHaveTextContent('42')
+
+    // 回到本页面并携带新的有效 query 时恢复正常同步
+    await router.push('/subscribe/movie?tab=share&id=77')
+    await nextTick()
+    await waitFor(() => expect(getListOutput('list subscription id')).toHaveTextContent('77'))
+    expect(header.modelValue.value).toBe('mysub')
+  })
 })

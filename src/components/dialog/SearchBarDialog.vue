@@ -43,8 +43,26 @@ const allSites = ref<Site[]>([])
 
 // 定义事件
 const emit = defineEmits(['close', 'update:modelValue'])
-// 防止同一软键盘动作通过键盘事件和表单提交重复导航。
+// 防止同一软键盘动作通过键盘事件和表单提交重复导航（短时防重，禁止关闭下拉时永久加锁）。
 let searchSubmissionLocked = false
+let searchSubmissionUnlockTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearSearchSubmissionLock() {
+  searchSubmissionLocked = false
+  if (searchSubmissionUnlockTimer !== null) {
+    clearTimeout(searchSubmissionUnlockTimer)
+    searchSubmissionUnlockTimer = null
+  }
+}
+
+function lockSearchSubmissionBriefly() {
+  clearSearchSubmissionLock()
+  searchSubmissionLocked = true
+  searchSubmissionUnlockTimer = setTimeout(() => {
+    searchSubmissionUnlockTimer = null
+    searchSubmissionLocked = false
+  }, 150)
+}
 
 // 对话框状态的本地计算属性
 const dialog = computed({
@@ -71,6 +89,7 @@ const searchOverlayProps = computed(() =>
 
 // 搜索词
 const searchWord = ref<string | null>(null)
+const trimmedSearchWord = computed(() => (searchWord.value ?? '').trim())
 
 type MediaSearchSource = 'themoviedb' | 'douban' | 'bangumi' | 'anilist'
 type MediaSearchType = 'media' | 'collection' | 'person'
@@ -165,21 +184,39 @@ const metaKey = computed(() => (isMac() ? '⌘+K' : 'Ctrl+K'))
 
 /** 将有效关键词保存到近期搜索记录。 */
 function saveRecentSearches(keyword: string) {
-  if (!keyword) return
-  if (recentSearches.value.includes(keyword)) return
-  recentSearches.value.unshift(keyword)
+  const normalized = keyword.trim()
+  if (!normalized) return
+  if (recentSearches.value.includes(normalized)) return
+  recentSearches.value.unshift(normalized)
+  if (recentSearches.value.length > 5) {
+    recentSearches.value = recentSearches.value.slice(0, 5)
+  }
   localStorage.setItem('MP_RecentSearches', JSON.stringify(recentSearches.value))
 }
 
 /** 从本地存储加载并裁剪近期搜索记录。 */
 function loadRecentSearches() {
   const recentSearchesStr = localStorage.getItem('MP_RecentSearches')
-  if (recentSearchesStr) {
-    recentSearches.value = JSON.parse(recentSearchesStr)
-    // 只保留最近的 5 条
-    if (recentSearches.value.length > 5) {
-      recentSearches.value = recentSearches.value.slice(0, 5)
+  if (!recentSearchesStr) {
+    recentSearches.value = []
+    return
+  }
+  try {
+    const parsed = JSON.parse(recentSearchesStr)
+    if (!Array.isArray(parsed)) {
+      recentSearches.value = []
+      localStorage.removeItem('MP_RecentSearches')
+      return
     }
+    recentSearches.value = parsed
+      .filter((item): item is string => typeof item === 'string')
+      .map(item => item.trim())
+      .filter(Boolean)
+      .slice(0, 5)
+  } catch (error) {
+    console.warn('读取近期搜索记录失败:', error)
+    recentSearches.value = []
+    localStorage.removeItem('MP_RecentSearches')
   }
 }
 
@@ -218,8 +255,8 @@ function getMenus(): NavMenu[] {
 
 // 匹配的菜单列表
 const matchedMenuItems = computed(() => {
-  if (!searchWord.value) return []
-  const lowerWord = (searchWord.value as string).toLowerCase()
+  if (!trimmedSearchWord.value) return []
+  const lowerWord = trimmedSearchWord.value.toLowerCase()
   // 根据搜索词过滤菜单
   return getMenus().filter(
     item =>
@@ -234,11 +271,12 @@ const pluginItems = ref<Plugin[]>([])
 /** 加载已安装插件，供搜索结果匹配。 */
 async function fetchInstalledPlugins() {
   try {
-    pluginItems.value = await api.get('plugin/', {
+    const data = await api.get('plugin/', {
       params: {
         state: 'installed',
       },
     })
+    pluginItems.value = Array.isArray(data) ? (data as Plugin[]) : []
   } catch (error) {
     console.error(error)
   }
@@ -246,8 +284,8 @@ async function fetchInstalledPlugins() {
 
 // 匹配的插件列表
 const matchedPluginItems = computed(() => {
-  if (!searchWord.value) return []
-  const lowerWord = (searchWord.value as string).toLowerCase()
+  if (!trimmedSearchWord.value) return []
+  const lowerWord = trimmedSearchWord.value.toLowerCase()
   return pluginItems.value.filter((item: Plugin) => {
     if (!item.plugin_name && !item.plugin_desc) return false
     return item.plugin_name?.toLowerCase().includes(lowerWord) || item.plugin_desc?.toLowerCase().includes(lowerWord)
@@ -257,7 +295,8 @@ const matchedPluginItems = computed(() => {
 /** 加载订阅列表，供搜索结果匹配。 */
 async function fetchSubscribes() {
   try {
-    SubscribeItems.value = await api.get('subscribe/')
+    const data = await api.get('subscribe/')
+    SubscribeItems.value = Array.isArray(data) ? (data as Subscribe[]) : []
   } catch (error) {
     console.error(error)
   }
@@ -267,7 +306,7 @@ async function fetchSubscribes() {
 const loadUserSitePreferences = async () => {
   try {
     const result = await api.get('system/setting/public/IndexerSites')
-    if (result && result.data && result.data.value) {
+    if (result && result.data && Array.isArray(result.data.value)) {
       selectedSites.value = result.data.value
       return
     }
@@ -279,9 +318,9 @@ const loadUserSitePreferences = async () => {
 /** 查询所有启用站点，并初始化默认选择。 */
 async function queryAllSites() {
   try {
-    const data: Site[] = await api.get('site/')
+    const data = await api.get('site/')
     // 过滤站点，只有启用的站点才显示
-    allSites.value = data.filter(item => item.is_active)
+    allSites.value = Array.isArray(data) ? (data as Site[]).filter(item => item.is_active) : []
     // 如果没有选择任何站点并且有可用站点，才默认选择全部
     if (selectedSites.value.length === 0 && allSites.value.length > 0) {
       selectedSites.value = allSites.value.map((site: Site) => site.id)
@@ -291,15 +330,16 @@ async function queryAllSites() {
   }
 }
 
-/** 打开站点选择对话框。 */
+/** 打开站点选择对话框（先收起底层搜索下拉/弹窗，避免弹窗关闭后残留背景浮层）。 */
 const openSiteDialog = () => {
+  dialog.value = false
   chooseSiteDialog.value = true
 }
 
 // 匹配的订阅列表
 const matchedSubscribeItems = computed(() => {
-  if (!searchWord.value) return []
-  const lowerWord = (searchWord.value as string).toLowerCase()
+  if (!trimmedSearchWord.value) return []
+  const lowerWord = trimmedSearchWord.value.toLowerCase()
   return SubscribeItems.value.filter((item: Subscribe) => Boolean(item.name?.toLowerCase().includes(lowerWord)))
 })
 
@@ -321,7 +361,8 @@ function searchTorrent() {
 
 /** 执行站点资源搜索跳转，非弹窗入口时同步读取本地记忆的站点与规则选择。 */
 function performSearchTorrent(fromDialog: boolean) {
-  if (!searchWord.value) return
+  const keyword = trimmedSearchWord.value
+  if (!keyword) return
   let targetSites = selectedSites.value
   let targetRuleGroups = selectedRuleGroups.value
   if (!fromDialog) {
@@ -338,12 +379,12 @@ function performSearchTorrent(fromDialog: boolean) {
     }
   }
   // 记录搜索词
-  saveRecentSearches(searchWord.value)
+  saveRecentSearches(keyword)
   // 跳转到搜索页面
   router.push({
     path: '/resource',
     query: {
-      keyword: searchWord.value,
+      keyword,
       area: 'title',
       sites: targetSites.join(','),
       ...(targetRuleGroups ? { rule_groups: targetRuleGroups } : {}),
@@ -355,7 +396,7 @@ function performSearchTorrent(fromDialog: boolean) {
 /** 从原生输入框读取最新值，覆盖 IME 提交早于 v-model input 的时序。 */
 function syncSearchWord(event?: Event): string {
   const input = event?.target instanceof HTMLInputElement ? event.target : searchWordInput.value
-  const keyword = input?.value.trim() || searchWord.value?.trim() || ''
+  const keyword = (input ? input.value : (searchWord.value ?? '')).trim()
   if (searchWord.value !== keyword) searchWord.value = keyword
   return keyword
 }
@@ -377,7 +418,7 @@ function requestSearchSubmit(event: Event) {
 function searchMedia(searchType: MediaSearchType, event?: Event) {
   const keyword = syncSearchWord(event)
   if (!keyword || searchSubmissionLocked) return
-  searchSubmissionLocked = true
+  lockSearchSubmissionBriefly()
   saveRecentSearches(keyword)
   router.push({
     path: '/browse/media/search',
@@ -392,12 +433,13 @@ function searchMedia(searchType: MediaSearchType, event?: Event) {
 
 /** 跳转到包含当前关键词的历史记录页。 */
 function searchHistory() {
-  if (!searchWord.value) return
-  saveRecentSearches(searchWord.value)
+  const keyword = trimmedSearchWord.value
+  if (!keyword) return
+  saveRecentSearches(keyword)
   router.push({
     path: '/history',
     query: {
-      search: searchWord.value,
+      search: keyword,
     },
   })
   closeSearch()
@@ -405,12 +447,13 @@ function searchHistory() {
 
 /** 跳转到包含当前关键词的订阅分享页。 */
 function searchSubscribeShares() {
-  if (!searchWord.value) return
-  saveRecentSearches(searchWord.value)
+  const keyword = trimmedSearchWord.value
+  if (!keyword) return
+  saveRecentSearches(keyword)
   router.push({
     path: '/subscribe-share',
     query: {
-      keyword: searchWord.value,
+      keyword,
     },
   })
   closeSearch()
@@ -465,10 +508,13 @@ function focusSearchInput() {
   searchWordInput.value?.focus()
 }
 
+watch(searchWord, () => {
+  clearSearchSubmissionLock()
+})
+
 watch(dialog, async isOpen => {
-  searchSubmissionLocked = !isOpen
   if (!isOpen) return
-  searchSubmissionLocked = false
+  clearSearchSubmissionLock()
   await nextTick()
   focusSearchInput()
 })
@@ -491,7 +537,7 @@ function nativePanel(): NativePanelSource {
             icon: 'search',
             primary: true,
             invoke: () => {
-              searchSubmissionLocked = false
+              clearSearchSubmissionLock()
               searchMedia(action.type)
             },
           },
@@ -548,7 +594,7 @@ function nativePanel(): NativePanelSource {
     search: { text: keyword, placeholder: t('dialog.searchBar.searchPlaceholder') },
     emptyText: t('dialog.searchBar.emptySearchHint'),
     onQuery: value => {
-      searchSubmissionLocked = false
+      clearSearchSubmissionLock()
       searchWord.value = value
     },
     sections: [
@@ -619,6 +665,10 @@ onMounted(() => {
     queryAllSites()
   }
 })
+
+onUnmounted(() => {
+  clearSearchSubmissionLock()
+})
 </script>
 <template>
   <component :is="searchOverlay" v-model="dialog" v-bind="searchOverlayProps">
@@ -647,6 +697,7 @@ onMounted(() => {
             class="search-native-input"
             :aria-label="t('dialog.searchBar.searchPlaceholder')"
             :placeholder="t('dialog.searchBar.searchPlaceholder')"
+            @input="clearSearchSubmissionLock"
             @keydown.enter="requestSearchSubmit"
             @keyup.enter="requestSearchSubmit"
             @beforeinput="requestSearchSubmit"
@@ -674,6 +725,7 @@ onMounted(() => {
             class="search-native-input"
             :aria-label="t('dialog.searchBar.searchPlaceholder')"
             :placeholder="t('dialog.searchBar.searchPlaceholder')"
+            @input="clearSearchSubmissionLock"
             @keydown.enter="requestSearchSubmit"
             @keyup.enter="requestSearchSubmit"
             @beforeinput="requestSearchSubmit"
@@ -690,7 +742,7 @@ onMounted(() => {
       <!-- 主内容区域 -->
       <div class="search-content">
         <!-- 有搜索词时显示搜索入口和匹配结果 -->
-        <VList lines="two" v-if="searchWord" class="search-list pa-0 py-1.5">
+        <VList lines="two" v-if="trimmedSearchWord" class="search-list pa-0 py-1.5">
           <!-- 媒体搜索入口 -->
           <VListSubheader class="font-weight-medium text-uppercase px-4 search-subheader">
             {{ t('common.media') }}
@@ -713,7 +765,7 @@ onMounted(() => {
               {{ action.title }}
             </VListItemTitle>
             <VListItemSubtitle class="text-caption text-medium-emphasis">
-              {{ t('common.search') }} <span class="primary-text font-weight-medium">{{ searchWord }}</span>
+              {{ t('common.search') }} <span class="primary-text font-weight-medium">{{ trimmedSearchWord }}</span>
               {{ action.description }}
             </VListItemSubtitle>
             <template v-if="mediaSearchSourceOptions[action.type].length > 1" #append>
@@ -760,7 +812,7 @@ onMounted(() => {
             </template>
             <VListItemTitle class="font-weight-medium text-body-2">{{ t('subscribe.searchShares') }}</VListItemTitle>
             <VListItemSubtitle class="text-caption text-medium-emphasis">
-              {{ t('common.search') }} <span class="primary-text font-weight-medium">{{ searchWord }}</span>
+              {{ t('common.search') }} <span class="primary-text font-weight-medium">{{ trimmedSearchWord }}</span>
               {{ t('dialog.searchBar.subscribeShareSearch') }}
             </VListItemSubtitle>
           </VListItem>
@@ -779,7 +831,7 @@ onMounted(() => {
             </template>
             <VListItemTitle class="font-weight-medium text-body-2">{{ t('navItems.history') }}</VListItemTitle>
             <VListItemSubtitle class="text-caption text-medium-emphasis">
-              {{ t('common.search') }} <span class="primary-text font-weight-medium">{{ searchWord }}</span>
+              {{ t('common.search') }} <span class="primary-text font-weight-medium">{{ trimmedSearchWord }}</span>
               {{ t('dialog.searchBar.historySearch') }}
             </VListItemSubtitle>
           </VListItem>
@@ -891,7 +943,7 @@ onMounted(() => {
                 t('dialog.searchBar.searchInSites')
               }}</VListItemTitle>
               <VListItemSubtitle class="text-caption text-medium-emphasis">
-                {{ t('common.search') }} <span class="primary-text font-weight-medium">{{ searchWord }}</span>
+                {{ t('common.search') }} <span class="primary-text font-weight-medium">{{ trimmedSearchWord }}</span>
                 {{ t('dialog.searchBar.relatedResources') }}
               </VListItemSubtitle>
               <template #append>
@@ -906,7 +958,7 @@ onMounted(() => {
         <!-- 无搜索词时显示空状态 -->
         <div v-else class="search-empty-state">
           <!-- 有最近搜索 -->
-          <div v-if="!searchWord && recentSearches.length > 0" class="recent-searches-section">
+          <div v-if="!trimmedSearchWord && recentSearches.length > 0" class="recent-searches-section">
             <div class="text-body-2 font-weight-medium text-medium-emphasis mb-3">
               {{ t('dialog.searchBar.recentSearches') }}
             </div>
@@ -975,20 +1027,23 @@ onMounted(() => {
 }
 
 .search-desktop-activator .search-input-wrapper {
-  border: 1px solid transparent;
+  border: 1px solid var(--mp-border-subtle);
   border-radius: 9px;
-  background-color: var(--mp-surface-recessed);
-  block-size: 32px;
+  background-color: var(--mp-field-bg);
+  block-size: 34px;
+  box-shadow: var(--mp-field-inset-shadow);
   padding-inline: 10px;
 }
 
 .search-desktop-activator .search-input-wrapper:hover {
-  background-color: var(--mp-tile-hover-bg);
+  border-color: var(--mp-border-card);
+  background-color: var(--mp-field-hover-bg);
 }
 
 .search-desktop-activator .search-input-wrapper:focus-within {
-  border-color: rgba(var(--v-theme-primary), 0.55);
+  border-color: rgba(var(--v-theme-primary), 0.65);
   background-color: rgb(var(--v-theme-surface));
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.16);
 }
 
 .search-desktop-activator .search-native-input {

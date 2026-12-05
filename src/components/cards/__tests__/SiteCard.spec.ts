@@ -318,7 +318,7 @@ describe('SiteCard interactions', () => {
     const { container, rerender, site } = await renderCard()
 
     await fireEvent.click(screen.getByText(site.url))
-    expect(open).toHaveBeenCalledWith(site.url, '_blank')
+    expect(open).toHaveBeenCalledWith(site.url, '_blank', 'noopener,noreferrer')
 
     await rerender({ site, sortable: true })
     expect(container.querySelector('.site-card-actions')).not.toBeInTheDocument()
@@ -326,6 +326,14 @@ describe('SiteCard interactions', () => {
     await fireEvent.click(container.querySelector('.site-card') as Element)
     expect(open).toHaveBeenCalledOnce()
     expect(mocks.openSharedDialog).not.toHaveBeenCalled()
+  })
+
+  it('blocks opening unsafe non-http(s) site URLs such as javascript:', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    await renderCard({ url: 'javascript:alert(1)' })
+
+    await fireEvent.click(screen.getByText('javascript:alert(1)'))
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('falls back to the default icon when the icon request fails', async () => {

@@ -285,6 +285,30 @@ describe('SSEManager', () => {
     manager.forceReconnect()
     expect(FakeEventSource.instances).toHaveLength(1)
   })
+
+  it('readyState 仍为 CONNECTING 时触发 onerror 也会主动关闭并走退避策略，401/403 立即停止重连', () => {
+    const manager = createManager()
+    manager.addMessageListener('listener', vi.fn())
+    const first = FakeEventSource.instances[0]
+    first.readyState = FakeEventSource.CONNECTING
+    first.onerror?.(new Event('error'))
+
+    expect(first.close).toHaveBeenCalledOnce()
+    expect(manager.status).toBe('error')
+    expect(manager.currentReconnectAttempts).toBe(1)
+
+    vi.advanceTimersByTime(100)
+    expect(FakeEventSource.instances).toHaveLength(2)
+
+    // 401/403 错误直接进入 closed 不再重连
+    const second = FakeEventSource.instances[1]
+    const authErrEvent = Object.assign(new Event('error'), { status: 401 })
+    second.onerror?.(authErrEvent)
+    expect(second.close).toHaveBeenCalledOnce()
+    expect(manager.status).toBe('closed')
+    vi.advanceTimersByTime(5_000)
+    expect(FakeEventSource.instances).toHaveLength(2)
+  })
 })
 
 describe('sseManagerSingleton', () => {

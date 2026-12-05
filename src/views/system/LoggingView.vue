@@ -146,7 +146,6 @@ const {
   viewCorrelationInAllScopes,
   reconnectStream,
   toggleStreamState,
-  flushBuffer,
 } = useScopedLogs({
   fixedScope: computed(() => props.scope),
   logfile: computed(() => props.logfile),
@@ -442,8 +441,11 @@ function scrollToLatest(behavior: ScrollBehavior = 'auto') {
   virtualScrollRef.value?.calculateVisibleItems?.()
 }
 
+let isUnmounted = false
+
 /** 合并同一帧内的多次滚动请求为单一 requestAnimationFrame 调度。 */
 function scheduleScrollToLatest(behavior: ScrollBehavior = 'auto') {
+  if (isUnmounted) return
   if (behavior === 'smooth') {
     pendingScrollBehavior = 'smooth'
   }
@@ -451,6 +453,7 @@ function scheduleScrollToLatest(behavior: ScrollBehavior = 'auto') {
 
   scrollRafId = window.requestAnimationFrame(() => {
     scrollRafId = null
+    if (isUnmounted) return
     const nextBehavior = pendingScrollBehavior
     pendingScrollBehavior = 'auto'
     scrollToLatest(nextBehavior)
@@ -529,11 +532,11 @@ watch(followAnchorKey, (currentKey, previousKey) => {
 })
 
 onUnmounted(() => {
+  isUnmounted = true
   if (scrollRafId !== null) {
     window.cancelAnimationFrame(scrollRafId)
     scrollRafId = null
   }
-  flushBuffer()
 })
 </script>
 

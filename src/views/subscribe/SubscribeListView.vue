@@ -137,7 +137,7 @@ const sortMode = computed({
 const canDragSort = computed(() => sortMode.value && canSortContext.value)
 const shouldVirtualizeList = computed(() => !sortMode.value)
 const subscribeGridMinItemWidth = computed(() => (display.xs.value ? 144 : 240))
-const subscribeGridEstimatedItemHeight = computed(() => (display.xs.value ? 172 : 300))
+const subscribeGridEstimatedItemHeight = computed(() => (display.xs.value ? 172 : 150))
 const subscribeGridGap = computed(() => (display.xs.value ? 10 : 16))
 const scrollToIndex = computed(() => {
   if (!activeTargetSubId.value || sortMode.value) {

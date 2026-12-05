@@ -213,11 +213,23 @@ function appendUniqueWorkflows(incoming: WorkflowShare[]) {
   }
 }
 
-// 获取列表数据（代数锁 + 完整异常恢复）
+// 获取列表数据（代数锁 + 完整异常恢复，确保并发或短路分支均调用 done 避免无限滚动卡死）
 async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'ok') => void }) {
   const generation = requestGeneration
+  let didFinish = false
+  const finish = (status: 'empty' | 'error' | 'ok') => {
+    if (didFinish) return
+    didFinish = true
+    done(status)
+  }
+
+  if (hasReachedEnd.value) {
+    finish('empty')
+    return
+  }
 
   if (loadingGenerations.has(generation)) {
+    finish('ok')
     return
   }
 
@@ -232,37 +244,47 @@ async function fetchData({ done }: { done: (status: 'empty' | 'error' | 'ok') =>
         params: getParams(),
       })
 
-      if (generation !== requestGeneration) return
+      if (generation !== requestGeneration) {
+        finish('ok')
+        return
+      }
 
       isRefreshed.value = true
-      if (currentData.length === 0) {
+      if (!Array.isArray(currentData) || currentData.length === 0) {
         hasReachedEnd.value = true
-        done('empty')
+        finish('empty')
         return
       }
 
       appendUniqueWorkflows(currentData)
       page.value++
       scannedPagesInPass++
-      done('ok')
       await nextTick()
 
-      if (hasScroll()) return
+      if (hasScroll()) {
+        finish('ok')
+        return
+      }
 
       if (shareScope.value === 'mine' && scannedPagesInPass >= MAX_MINE_AUTO_PAGES) {
         mineScanPaused.value = true
+        finish('ok')
         return
       }
     }
   } catch (error) {
-    if (generation !== requestGeneration) return
+    if (generation !== requestGeneration) {
+      finish('ok')
+      return
+    }
 
     console.error(error)
     isRefreshed.value = true
     loadError.value = true
-    done('error')
+    finish('error')
   } finally {
     loadingGenerations.delete(generation)
+    finish(hasReachedEnd.value ? 'empty' : 'ok')
   }
 }
 

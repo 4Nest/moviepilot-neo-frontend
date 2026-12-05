@@ -74,6 +74,10 @@ const detailLoadFailed = ref(false)
 // 存储每一季的集信息
 const seasonEpisodesInfo = ref({} as { [key: number]: TmdbEpisode[] })
 
+// 每季剧集加载与错误状态，避免请求失败后永久停留在加载中
+const seasonEpisodesLoading = ref<Record<number, boolean>>({})
+const seasonEpisodesError = ref<Record<number, boolean>>({})
+
 // 存储存在的季集
 const existsEpisodes = ref({} as { [key: number]: number[] })
 
@@ -150,9 +154,17 @@ let seasonNotExistsRequestId = 0
 let episodeExistsRequestId = 0
 let seasonEpisodesRequestGeneration = 0
 
+let searchSiteDialogController: ReturnType<typeof openSharedDialog> | null = null
+
+function closeSearchSiteDialog() {
+  searchSiteDialogController?.close()
+  searchSiteDialogController = null
+}
+
 // 打开站点选择弹窗，并把站点选择结果交回详情页执行搜索。
 function openSearchSiteDialog() {
-  openSharedDialog(
+  searchSiteDialogController?.close()
+  searchSiteDialogController = openSharedDialog(
     SearchSiteDialog,
     {
       sites: allSites.value,
@@ -160,7 +172,13 @@ function openSearchSiteDialog() {
       mediaType: mediaDetail.value?.type,
     },
     {
-      search: searchSites,
+      close: () => {
+        searchSiteDialogController = null
+      },
+      search: (sites: number[], ruleGroups?: string) => {
+        searchSiteDialogController = null
+        searchSites(sites, ruleGroups)
+      },
     },
     { closeOn: ['close', 'search'] },
   )
@@ -212,6 +230,8 @@ function resetMediaLocalState() {
   existsItemId.value = ''
   isSubscribed.value = false
   seasonEpisodesInfo.value = {}
+  seasonEpisodesLoading.value = {}
+  seasonEpisodesError.value = {}
   existsEpisodes.value = {}
   seasonsNotExisted.value = {}
   seasonsMissingInfo.value = {}
@@ -283,28 +303,47 @@ async function getMediaDetail() {
 }
 
 // 调用API加载季集信息（TMDB）
-async function loadSeasonEpisodes(season: number) {
+async function loadSeasonEpisodes(season: number, force = false) {
   // 加载季集存在信息
   loadEpisodeExists()
   // 加载季集信息
-  if (seasonEpisodesInfo.value[season]) return
+  if (!force && (seasonEpisodesInfo.value[season] || seasonEpisodesLoading.value[season])) return
+  const generation = detailRequestGeneration
   const requestGeneration = seasonEpisodesRequestGeneration
+  seasonEpisodesLoading.value[season] = true
+  seasonEpisodesError.value[season] = false
   try {
     const params = selectedEpisodeGroup.value ? { episode_group: selectedEpisodeGroup.value } : undefined
     const result: TmdbEpisode[] = await api.get(
       `tmdb/${mediaDetail.value.tmdb_id}/${season}`,
       params ? { params } : undefined,
     )
-    if (requestGeneration === seasonEpisodesRequestGeneration) seasonEpisodesInfo.value[season] = result || []
+    if (generation === detailRequestGeneration && requestGeneration === seasonEpisodesRequestGeneration) {
+      seasonEpisodesInfo.value[season] = Array.isArray(result) ? result : []
+    }
   } catch (error) {
     console.error(error)
+    if (generation === detailRequestGeneration && requestGeneration === seasonEpisodesRequestGeneration) {
+      seasonEpisodesError.value[season] = true
+    }
+  } finally {
+    if (generation === detailRequestGeneration && requestGeneration === seasonEpisodesRequestGeneration) {
+      seasonEpisodesLoading.value[season] = false
+    }
   }
+}
+
+// 仅在季面板展开时触发剧集加载，收起面板不重复发请求。
+function handleSeasonPanelSelected(season: number, event?: { value?: boolean }) {
+  if (event && event.value === false) return
+  void loadSeasonEpisodes(season)
 }
 
 // 调用API加载季集存在信息（媒体服务器）
 async function loadEpisodeExists() {
   // 查询季集存在状态
   if (!isNullOrEmptyObject(existsEpisodes.value)) return
+  const generation = detailRequestGeneration
   const requestId = ++episodeExistsRequestId
   try {
     const media = {
@@ -312,7 +351,9 @@ async function loadEpisodeExists() {
       episode_group: selectedEpisodeGroup.value || '',
     }
     const result: { [key: number]: number[] } = await api.post(`mediaserver/exists_remote`, media)
-    if (requestId === episodeExistsRequestId) existsEpisodes.value = result || {}
+    if (generation === detailRequestGeneration && requestId === episodeExistsRequestId) {
+      existsEpisodes.value = result && typeof result === 'object' ? result : {}
+    }
   } catch (error) {
     console.error(error)
   }
@@ -320,6 +361,7 @@ async function loadEpisodeExists() {
 
 // 查询当前媒体是否已入库（数据库）
 async function checkExists() {
+  const generation = detailRequestGeneration
   try {
     const result: ApiResponse<{ item: { id: string } }> = await api.get('mediaserver/exists', {
       params: {
@@ -330,8 +372,8 @@ async function checkExists() {
         mtype: mediaDetail.value.type,
       },
     })
-
-    if (result.success) existsItemId.value = result.data.item.id
+    if (generation !== detailRequestGeneration) return
+    if (result?.success && result.data?.item?.id) existsItemId.value = result.data.item.id
   } catch (error) {
     console.error(error)
   }
@@ -351,6 +393,7 @@ async function checkSubscribe(season: number | null = null) {
 // 检查所有季的缺失状态
 async function checkSeasonsNotExists() {
   if (mediaDetail.value.type !== '电视剧') return
+  const generation = detailRequestGeneration
   const requestId = ++seasonNotExistsRequestId
   missingStateStatus.value = 'loading'
   seasonsNotExisted.value = {}
@@ -361,22 +404,27 @@ async function checkSeasonsNotExists() {
       episode_group: selectedEpisodeGroup.value || '',
     }
     const result: NotExistMediaInfo[] = await api.post('mediaserver/notexists', media)
-    if (requestId === seasonNotExistsRequestId) {
-      if (result) {
+    if (generation === detailRequestGeneration && requestId === seasonNotExistsRequestId) {
+      if (Array.isArray(result)) {
         result.forEach(item => {
+          const missingEpisodes = Array.isArray(item?.episodes) ? item.episodes : []
+          const totalEpisode = Number(item?.total_episode) || 0
           // 0-已入库 1-部分缺失 2-全部缺失
           let state = 0
-          if (item.episodes.length === 0) state = 2
-          else if (item.episodes.length < item.total_episode) state = 1
+          if (missingEpisodes.length === 0 || (totalEpisode > 0 && missingEpisodes.length >= totalEpisode)) {
+            state = 2
+          } else if (missingEpisodes.length < totalEpisode || totalEpisode === 0) {
+            state = 1
+          }
           seasonsNotExisted.value[item.season] = state
-          seasonsMissingInfo.value[item.season] = item
+          seasonsMissingInfo.value[item.season] = { ...item, episodes: missingEpisodes }
         })
       }
       missingStateStatus.value = 'ready'
     }
   } catch (error) {
     console.error(error)
-    if (requestId === seasonNotExistsRequestId) {
+    if (generation === detailRequestGeneration && requestId === seasonNotExistsRequestId) {
       seasonsNotExisted.value = {}
       seasonsMissingInfo.value = {}
       missingStateStatus.value = 'error'
@@ -387,7 +435,10 @@ async function checkSeasonsNotExists() {
 // 检查电影订阅状态
 async function checkMovieSubscribed() {
   if (mediaDetail.value.type !== '电影') return
-  isSubscribed.value = await checkSubscribe()
+  const generation = detailRequestGeneration
+  const subscribed = await checkSubscribe()
+  if (generation !== detailRequestGeneration) return
+  isSubscribed.value = subscribed
 }
 
 // 默认排序的总集数
@@ -424,17 +475,22 @@ const getMediaSeasons = computed(() => {
 // 查询当前媒体可用的剧集组
 async function getEpisodeGroups() {
   if (resolveMediaSubscribeIdentity(mediaDetail.value)?.source !== 'themoviedb' || !mediaDetail.value.tmdb_id) return
+  const generation = detailRequestGeneration
 
   episodeGroupsLoading.value = true
   try {
     const result: EpisodeGroupInfo[] = await api.get(`media/groups/${mediaDetail.value.tmdb_id}`)
-    episodeGroups.value = result || []
+    if (generation !== detailRequestGeneration) return
+    episodeGroups.value = Array.isArray(result) ? result : []
   } catch (error) {
     console.error(error)
+    if (generation !== detailRequestGeneration) return
     episodeGroups.value = []
   } finally {
-    episodeGroupsLoading.value = false
-    nextTick(updateEpisodeGroupScrollState)
+    if (generation === detailRequestGeneration) {
+      episodeGroupsLoading.value = false
+      nextTick(updateEpisodeGroupScrollState)
+    }
   }
 }
 
@@ -446,16 +502,23 @@ async function loadEpisodeGroupSeasons(groupId: string) {
     return
   }
 
+  const generation = detailRequestGeneration
   const requestId = ++episodeGroupSeasonRequestId
   episodeGroupSeasonsLoading.value = true
   try {
     const result: MediaSeason[] = await api.get(`media/group/seasons/${groupId}`)
-    if (requestId === episodeGroupSeasonRequestId) episodeGroupSeasons.value = result || []
+    if (generation === detailRequestGeneration && requestId === episodeGroupSeasonRequestId) {
+      episodeGroupSeasons.value = Array.isArray(result) ? result : []
+    }
   } catch (error) {
     console.error(error)
-    if (requestId === episodeGroupSeasonRequestId) episodeGroupSeasons.value = []
+    if (generation === detailRequestGeneration && requestId === episodeGroupSeasonRequestId) {
+      episodeGroupSeasons.value = []
+    }
   } finally {
-    if (requestId === episodeGroupSeasonRequestId) episodeGroupSeasonsLoading.value = false
+    if (generation === detailRequestGeneration && requestId === episodeGroupSeasonRequestId) {
+      episodeGroupSeasonsLoading.value = false
+    }
   }
 }
 
@@ -465,6 +528,8 @@ async function setEpisodeGroup(groupId: string) {
 
   selectedEpisodeGroup.value = groupId
   seasonEpisodesInfo.value = {}
+  seasonEpisodesLoading.value = {}
+  seasonEpisodesError.value = {}
   existsEpisodes.value = {}
   episodeGroupSeasons.value = []
   episodeGroupSeasonRequestId += 1
@@ -502,8 +567,10 @@ function scrollEpisodeGroups(direction: 'backward' | 'forward') {
 // 检查所有季的订阅状态
 async function checkSeasonsSubscribed() {
   if (mediaDetail.value.type !== '电视剧') return
+  const generation = detailRequestGeneration
   try {
     const snapshot = await fetchMediaSubscribedSeasons(mediaDetail.value)
+    if (generation !== detailRequestGeneration) return
     subscribedSeasonsByGroup.value = snapshot.seasonsByGroup
     subscribedSeasonModesByGroup.value = snapshot.modesByGroup
 
@@ -577,7 +644,7 @@ async function handleSubscribe(season: number | null = null, episodeGroup = '') 
   mainSubscribing.value = true
   try {
     if (mediaDetail.value.type === '电视剧') {
-      await subscribeActions.openSubscribeSeasonDialog()
+      await subscribeActions.openSubscribeSeasonDialog(undefined, selectedEpisodeGroup.value)
     } else if (isSubscribed.value) {
       await subscribeActions.removeSubscribe(mediaDetail.value?.season ?? null)
     } else if (existsItemId.value) {
@@ -956,7 +1023,6 @@ const subscribeActions = useMediaSubscribe({
   isSubscribed,
   isExists: () => Boolean(existsItemId.value),
   seasonsSubscribed,
-  subscribedSeasons: subscribedSeasonNumbers,
   subscribedSeasonModes,
   subscribedSeasonsByGroup,
   subscribedSeasonModesByGroup,
@@ -1007,7 +1073,13 @@ onMounted(() => {
   window.addEventListener('resize', updateEpisodeGroupScrollState)
 })
 
+onDeactivated(() => {
+  closeSearchSiteDialog()
+})
+
 onUnmounted(() => {
+  detailRequestGeneration += 1
+  closeSearchSiteDialog()
   window.removeEventListener('resize', updateEpisodeGroupScrollState)
 })
 </script>
@@ -1307,7 +1379,7 @@ onUnmounted(() => {
                 <VExpansionPanel
                   v-for="season in getMediaSeasons"
                   :key="season.season_number"
-                  @group:selected="loadSeasonEpisodes(season.season_number || 0)"
+                  @group:selected="handleSeasonPanelSelected(season.season_number || 0, $event)"
                 >
                   <VExpansionPanelTitle>
                     <template #default>
@@ -1359,8 +1431,30 @@ onUnmounted(() => {
                   </VExpansionPanelTitle>
                   <VExpansionPanelText>
                     <template #default>
-                      <LoadingBanner v-if="!seasonEpisodesInfo[season.season_number || 0]" class="mt-3" />
-                      <div class="media-episode-list flex flex-col justify-center">
+                      <LoadingBanner
+                        v-if="
+                          seasonEpisodesLoading[season.season_number || 0] ||
+                          (!seasonEpisodesInfo[season.season_number || 0] &&
+                            !seasonEpisodesError[season.season_number || 0])
+                        "
+                        class="mt-3"
+                      />
+                      <div
+                        v-else-if="seasonEpisodesError[season.season_number || 0]"
+                        class="d-flex flex-column align-center ga-2 py-4"
+                        role="alert"
+                      >
+                        <span class="text-body-2 text-medium-emphasis">{{ t('error.networkError') }}</span>
+                        <VBtn
+                          prepend-icon="mdi-refresh"
+                          size="small"
+                          variant="tonal"
+                          @click="loadSeasonEpisodes(season.season_number || 0, true)"
+                        >
+                          {{ t('common.retry') }}
+                        </VBtn>
+                      </div>
+                      <div v-else class="media-episode-list flex flex-col justify-center">
                         <div
                           v-for="episode in seasonEpisodesInfo[season.season_number || 0]"
                           :key="episode.episode_number"

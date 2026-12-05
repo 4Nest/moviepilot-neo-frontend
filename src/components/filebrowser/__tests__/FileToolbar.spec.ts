@@ -191,7 +191,7 @@ describe('FileToolbar mkdir', () => {
     expect(request).toHaveBeenCalledWith({
       data: { name: 'downloads', path: '/downloads/', storage: 'local', type: 'dir' },
       method: 'post',
-      url: '/storage/mkdir?name=Season 01',
+      url: '/storage/mkdir?name=Season%2001',
     })
     expect(wrapper.emitted('loading')).toEqual([[true], [false]])
     expect(wrapper.emitted('foldercreated')).toEqual([[]])
@@ -500,5 +500,28 @@ describe('FileToolbar default path menu and direct path jump', () => {
     expect(wrapper.get('[data-testid="path-jump-input"]').attributes('aria-label')).toBe('输入目录路径')
     expect(wrapper.get('[data-testid="path-jump-confirm"]').attributes('aria-label')).toBe('跳转到该路径')
     expect(wrapper.get('[data-testid="path-jump-cancel"]').attributes('aria-label')).toBe('取消编辑')
+  })
+
+  it('encodes special characters in mkdir query parameter and preserves Windows drive paths without leading slash', async () => {
+    const request = vi.fn().mockResolvedValue({ success: true })
+    const winItem: FileItem = { name: 'Action', path: 'C:\\Movies\\Action\\', storage: 'local', type: 'dir' }
+    const wrapper = mountToolbar(request, 'name', winItem, [
+      { name: '/', path: '/', storage: 'local', type: 'dir' },
+      winItem,
+    ])
+
+    await openDialogAndCreate(wrapper, 'A&B=1#2?dir')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: '/storage/mkdir?name=A%26B%3D1%232%3Fdir',
+      }),
+    )
+
+    // 返回上级目录应回到 C:/Movies/，不强拼前导 /
+    await wrapper.get('[data-testid="go-up-btn"]').trigger('click')
+    expect(wrapper.emitted('pathchanged')?.at(-1)).toEqual([
+      { name: 'Movies', path: 'C:/Movies/', storage: 'local', type: 'dir' },
+    ])
   })
 })

@@ -294,4 +294,39 @@ describe('SiteImportDialog', () => {
     expect(events.importSuccess).not.toHaveBeenCalled()
     expect(mocks.done).toHaveBeenCalled()
   })
+
+  it('defends against [null] and non-object JSON arrays without throwing TypeError', async () => {
+    await renderDialog()
+
+    await chooseFile(jsonFile([null, 123, 'invalid']))
+
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('文件格式无效，请检查文件内容'))
+    expect(screen.getByLabelText('选择文件')).toBeInTheDocument()
+  })
+
+  it('safely previews mixed null, unsafe-protocol, and valid site entries and imports only safe http(s) sites', async () => {
+    const valid = createSite({ name: '安全站点', url: 'https://safe.example.com/' })
+    const unsafe = createSite({ name: '危险协议站点', url: 'javascript:alert(1)' })
+    const importedPayloads: Array<Record<string, unknown>> = []
+    server.use(
+      addSiteHandler({ success: true }, 200, payload => {
+        importedPayloads.push(payload as unknown as Record<string, unknown>)
+      }),
+    )
+
+    await renderDialog()
+    await chooseFile(jsonFile([null, unsafe, valid]))
+
+    expect(await screen.findByText('安全站点')).toBeInTheDocument()
+    expect(screen.getByText('条目格式无效（需为站点对象）')).toBeInTheDocument()
+    expect(screen.getByText('危险协议站点')).toBeInTheDocument()
+    expect(mocks.toastWarning).toHaveBeenCalledWith(expect.stringContaining('非对象记录'))
+
+    await fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
+    await waitFor(() => expect(importedPayloads).toHaveLength(1))
+    expect(importedPayloads[0]).toMatchObject({
+      name: '安全站点',
+      url: 'https://safe.example.com/',
+    })
+  })
 })

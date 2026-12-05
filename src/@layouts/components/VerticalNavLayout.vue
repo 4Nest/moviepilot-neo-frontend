@@ -157,7 +157,13 @@ export default defineComponent({
         h('section', { class: 'page-content-container' }, slots.default?.()),
       )
 
-      // 👉 根据路由 meta 决定 footer 高度
+      // 👉 根据路由 meta 决定内容区宽度档位与 footer 高度
+      const contentWidthClass =
+        route.meta.contentWidth === 'focused'
+          ? 'layout-content-focused'
+          : route.meta.contentWidth === 'wide'
+            ? 'layout-content-wide'
+            : 'layout-content-default'
       const shouldShowFooter = !route.meta.hideFooter
       const isNavbarScrolled = scrollDistance.value > 5 || (isDialogOpen.value && wasScrolledBeforeDialog.value)
 
@@ -186,6 +192,7 @@ export default defineComponent({
           class: [
             'layout-wrapper layout-nav-type-vertical layout-navbar-static layout-footer-static layout-content-width-fluid',
             'layout-navbar-fixed',
+            contentWidthClass,
             appMode.value && 'layout-app-mode',
             mdAndDown.value && 'layout-overlay-nav',
             isCollapsedLayout.value && 'layout-vertical-nav-collapsed',
@@ -223,12 +230,21 @@ export default defineComponent({
 
   min-block-size: 100%;
 
+  &.layout-content-focused {
+    --mp-page-max-width: var(--mp-page-max-width-focused);
+  }
+
+  &.layout-content-wide {
+    --mp-page-max-width: var(--mp-page-max-width-wide);
+  }
+
   .layout-content-wrapper {
     display: flex;
     flex-direction: column;
     flex-grow: 1;
     min-block-size: calc(var(--vh, 1vh) * 100);
     min-inline-size: 0;
+    overflow-x: clip;
     transition: padding-inline-start 0.2s ease-in-out;
     will-change: padding-inline-start;
   }
@@ -248,17 +264,26 @@ export default defineComponent({
     max-inline-size: none;
     padding-inline: 0;
     transform: translate3d(0, 0, 0);
-    transition: inline-size 0.2s ease-in-out;
+    transition:
+      inline-size 0.2s ease-in-out,
+      border-color 0.18s ease,
+      box-shadow 0.18s ease;
 
     .navbar-content-container {
       background-color: transparent;
       block-size: var(--layout-navbar-block-size);
       box-shadow: none;
+      inline-size: 100%;
       margin-inline: 0;
       max-inline-size: none;
       padding-block-start: env(safe-area-inset-top, 0px);
       padding-inline: 20px;
     }
+  }
+
+  &.window-scrolled .layout-navbar {
+    border-block-end-color: var(--mp-border-card);
+    box-shadow: var(--mp-navbar-scrolled-shadow);
   }
 
   &.layout-navbar-fixed .layout-navbar {
@@ -391,15 +416,15 @@ export default defineComponent({
       background: transparent !important;
       inline-size: 100%;
       margin-inline: auto;
-      max-inline-size: variables.$layout-boxed-content-width;
-      padding-inline: 20px;
+      max-inline-size: calc(var(--mp-page-max-width) + var(--mp-page-inline-padding) * 2);
+      padding-inline: var(--mp-page-inline-padding);
     }
 
     .layout-page-content {
       inline-size: 100%;
       margin-inline: auto;
-      max-inline-size: variables.$layout-boxed-content-width;
-      padding-inline: 20px;
+      max-inline-size: calc(var(--mp-page-max-width) + var(--mp-page-inline-padding) * 2);
+      padding-inline: var(--mp-page-inline-padding);
     }
 
     .page-content-container > div:first-child {
@@ -412,31 +437,38 @@ export default defineComponent({
     padding-block-start: var(--layout-navbar-block-size);
   }
 
-  // 桌面端一体化正交工作区画布（width >= 960px 且非 appMode）
+  // 桌面端一体化正交工作区画布（width >= 960px 且非 appMode）：语义化居中最大宽度与顶栏双轨对齐
   @media (width >= 960px) {
     &:not(.layout-app-mode) {
       .layout-content-wrapper {
         background-color: var(--mp-canvas-bg);
       }
 
+      .layout-navbar .navbar-content-container {
+        margin-inline: auto;
+        max-inline-size: calc(var(--mp-page-max-width) + var(--mp-page-inline-padding) * 2);
+        padding-inline: var(--mp-page-inline-padding);
+      }
+
       .layout-page-content {
-        margin-inline: 0;
-        max-inline-size: none;
+        inline-size: 100%;
+        margin-inline: auto;
+        max-inline-size: calc(var(--mp-page-max-width) + var(--mp-page-inline-padding) * 2);
         padding-block: var(--layout-navbar-block-size) 0;
-        padding-inline: 20px;
+        padding-inline: var(--mp-page-inline-padding);
       }
 
       &.layout-horizontal-nav-active .layout-page-content {
         margin-inline: auto;
-        max-inline-size: variables.$layout-boxed-content-width;
-        padding-inline: 20px;
+        max-inline-size: calc(var(--mp-page-max-width) + var(--mp-page-inline-padding) * 2);
+        padding-inline: var(--mp-page-inline-padding);
       }
 
       .page-content-container {
         border: 0;
         border-radius: 0;
         background-color: transparent;
-        padding-block: 18px 24px;
+        padding-block: 22px 32px;
         padding-inline: 0;
       }
     }
@@ -445,8 +477,8 @@ export default defineComponent({
   @at-root {
     .layout-wrapper.layout-horizontal-nav-active.layout-horizontal-nav-scrolled.layout-navbar-fixed .layout-navbar {
       background: var(--mp-canvas-bg) !important;
-      border-block-end: 1px solid var(--mp-border-subtle);
-      box-shadow: none !important;
+      border-block-end: 1px solid var(--mp-border-card);
+      box-shadow: var(--mp-navbar-scrolled-shadow) !important;
     }
 
     .layout-wrapper.layout-horizontal-nav-active.layout-horizontal-nav-scrolled.layout-navbar-fixed
@@ -454,7 +486,7 @@ export default defineComponent({
       background: transparent !important;
       background-color: transparent !important;
       box-shadow: none !important;
-      padding-inline: 20px !important;
+      padding-inline: var(--mp-page-inline-padding) !important;
     }
 
     html[data-theme='light'][data-theme-semi-dark-menu='true'][data-theme-layout='vertical']

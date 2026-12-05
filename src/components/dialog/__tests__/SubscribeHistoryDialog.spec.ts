@@ -17,11 +17,16 @@ import { defineComponent, h, onMounted, ref, type PropType } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  confirm: vi.fn(),
   toastError: vi.fn(),
 }))
 
 vi.mock('vue-toastification', () => ({
   useToast: () => ({ error: mocks.toastError }),
+}))
+
+vi.mock('@/composables/useConfirm', () => ({
+  useConfirm: () => mocks.confirm,
 }))
 
 type InfiniteScrollStatus = 'empty' | 'error' | 'ok'
@@ -181,6 +186,8 @@ function historyRow(item: Subscribe) {
 
 describe('SubscribeHistoryDialog', () => {
   beforeEach(() => {
+    mocks.confirm.mockReset().mockResolvedValue(true)
+    mocks.toastError.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -484,5 +491,30 @@ describe('SubscribeHistoryDialog', () => {
     await user.click(within(historyRow(multiHistory)).getByText('删除'))
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('历史记录已锁定'))
     expect(screen.getByText('旧多版本历史剧')).toBeInTheDocument()
+  })
+
+  it('requires user confirmation before deleting a history record and aborts when cancelled', async () => {
+    const target = createHistory({ name: '需确认删除电影' })
+    const deleteRequested = vi.fn()
+    server.use(
+      subscribeHistoryHandler('电影', [target]),
+      deleteSubscribeHistoryHandler(target.id, { success: true }, 200, deleteRequested),
+    )
+    const user = userEvent.setup()
+    await renderDialog()
+    expect(await screen.findByText(target.name)).toBeInTheDocument()
+
+    // 取消二次确认时不发删除请求，记录保持可见
+    mocks.confirm.mockResolvedValueOnce(false)
+    await user.click(within(historyRow(target)).getByText('删除'))
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
+    expect(deleteRequested).not.toHaveBeenCalled()
+    expect(screen.getByText(target.name)).toBeInTheDocument()
+
+    // 确认删除后才真正发起 DELETE 请求并移除记录
+    mocks.confirm.mockResolvedValueOnce(true)
+    await user.click(within(historyRow(target)).getByText('删除'))
+    await waitFor(() => expect(deleteRequested).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.queryByText(target.name)).not.toBeInTheDocument())
   })
 })

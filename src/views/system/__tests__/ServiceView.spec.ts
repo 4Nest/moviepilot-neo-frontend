@@ -89,4 +89,38 @@ describe('ServiceView runCommand guards and feedback', () => {
     await fireEvent.click(executeBtns[0])
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('服务不可用'))
   })
+
+  it('disables failed-history retry button and blocks runCommand when scheduler job is already running', async () => {
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'dashboard/schedule') {
+        return Promise.resolve([
+          { id: 'job-running', name: '媒体库同步', provider: '系统', status: '正在运行', next_run: '运行中' },
+        ])
+      }
+      if (url === 'dashboard/schedule/history') {
+        return Promise.resolve([
+          {
+            id: 1,
+            job_id: 'job-running',
+            job_name: '媒体库同步',
+            provider: '系统',
+            status: 'failed',
+            message: '超时',
+            start_time: '2026-01-01 00:00:00',
+            duration_ms: 1200,
+          },
+        ])
+      }
+      return Promise.resolve({ success: true })
+    })
+
+    await renderWithProviders(ServiceView)
+    const retryButtons = await screen.findAllByRole('button', { name: '重试' })
+    expect(retryButtons.length).toBeGreaterThan(0)
+    for (const btn of retryButtons) {
+      expect(btn).toBeDisabled()
+    }
+    await fireEvent.click(retryButtons[0])
+    expect(mocks.apiGet.mock.calls.filter(call => call[0] === 'system/runscheduler')).toHaveLength(0)
+  })
 })

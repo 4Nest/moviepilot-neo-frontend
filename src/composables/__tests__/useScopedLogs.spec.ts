@@ -222,7 +222,7 @@ describe('useScopedLogs 工具函数与核心引擎', () => {
     expect(entry.searchText).toContain('a1b2c3d4ef')
   })
 
-  it('消费批量 SSE (event: batch)、携带 token 与 after_seq 无损续传不清屏，且按 2000 条环形缓冲截断', async () => {
+  it('消费批量 SSE (event: batch)、不经 URL 泄露 token、携带 after_seq 无损续传不清屏，且按 2000 条环形缓冲截断', async () => {
     const apiGetSpy = vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
       if (url === 'system/logging/scopes') return sampleScopesResponse
       if (url === 'system/logging/query') {
@@ -252,7 +252,7 @@ describe('useScopedLogs 工具函数与核心引擎', () => {
     expect(MockEventSource.instances).toHaveLength(1)
     const firstSource = MockEventSource.instances[0]
     expect(firstSource.url).toContain('system/logging/stream?')
-    expect(firstSource.url).toContain('token=test-bearer-token')
+    expect(firstSource.url).not.toContain('token=')
     expect(firstSource.url).toContain('scope=all')
     expect(firstSource.url).toContain('after_seq=11')
 
@@ -615,5 +615,62 @@ describe('useScopedLogs 工具函数与核心引擎', () => {
     expect(state.streamStatus.value).toBe('live')
 
     wrapper.unmount()
+  })
+
+  it('readyState 处于 CONNECTING 触发 onerror 时仍主动关闭旧流走指数退避重连，且 legacy 切源可重建对应日志文件流', async () => {
+    vi.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === 'system/logging/scopes') return sampleScopesResponse
+      if (url === 'system/logging/query') {
+        return {
+          scope: 'all',
+          items: [makeRecord(70)],
+          next_cursor: null,
+          latest_seq: 70,
+          has_more: false,
+        } satisfies LogQueryResponse
+      }
+      return {}
+    })
+
+    const { wrapper, state } = mountComposable()
+    await vi.waitFor(() => expect(MockEventSource.instances).toHaveLength(1))
+
+    const initialSource = MockEventSource.instances[0]
+    initialSource.emitOpen()
+    initialSource.emitBatch([makeRecord(71)], '71')
+    await vi.advanceTimersByTimeAsync(200)
+    await nextTick()
+
+    // 模拟 502 / 断网时浏览器保持 CONNECTING(0) 触发 onerror：必须主动 close 并按最新 after_seq=71 退避重连
+    initialSource.readyState = MockEventSource.CONNECTING
+    initialSource.emitError(false)
+    expect(initialSource.closed).toBe(true)
+    expect(state.streamStatus.value).toBe('reconnecting')
+
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(MockEventSource.instances).toHaveLength(2)
+    expect(MockEventSource.instances[1].url).toContain('after_seq=71')
+
+    // 当 authStore.token 被清空（401 登出）时发生 onerror 立即停止重连进入 disconnected
+    useAuthStore().token = null
+    MockEventSource.instances[1].emitError(false)
+    expect(state.streamStatus.value).toBe('disconnected')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(MockEventSource.instances).toHaveLength(2)
+
+    wrapper.unmount()
+
+    // 验证 legacy 模式下切换 activeScope 能够正确关闭旧流并切到新日志文件
+    MockEventSource.instances = []
+    vi.spyOn(api, 'get').mockRejectedValue({ response: { status: 404 } })
+    const legacyMount = mountComposable({ logfile: 'moviepilot.log' })
+    await vi.waitFor(() => expect(legacyMount.state.mode.value).toBe('legacy'))
+    expect(MockEventSource.instances[0].url).toContain('logfile=moviepilot.log')
+
+    legacyMount.state.selectScope('subscribe')
+    await nextTick()
+    expect(MockEventSource.instances[0].closed).toBe(true)
+    expect(MockEventSource.instances.at(-1)?.url).toContain('logfile=scopes%2Fsubscribe.log')
+    legacyMount.wrapper.unmount()
   })
 })

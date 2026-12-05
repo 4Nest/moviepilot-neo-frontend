@@ -1,7 +1,7 @@
 import SettingPage from '@/pages/setting.vue'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
-import { defineComponent, h, reactive } from 'vue'
+import { KeepAlive, defineComponent, h, nextTick, reactive, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -10,6 +10,11 @@ const mocks = vi.hoisted(() => ({
   route: undefined as unknown as { path: string; query: Record<string, string | undefined> },
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock('vue-toastification', () => ({
+  useToast: () => ({ error: mocks.toastError }),
 }))
 
 vi.mock('vue-router', async importOriginal => ({
@@ -109,6 +114,7 @@ describe('setting workbench page', () => {
     mocks.openShortcutDialog.mockReset()
     mocks.routerPush.mockReset()
     mocks.routerReplace.mockReset()
+    mocks.toastError.mockReset()
     mocks.route = reactive({ path: '/setting', query: {} })
   })
 
@@ -167,5 +173,125 @@ describe('setting workbench page', () => {
     await waitFor(() => {
       expect(mocks.openAdvancedTab).toHaveBeenCalledWith('media')
     })
+  })
+
+  it('ignores ?tab= changes from other routes while KeepAlive-cached and does not scroll other pages', async () => {
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 320 })
+    const showSetting = ref(true)
+
+    const Host = defineComponent({
+      setup() {
+        return () => h(KeepAlive, null, { default: () => (showSetting.value ? h(SettingPage) : h('div', 'other')) })
+      },
+    })
+
+    await renderWithProviders(Host)
+    expect(await screen.findByText('系统设置面板内容')).toBeInTheDocument()
+
+    // 切离设置页进入其他带同名 ?tab=site 的路由，后台 setting 实例不得切换页签或调用 window.scrollTo
+    mocks.route.path = '/subscribe/tv'
+    mocks.route.query.tab = 'site'
+    showSetting.value = false
+    await nextTick()
+    await nextTick()
+
+    expect(scrollToSpy).not.toHaveBeenCalled()
+
+    // 切回设置页（无 tab 参数），仍停留在原先的 system 页签
+    mocks.route.path = '/setting'
+    mocks.route.query.tab = undefined
+    showSetting.value = true
+    await nextTick()
+
+    expect(screen.getByText('系统设置面板内容')).toBeInTheDocument()
+    expect(screen.queryByText('站点同步面板内容')).not.toBeInTheDocument()
+    scrollToSpy.mockRestore()
+  })
+
+  it('cancels stale search blur timer on quick refocus so dropdown stays open', async () => {
+    vi.useFakeTimers()
+    try {
+      await renderWithProviders(SettingPage)
+      await vi.runAllTimersAsync()
+
+      const searchInput = screen.getByLabelText('快速查找设置项')
+      await fireEvent.focus(searchInput)
+      await fireEvent.update(searchInput, 'doh')
+      expect(screen.getByText('高级设置 · 网络与代理')).toBeInTheDocument()
+
+      // 失焦后 80ms 内立即重新聚焦，旧 160ms blur 定时器应被清除，下拉不得被误关闭
+      await fireEvent.blur(searchInput)
+      vi.advanceTimersByTime(80)
+      await fireEvent.focus(searchInput)
+      vi.advanceTimersByTime(200)
+
+      expect(screen.getByText('高级设置 · 网络与代理')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rolls back tab selection and shows error toast when switching to a failed async setting chunk', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.resetModules()
+    vi.doMock('@/views/setting/AccountSettingNotification.vue', () => {
+      throw new Error('chunk 404')
+    })
+
+    try {
+      const { default: FreshSettingPage } = await import('@/pages/setting.vue')
+      await renderWithProviders(FreshSettingPage)
+      expect(await screen.findByText('系统设置面板内容')).toBeInTheDocument()
+
+      const notifyBtn = screen.getAllByRole('button').find(btn => btn.textContent?.includes('通知'))
+      expect(notifyBtn).toBeDefined()
+      await fireEvent.click(notifyBtn!)
+
+      await waitFor(() => {
+        expect(mocks.toastError).toHaveBeenCalledWith('设置面板加载失败，请稍后重试')
+      })
+      const systemBtn = screen.getAllByRole('button').find(btn => btn.textContent?.includes('系统'))
+      expect(systemBtn).toHaveClass('is-active')
+      expect(notifyBtn).not.toHaveClass('is-active')
+      expect(screen.getByText('系统设置面板内容')).toBeInTheDocument()
+    } finally {
+      vi.doUnmock('@/views/setting/AccountSettingNotification.vue')
+      vi.resetModules()
+    }
+  })
+
+  it('shows retry error state when initial setting tab chunk fails and recovers on retry', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let shouldFail = true
+    vi.resetModules()
+    vi.doMock('@/views/setting/AccountSettingSystem.vue', () => {
+      if (shouldFail) {
+        throw new Error('initial chunk 404')
+      }
+      return {
+        __esModule: true,
+        default: defineComponent({
+          name: 'RecoveredSystemStub',
+          setup: () => () => h('div', '恢复后的系统面板'),
+        }),
+      }
+    })
+
+    try {
+      const { default: FreshSettingPage } = await import('@/pages/setting.vue')
+      await renderWithProviders(FreshSettingPage)
+
+      expect(await screen.findByTestId('setting-tab-load-error')).toBeInTheDocument()
+      expect(mocks.toastError).toHaveBeenCalledWith('设置面板加载失败，请点击重试')
+
+      shouldFail = false
+      await fireEvent.click(screen.getByRole('button', { name: /重试/ }))
+      expect(await screen.findByText('恢复后的系统面板')).toBeInTheDocument()
+      expect(screen.queryByTestId('setting-tab-load-error')).not.toBeInTheDocument()
+    } finally {
+      vi.doUnmock('@/views/setting/AccountSettingSystem.vue')
+      vi.resetModules()
+    }
   })
 })
