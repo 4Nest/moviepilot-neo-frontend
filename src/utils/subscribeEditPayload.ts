@@ -121,7 +121,7 @@ export function initSubscribeEditSession(
       form,
       versionRules: [],
       activeVersionId: null,
-      initialActiveVersionTotalEpisode: null,
+      initialActiveVersionTotalEpisode: normalizeOptionalEpisode(form.total_episode),
       notifyLegacyFirstMultiVersion: false,
     }
   }
@@ -183,8 +183,38 @@ export function initSubscribeEditSession(
   }
 }
 
-/** 构造普通单订阅更新载荷：归一化集数字段并明确剔除 version_rules/version_mode。 */
-export function buildSingleSubscribeUpdatePayload(form: Subscribe): Subscribe {
+/**
+ * 构造普通单订阅更新载荷：
+ * - 未填写字幕组时，保持单订阅不静默包装 version_rules/version_mode；
+ * - 填写了字幕组时，按需创建单条「默认版本」规则并沿用单版本保存契约，确保后端按制作组过滤生效。
+ */
+export function buildSingleSubscribeUpdatePayload(
+  form: Subscribe,
+  options?: {
+    releaseGroup?: string
+    originalSubscribe?: Subscribe | null
+    initialTotalEpisode?: number | null
+  },
+): Subscribe {
+  const trimmedReleaseGroup = (options?.releaseGroup ?? '').trim()
+  if (trimmedReleaseGroup) {
+    const singleRuleId = createVersionRuleId()
+    return buildVersionedSubscribeUpdatePayload({
+      form,
+      originalSubscribe: options?.originalSubscribe ?? null,
+      versionRules: [
+        {
+          id: singleRuleId,
+          name: '默认版本',
+          enabled: true,
+          release_group: trimmedReleaseGroup,
+          settings: extractVersionSettings(form),
+        },
+      ],
+      activeVersionId: singleRuleId,
+      initialActiveVersionTotalEpisode: options?.initialTotalEpisode ?? null,
+    })
+  }
   const payload: Subscribe = {
     ...form,
     total_episode: normalizeOptionalEpisode(form.total_episode),

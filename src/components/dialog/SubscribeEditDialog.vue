@@ -45,6 +45,7 @@ const deleting = ref(false)
 const subscribeForm = ref<Subscribe>(createInitialSubscribeForm(props.subid))
 const versionRules = ref<SubscribeVersionRule[]>([])
 const activeVersionId = ref<string | null>(null)
+const singleReleaseGroup = ref<string | undefined>(undefined)
 const originalSubscribe = ref<Subscribe | null>(null)
 let initialActiveVersionTotalEpisode: number | null = null
 
@@ -87,9 +88,10 @@ const seasonItems = ref(
 
 const activeVersion = computed(() => versionRules.value.find(rule => rule.id === activeVersionId.value))
 const activeVersionReleaseGroup = computed({
-  get: () => activeVersion.value?.release_group,
+  get: () => (activeVersion.value ? activeVersion.value.release_group : singleReleaseGroup.value),
   set: (value: string | undefined) => {
     if (activeVersion.value) activeVersion.value.release_group = value
+    else singleReleaseGroup.value = value
   },
 })
 
@@ -145,6 +147,7 @@ function resetDialogState() {
   subscribeForm.value = createInitialSubscribeForm(props.subid)
   versionRules.value = []
   activeVersionId.value = null
+  singleReleaseGroup.value = undefined
   originalSubscribe.value = null
   initialActiveVersionTotalEpisode = null
   episodeGroups.value = []
@@ -196,7 +199,11 @@ async function updateSubscribeInfo() {
   const displayName = getSubscribeDisplayName()
   const payload =
     versionRules.value.length === 0
-      ? buildSingleSubscribeUpdatePayload(subscribeForm.value)
+      ? buildSingleSubscribeUpdatePayload(subscribeForm.value, {
+          releaseGroup: singleReleaseGroup.value,
+          originalSubscribe: originalSubscribe.value,
+          initialTotalEpisode: initialActiveVersionTotalEpisode,
+        })
       : buildVersionedSubscribeUpdatePayload({
           form: subscribeForm.value,
           originalSubscribe: originalSubscribe.value,
@@ -442,7 +449,7 @@ onMounted(() => {
           :form="subscribeForm"
           :is-default="Boolean(props.default)"
           :is-tv="isTvSubscribe"
-          :show-version-release-group="Boolean(activeVersion)"
+          :show-version-release-group="!props.default"
           :show-skip-library-check="showSkipLibraryCheck"
           :site-options="selectSitesOptions"
           :downloader-options="downloaderOptions"

@@ -36,11 +36,42 @@ describe('subscribeEditPayload', () => {
     expect(session.activeVersionId).toBeNull()
     expect(session.notifyLegacyFirstMultiVersion).toBe(false)
 
-    const payload = buildSingleSubscribeUpdatePayload(session.form)
+    const payload = buildSingleSubscribeUpdatePayload(session.form, {
+      releaseGroup: '   ',
+      originalSubscribe: raw,
+      initialTotalEpisode: session.initialActiveVersionTotalEpisode,
+    })
     expect(payload.total_episode).toBe(24)
     expect(payload.start_episode).toBeNull()
     expect(payload.version_rules).toBeUndefined()
     expect(payload.version_mode).toBeUndefined()
+  })
+
+  it('promotes a single subscription into a single default version rule when releaseGroup is provided', () => {
+    const raw = createSubscribe({
+      id: 104,
+      name: '单订阅指定字幕组',
+      season: 1,
+      total_episode: 12,
+      type: '电视剧',
+      version_rules: [],
+    })
+    const session = initSubscribeEditSession(raw, { newVersionName: '新版本' })
+    session.form.total_episode = 24
+
+    const payload = buildSingleSubscribeUpdatePayload(session.form, {
+      releaseGroup: '  LoliHouse  ',
+      originalSubscribe: raw,
+      initialTotalEpisode: session.initialActiveVersionTotalEpisode,
+    })
+
+    expect(payload.version_mode).toBe('all')
+    expect(payload.version_rules).toHaveLength(1)
+    expect(payload.version_rules?.[0].name).toBe('默认版本')
+    expect(payload.version_rules?.[0].enabled).toBe(true)
+    expect(payload.version_rules?.[0].release_group).toBe('LoliHouse')
+    expect(payload.version_rules?.[0].settings.total_episode).toBe(24)
+    expect(payload.version_rules?.[0].settings.manual_total_episode).toBe(1)
   })
 
   it('upgrades legacy subscriptions on addVersion and preserves parent top-level fields on decoupled version save', () => {

@@ -809,7 +809,7 @@ describe('SubscribeEditDialog', () => {
     await user.clear(keyword)
     await user.type(keyword, '新单订阅词')
     await user.click(screen.getByRole('tab', { name: '进阶' }))
-    expect(screen.queryByLabelText('字幕组')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('字幕组')).toHaveValue('')
 
     await user.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(updated).toHaveBeenCalledOnce())
@@ -817,6 +817,42 @@ describe('SubscribeEditDialog', () => {
     expect(payload.keyword).toBe('新单订阅词')
     expect(payload.version_rules).toBeUndefined()
     expect(payload.version_mode).toBeUndefined()
+  })
+
+  it('allows setting release_group on a new single subscription and creates a single default version rule on save', async () => {
+    const record = createSubscribe({
+      best_version: 0,
+      id: 9101,
+      keyword: '新订阅词',
+      name: '新加单订阅番剧',
+      season: 1,
+      tmdbid: 9101,
+      total_episode: 12,
+      type: '电视剧',
+      version_rules: [],
+    })
+    const updated = vi.fn()
+    server.use(subscribeDetailsHandler(record.id, record), updateSubscribeHandler({ success: true }, 200, updated))
+    useDialogOptions({ tmdbId: 9101 })
+    const user = userEvent.setup()
+    await renderDialog({ subid: record.id })
+    await screen.findByText('新加单订阅番剧 S01')
+
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    const releaseGroupInput = screen.getByLabelText('字幕组')
+    await fireEvent.update(releaseGroupInput, '[bad')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(updated).not.toHaveBeenCalled()
+
+    await fireEvent.update(releaseGroupInput, 'LoliHouse')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updated).toHaveBeenCalledOnce())
+
+    const payload = updated.mock.calls[0][0] as Subscribe
+    expect(payload.version_mode).toBe('all')
+    expect(payload.version_rules).toHaveLength(1)
+    expect(payload.version_rules?.[0].name).toBe('默认版本')
+    expect(payload.version_rules?.[0].release_group).toBe('LoliHouse')
   })
 
   it('preserves parent top-level fields and updates version manual_total_episode when editing a specific version', async () => {
