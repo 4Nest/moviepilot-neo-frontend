@@ -160,5 +160,35 @@ describe('auth store', () => {
     localStorage.setItem('auth', JSON.stringify({ token: 'stale-tok', remember: false, originalPath: null }))
     const sanitized = JSON.parse(authPersistenceStorage.getItem('auth') || '{}')
     expect(sanitized.token).toBeNull()
+
+    // remember=false 且清空 token 时同步清理 sessionStorage
+    authPersistenceStorage.setItem('auth', JSON.stringify({ token: null, remember: false, originalPath: null }))
+    expect(sessionStorage.getItem('auth')).toBeNull()
+    expect(localStorage.getItem('auth')).toBeNull()
+
+    // localStorage 为损坏 JSON 时自动清理并返回 null；setItem 写入非 JSON 时回退到 sessionStorage
+    localStorage.setItem('auth', '{broken-json')
+    expect(authPersistenceStorage.getItem('auth')).toBeNull()
+    expect(localStorage.getItem('auth')).toBeNull()
+
+    authPersistenceStorage.setItem('auth', 'raw-non-json')
+    expect(sessionStorage.getItem('auth')).toBe('raw-non-json')
+    expect(localStorage.getItem('auth')).toBeNull()
+
+    // 存储访问抛出 SecurityError / QuotaExceededError 时静默降级不崩溃
+    const getSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage disabled')
+    })
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota exceeded')
+    })
+    const removeSpy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new Error('storage disabled')
+    })
+    expect(authPersistenceStorage.getItem('auth')).toBeNull()
+    expect(() => authPersistenceStorage.setItem('auth', JSON.stringify({ token: 't', remember: true }))).not.toThrow()
+    getSpy.mockRestore()
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
   })
 })

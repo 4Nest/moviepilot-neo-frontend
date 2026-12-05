@@ -306,6 +306,45 @@ describe('DownloadingListView loading and listing', () => {
     expect(screen.queryByText('Task X|qb-readd')).not.toBeInTheDocument()
     expect(screen.getByText('Task Y|qb-readd')).toBeInTheDocument()
   })
+
+  it('ignores empty hash removal and stale out-of-order poll responses', async () => {
+    let callIndex = 0
+    let resolveSlow: ((value: DownloadingInfo[]) => void) | undefined
+
+    await renderList(
+      { name: 'qb-stale' },
+      {
+        response: () => {
+          callIndex += 1
+          if (callIndex === 1) {
+            return [downloading('', 'No Hash Task'), downloading('h1', 'Initial Task')]
+          }
+          if (callIndex === 2) {
+            return new Promise<DownloadingInfo[]>(resolve => {
+              resolveSlow = resolve
+            })
+          }
+          return [downloading('h2', 'Fresh Task')]
+        },
+      },
+    )
+
+    expect(await screen.findByText('Initial Task|qb-stale')).toBeInTheDocument()
+    // 空 hash 删除直接忽略，不影响当前列表
+    await fireEvent.click(screen.getByRole('button', { name: 'remove-' }))
+    expect(screen.getByText('No Hash Task|qb-stale')).toBeInTheDocument()
+
+    // 慢请求在途期间新请求率先完成，慢请求晚到时应被丢弃
+    const slowPoll = runRegisteredRefreshes()
+    await waitFor(() => expect(resolveSlow).toBeTypeOf('function'))
+    await runRegisteredRefreshes()
+    expect(await screen.findByText('Fresh Task|qb-stale')).toBeInTheDocument()
+
+    resolveSlow?.([downloading('h-old', 'Stale Task')])
+    await slowPoll
+    expect(screen.queryByText('Stale Task|qb-stale')).not.toBeInTheDocument()
+    expect(screen.getByText('Fresh Task|qb-stale')).toBeInTheDocument()
+  })
 })
 
 describe('DownloadingListView refresh ownership', () => {

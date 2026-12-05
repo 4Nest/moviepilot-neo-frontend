@@ -408,4 +408,30 @@ describe('useTorrentFilter', () => {
     expect(timeDesc[0].torrent_info.title).toBe('高做种同组')
     expect(timeDesc[0].more?.[0].torrent_info.title).toBe('低做种同组')
   })
+
+  it('re-sorts cached row data, falls back when cache is empty, and resolves filter icons', () => {
+    const filter = useTorrentFilter()
+    const items = [
+      createTorrent({ pageUrl: 'https://example.test/a', size: 200, title: 'Row A' }),
+      createTorrent({ pageUrl: 'https://example.test/b', size: 100, title: 'Row B' }),
+      createTorrent({ pageUrl: 'https://example.test/c', size: 300, title: 'Row C' }),
+    ]
+
+    // 缓存为空时走 fallback 排序
+    filter.sortField.value = 'size'
+    filter.sortType.value = 'asc'
+    expect(filter.resortRowData()).toEqual([])
+    expect(filter.resortRowData(items).map(item => item.torrent_info.title)).toEqual(['Row B', 'Row A', 'Row C'])
+
+    // 筛选命中后通过 resortRowData 重排并同步更新 filteredIndices
+    filter.filterRowData(items)
+    filter.sortType.value = 'desc'
+    const resorted = filter.resortRowData()
+    expect(resorted.map(item => item.torrent_info.title)).toEqual(['Row C', 'Row A', 'Row B'])
+    expect(filter.getFilteredIndices()).toEqual([2, 0, 1])
+
+    // 已知与未知筛选图标回退
+    expect(filter.getFilterIcon('site')).toBe('mdi-server-network')
+    expect(filter.getFilterIcon('unknownKey')).toBe('mdi-filter-variant')
+  })
 })
