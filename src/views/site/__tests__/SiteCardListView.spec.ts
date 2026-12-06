@@ -645,4 +645,59 @@ describe('SiteCardListView', () => {
     expect(mocks.confirm).toHaveBeenCalledOnce()
     expect(createObjectURL).not.toHaveBeenCalled()
   })
+
+  it('exposes refresh and refreshStats imperative helpers for parent site page coordination', async () => {
+    const listRequests = vi.fn()
+    const statsRequests = vi.fn()
+    server.use(
+      siteListHandler([createSite({ id: 401, name: '联动站点', domain: 'sync.example.com' })], 200, listRequests),
+      siteStatisticsHandler(
+        [createSiteStatistic({ domain: 'sync.example.com', seconds: 1, lst_state: 0 })],
+        200,
+        statsRequests,
+      ),
+      siteUserDataLatestHandler([], 200),
+    )
+
+    const ImperativeHost = defineComponent({
+      name: 'SiteImperativeHost',
+      setup() {
+        const listRef = ref<InstanceType<typeof SiteCardListView> | null>(null)
+        return () =>
+          h('div', [
+            h('button', { type: 'button', onClick: () => listRef.value?.refresh() }, '外部刷新列表'),
+            h('button', { type: 'button', onClick: () => listRef.value?.refreshStats() }, '外部刷新统计'),
+            h(SiteCardListView, { ref: listRef, hideTitle: true }),
+          ])
+      },
+    })
+
+    await renderWithProviders(ImperativeHost, {
+      initialRoute: '/site',
+      global: {
+        stubs: {
+          IconBtn: IconButtonStub,
+          LoadingBanner: LoadingBannerStub,
+          NoDataFound: NoDataFoundStub,
+          ProgressiveCardGrid: ProgressiveCardGridStub,
+          SiteCard: SiteCardStub,
+          VFab: IconButtonStub,
+          VIcon: IconStub,
+          VPageContentTitle: true,
+          draggable: DraggableStub,
+        },
+      },
+    })
+
+    expect(await screen.findByText('联动站点')).toBeInTheDocument()
+    expect(listRequests).toHaveBeenCalledTimes(1)
+    expect(statsRequests).toHaveBeenCalledTimes(1)
+
+    await fireEvent.click(screen.getByRole('button', { name: '外部刷新统计' }))
+    await waitFor(() => expect(statsRequests).toHaveBeenCalledTimes(2))
+
+    await fireEvent.click(screen.getByRole('button', { name: '外部刷新列表' }))
+    await waitFor(() => expect(listRequests).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(statsRequests).toHaveBeenCalledTimes(3))
+  })
 })

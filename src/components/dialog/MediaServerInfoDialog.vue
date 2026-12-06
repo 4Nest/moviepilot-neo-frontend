@@ -30,6 +30,16 @@ const props = defineProps({
     type: Number,
     default: null,
   },
+  // 是否新建草稿，新建时不自动拉取远端媒体库列表
+  isNew: {
+    type: Boolean,
+    default: false,
+  },
+  // 异步直存回调：提供时弹窗内直接持久化，成功后再关闭弹窗，失败保持打开不丢失输入
+  persist: {
+    type: Function as PropType<(mediaserver: MediaServerConf, oldName: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义触发的自定义事件
@@ -37,6 +47,7 @@ const emit = defineEmits(['update:modelValue', 'close', 'done', 'change'])
 
 // 提示框
 const $toast = useToast()
+const saving = ref(false)
 
 // 媒体服务器详情弹窗
 const mediaServerInfoDialog = computed({
@@ -85,7 +96,9 @@ const syncIntervalRules = [
 /** 初始化媒体服务器编辑表单数据。 */
 function initializeMediaServerInfo() {
   isSecretVisible.value = false
-  loadLibrary(props.mediaserver.name)
+  if (!props.isNew && props.mediaserver.name) {
+    loadLibrary(props.mediaserver.name)
+  }
   mediaServerInfo.value = cloneDeep(props.mediaserver)
   if (mediaServerInfo.value.type === 'ugreen') {
     mediaServerInfo.value.config = mediaServerInfo.value.config || {}
@@ -102,7 +115,8 @@ function initializeMediaServerInfo() {
 }
 
 /** 保存媒体服务器编辑结果并通知父级刷新。 */
-function saveMediaServerInfo() {
+async function saveMediaServerInfo() {
+  if (saving.value) return
   const trimmedName = (mediaServerInfo.value.name ?? '').trim()
   if (!trimmedName) {
     $toast.error(t('common.nameRequired'))
@@ -126,6 +140,19 @@ function saveMediaServerInfo() {
   }
   if (!Array.isArray(mediaServerInfo.value.sync_libraries)) {
     mediaServerInfo.value.sync_libraries = []
+  }
+  if (props.persist) {
+    saving.value = true
+    try {
+      const ok = await props.persist(cloneDeep(mediaServerInfo.value), props.mediaserver.name)
+      if (ok !== false) {
+        mediaServerInfoDialog.value = false
+        emit('done')
+      }
+    } finally {
+      saving.value = false
+    }
+    return
   }
   mediaServerInfoDialog.value = false
   emit('change', mediaServerInfo.value, props.mediaserver.name)
@@ -184,7 +211,7 @@ onMounted(() => {
         <VCardTitle>{{ t('common.config') }}</VCardTitle>
         <VCardSubtitle>{{ props.mediaserver.name }}</VCardSubtitle>
       </VCardItem>
-      <VDialogCloseBtn v-model="mediaServerInfoDialog" />
+      <VDialogCloseBtn v-model="mediaServerInfoDialog" :disabled="saving" />
       <VDivider />
       <VCardText class="mp-dialog-body">
         <VForm class="mp-form-sections">
@@ -824,11 +851,19 @@ onMounted(() => {
       <VDivider />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VSpacer />
-        <VBtn color="default" variant="text" size="small" @click="mediaServerInfoDialog = false">
+        <VBtn color="default" variant="text" size="small" :disabled="saving" @click="mediaServerInfoDialog = false">
           {{ t('common.cancel') }}
         </VBtn>
-        <VBtn color="primary" variant="flat" size="small" class="px-4" @click="saveMediaServerInfo">
-          {{ t('common.confirm') }}
+        <VBtn
+          color="primary"
+          variant="flat"
+          size="small"
+          class="px-4"
+          :loading="saving"
+          :disabled="saving"
+          @click="saveMediaServerInfo"
+        >
+          {{ t('common.save') }}
         </VBtn>
       </VCardActions>
     </VCard>

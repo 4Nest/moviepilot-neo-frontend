@@ -434,15 +434,15 @@ async function saveCustomWords() {
           <div>
             <VTextarea
               v-model="nameTestForm.customWords"
+              class="custom-words-textarea"
               :label="t('nameTest.customWords')"
               :placeholder="t('nameTest.customWordsPlaceholder')"
               :hint="t('nameTest.customWordsHint')"
+              persistent-placeholder
               density="compact"
               variant="solo-filled"
               flat
-              rows="2"
-              max-rows="4"
-              auto-grow
+              rows="7"
               prepend-inner-icon="mdi-tag-text-outline"
             />
           </div>
@@ -700,6 +700,19 @@ async function saveCustomWords() {
 .shortcut-form-stack :deep(.v-field--focused) {
   border-color: rgba(var(--v-theme-primary), 0.55);
   background: rgb(var(--v-theme-surface));
+}
+
+/* 识别词输入框：默认更高且保留原生右下角垂直拖拽手柄，避免被 Vuetify 内边距与自动增高锁死 */
+.custom-words-textarea :deep(.v-field) {
+  padding-inline-end: 4px;
+}
+
+.custom-words-textarea :deep(textarea.v-field__input) {
+  min-block-size: 156px;
+  padding-inline-end: 10px;
+  line-height: 1.55;
+  overflow-y: auto;
+  resize: vertical;
 }
 
 .shortcut-action-bar {

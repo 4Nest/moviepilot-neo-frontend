@@ -1,11 +1,13 @@
 <!-- eslint-disable sonarjs/no-duplicate-string -->
 <script lang="ts" setup>
+import { cloneDeep } from 'lodash-es'
 import { useToast } from 'vue-toastification'
 import { copyToClipboard } from '@/@core/utils/navigator'
 import api, { getApiErrorMessage } from '@/api'
 import { CustomRule, FilterRuleGroup } from '@/api/types'
 import CustomerRuleCard from '@/components/cards/CustomRuleCard.vue'
 import FilterRuleGroupCard from '@/components/cards/FilterRuleGroupCard.vue'
+import { useAutoSaveQueue } from '@/composables/useAutoSaveQueue'
 import { useI18n } from '@/composables/useChineseText'
 import { useConfirm } from '@/composables/useConfirm'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
@@ -22,15 +24,21 @@ const props = defineProps({
   },
 })
 
-// 拖拽库和导入弹窗只在规则编辑交互中需要，拆出设置页入口 chunk。
+// 拖拽库、导入弹窗与规则/规则组新建弹窗按需加载，拆出设置页入口 chunk。
 const Draggable = defineAsyncComponent(() => import('vuedraggable').then(module => module.default))
 const ImportCodeDialog = defineAsyncComponent(() => import('@/components/dialog/ImportCodeDialog.vue'))
+const CustomRuleInfoDialog = defineAsyncComponent(() => import('@/components/dialog/CustomRuleInfoDialog.vue'))
+const FilterRuleGroupInfoDialog = defineAsyncComponent(
+  () => import('@/components/dialog/FilterRuleGroupInfoDialog.vue'),
+)
 
-// 自定义规则列表
+// 自定义规则列表与已落库基线
 const customRules = ref<CustomRule[]>([])
+const committedCustomRules = ref<CustomRule[]>([])
 
-// 所有规则组列表
+// 所有规则组列表与已落库基线
 const filterRuleGroups = ref<FilterRuleGroup[]>([])
+const committedFilterRuleGroups = ref<FilterRuleGroup[]>([])
 
 // 为规则组提供不随改名漂移的稳定渲染键，弹窗保存替换对象时继承原键
 const filterRuleGroupKeys = new WeakMap<FilterRuleGroup, string>()
@@ -57,7 +65,30 @@ const createConfirm = useConfirm()
 // 各卡片独立的保存加载锁
 const savingCustomRules = ref(false)
 const savingRuleGroups = ref(false)
-const savingTorrentPriority = ref(false)
+
+// 种子优先规则即时串行保存器，选值变化直接落库、失败自动回滚
+const torrentPriorityAutoSave = useAutoSaveQueue<string[]>({
+  getSnapshot: () => (Array.isArray(selectedTorrentPriority.value) ? selectedTorrentPriority.value : []),
+  applySnapshot: snapshot => {
+    selectedTorrentPriority.value = snapshot
+  },
+  persist: async snapshot => {
+    try {
+      const result: { [key: string]: any } = await api.post('system/setting/TorrentsPriority', snapshot)
+      if (result?.success) return true
+      $toast.error(result?.message || '优先规则保存失败！')
+      return false
+    } catch (error) {
+      console.log(error)
+      $toast.error(getApiErrorMessage(error) || '优先规则保存失败！')
+      return false
+    }
+  },
+  onSaved: () => {
+    markRuleClean()
+  },
+})
+const savingTorrentPriority = torrentPriorityAutoSave.saving
 
 // 已保存快照，用于脏态跳过静默刷新
 const savedRuleSnapshot = ref('')
@@ -95,49 +126,55 @@ async function loadMediaCategories() {
   }
 }
 
-// 保存自定义规则
-async function saveCustomRules() {
-  if (savingCustomRules.value) return
+// 持久化自定义规则列表（新增/编辑/导入/删除/清空/拖拽排序均直接落库）
+async function persistCustomRules(nextList: CustomRule[]): Promise<boolean> {
+  if (savingCustomRules.value) return false
   // 检查是否存在空或纯空白 id 规则
-  if (customRules.value.some(item => !String(item.id ?? '').trim())) {
+  if (nextList.some(item => !String(item.id ?? '').trim())) {
     $toast.error(t('setting.rule.emptyIdError'))
-    return
+    return false
   }
   // 检查是否存在空或纯空白规则名称
-  if (customRules.value.some(item => !String(item.name ?? '').trim())) {
+  if (nextList.some(item => !String(item.name ?? '').trim())) {
     $toast.error(t('setting.rule.emptyNameError'))
-    return
+    return false
   }
   // 获取所有规范化后的规则ID和名称
-  const ids = customRules.value.map(item => String(item.id).trim())
-  const names = customRules.value.map(item => String(item.name).trim())
+  const ids = nextList.map(item => String(item.id).trim())
+  const names = nextList.map(item => String(item.name).trim())
   // 检查是否存在重名的规则ID
   if (new Set(ids).size !== ids.length) {
     $toast.error(t('setting.rule.duplicateIdError'))
-    return
+    return false
   }
   // 检查是否存在重名规则名称
   if (new Set(names).size !== names.length) {
     $toast.error(t('setting.rule.duplicateNameError'))
-    return
+    return false
   }
   savingCustomRules.value = true
   try {
-    const result: { [key: string]: any } = await api.post('system/setting/CustomFilterRules', customRules.value)
+    const result: { [key: string]: any } = await api.post('system/setting/CustomFilterRules', nextList)
     if (result?.success) {
+      syncStableList(customRules, nextList)
+      committedCustomRules.value = cloneDeep(customRules.value)
       markRuleClean()
       $toast.success(t('setting.rule.customRuleSaveSuccess'))
-    } else $toast.error(result?.message || t('setting.rule.customRuleSaveFailed'))
+      return true
+    }
+    $toast.error(result?.message || t('setting.rule.customRuleSaveFailed'))
+    return false
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.rule.customRuleSaveFailed'))
+    return false
   } finally {
     savingCustomRules.value = false
   }
 }
 
-// 添加自定义规则
-async function addCustomRule() {
+// 添加自定义规则：直接弹出新建配置弹窗，保存即落库，取消不留空壳
+function addCustomRule() {
   let id = `RULE${customRules.value.length + 1}`
   while (customRules.value.some(item => item.id === id)) {
     id = `RULE${parseInt(id.split('RULE')[1]) + 1}`
@@ -146,16 +183,59 @@ async function addCustomRule() {
   while (customRules.value.some(item => item.name === name)) {
     name = `规则${parseInt(name.split('规则')[1]) + 1}`
   }
-  customRules.value.push({
-    id: id,
-    name: name,
-  })
+  const draft: CustomRule = { id, name }
+  openSharedDialog(
+    CustomRuleInfoDialog,
+    {
+      rule: draft,
+      rules: customRules.value,
+      persist: handleCreateCustomRule,
+    },
+    {},
+    { closeOn: ['close', 'update:modelValue'] },
+  )
 }
 
-// 移除自定义规则
-function removeCustomRule(rule: CustomRule) {
+// 新建自定义规则直存
+async function handleCreateCustomRule(created: CustomRule): Promise<boolean> {
+  return persistCustomRules([...customRules.value, created])
+}
+
+// 编辑自定义规则直存
+async function handleUpdateCustomRule(rule: CustomRule, id: string): Promise<boolean> {
+  const index = customRules.value.findIndex(item => item.id === id)
+  if (index === -1) return false
+  const nextList = [...customRules.value]
+  nextList[index] = rule
+  return persistCustomRules(nextList)
+}
+
+// 移除自定义规则并立即保存，失败自动回滚
+async function removeCustomRule(rule: CustomRule) {
+  if (savingCustomRules.value) return
   const index = customRules.value.findIndex(item => item.id === rule.id)
-  if (index !== -1) customRules.value.splice(index, 1)
+  if (index === -1) return
+  const snapshot = cloneDeep(customRules.value)
+  const nextList = customRules.value.filter((_, idx) => idx !== index)
+  customRules.value = nextList
+  const ok = await persistCustomRules(nextList)
+  if (!ok) {
+    syncStableList(customRules, snapshot)
+  }
+}
+
+// 拖拽排序自定义规则直接落库，失败自动回滚
+async function handleCustomRulesReorder(evt?: { oldIndex?: number; newIndex?: number }) {
+  if (evt && typeof evt.oldIndex === 'number' && typeof evt.newIndex === 'number' && evt.oldIndex === evt.newIndex) {
+    return
+  }
+  const currentOrder = customRules.value.map(item => item.id).join('\0')
+  const committedOrder = committedCustomRules.value.map(item => item.id).join('\0')
+  if (currentOrder === committedOrder) return
+  const ok = await persistCustomRules([...customRules.value])
+  if (!ok) {
+    syncStableList(customRules, cloneDeep(committedCustomRules.value))
+  }
 }
 
 // 加载规则组
@@ -166,51 +246,107 @@ async function queryFilterRuleGroups() {
       keyMap: filterRuleGroupKeys,
       getStableId: item => item.name ?? '',
     })
+    committedFilterRuleGroups.value = cloneDeep(filterRuleGroups.value)
   } catch (error) {
     console.log(error)
   }
 }
 
-// 保存规则组
-async function saveFilterRuleGroups() {
-  if (savingRuleGroups.value) return
+// 持久化规则组列表（新增/编辑/导入/删除/清空/拖拽排序均直接落库）
+async function persistFilterRuleGroups(nextList: FilterRuleGroup[]): Promise<boolean> {
+  if (savingRuleGroups.value) return false
   // 检查是否存在空或纯空白的规则组名称
-  if (filterRuleGroups.value.some(item => !String(item.name ?? '').trim())) {
+  if (nextList.some(item => !String(item.name ?? '').trim())) {
     $toast.error(t('setting.rule.emptyGroupNameError'))
-    return
+    return false
   }
   // 检查是否存在重名规则组
-  const names = filterRuleGroups.value.map(item => String(item.name).trim())
+  const names = nextList.map(item => String(item.name).trim())
   if (new Set(names).size !== names.length) {
     $toast.error(t('setting.rule.duplicateGroupNameError'))
-    return
+    return false
   }
   savingRuleGroups.value = true
   try {
-    const result: { [key: string]: any } = await api.post('system/setting/UserFilterRuleGroups', filterRuleGroups.value)
+    const result: { [key: string]: any } = await api.post('system/setting/UserFilterRuleGroups', nextList)
     if (result?.success) {
+      syncStableList(filterRuleGroups, nextList, {
+        keyMap: filterRuleGroupKeys,
+        getStableId: item => item.name ?? '',
+      })
+      committedFilterRuleGroups.value = cloneDeep(filterRuleGroups.value)
       markRuleClean()
       $toast.success(t('setting.rule.ruleGroupSaveSuccess'))
-    } else $toast.error(result?.message || t('setting.rule.ruleGroupSaveFailed'))
+      return true
+    }
+    $toast.error(result?.message || t('setting.rule.ruleGroupSaveFailed'))
+    return false
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.rule.ruleGroupSaveFailed'))
+    return false
   } finally {
     savingRuleGroups.value = false
   }
 }
 
-// 添加规则组
+// 添加规则组：直接弹出新建配置弹窗，保存即落库，取消不留空壳
 function addFilterRuleGroup() {
   let name = `规则组${filterRuleGroups.value.length + 1}`
   while (filterRuleGroups.value.some(item => item.name === name)) {
     name = `规则组${parseInt(name.split('规则组')[1]) + 1}`
   }
-  filterRuleGroups.value.push({
-    name: name,
+  const draft: FilterRuleGroup = {
+    name,
     media_type: '',
     category: '',
-  })
+    rule_string: '',
+  }
+  openSharedDialog(
+    FilterRuleGroupInfoDialog,
+    {
+      group: draft,
+      groups: filterRuleGroups.value,
+      categories: mediaCategories.value,
+      custom_rules: customRules.value,
+      persist: handleCreateFilterRuleGroup,
+    },
+    {},
+    { closeOn: ['close', 'update:modelValue'] },
+  )
+}
+
+// 新建规则组直存
+async function handleCreateFilterRuleGroup(created: FilterRuleGroup): Promise<boolean> {
+  return persistFilterRuleGroups([...filterRuleGroups.value, created])
+}
+
+// 编辑规则组直存（继承原对象的 WeakMap 键，防止改名后组件卸载重挂载）
+async function handleUpdateFilterRuleGroup(group: FilterRuleGroup, name: string): Promise<boolean> {
+  const index = filterRuleGroups.value.findIndex(item => item.name === name)
+  if (index === -1) return false
+  const nextList = [...filterRuleGroups.value]
+  const prevKey = getFilterRuleGroupKey(nextList[index])
+  filterRuleGroupKeys.set(group, prevKey)
+  nextList[index] = group
+  return persistFilterRuleGroups(nextList)
+}
+
+// 拖拽排序规则组直接落库，失败自动回滚
+async function handleFilterRuleGroupsReorder(evt?: { oldIndex?: number; newIndex?: number }) {
+  if (evt && typeof evt.oldIndex === 'number' && typeof evt.newIndex === 'number' && evt.oldIndex === evt.newIndex) {
+    return
+  }
+  const currentOrder = filterRuleGroups.value.map(item => item.name).join('\0')
+  const committedOrder = committedFilterRuleGroups.value.map(item => item.name).join('\0')
+  if (currentOrder === committedOrder) return
+  const ok = await persistFilterRuleGroups([...filterRuleGroups.value])
+  if (!ok) {
+    syncStableList(filterRuleGroups, cloneDeep(committedFilterRuleGroups.value), {
+      keyMap: filterRuleGroupKeys,
+      getStableId: item => item.name ?? '',
+    })
+  }
 }
 
 // 分享规则
@@ -251,8 +387,8 @@ async function importRules(ruleType: string) {
   )
 }
 
-// 保存导入的代码
-function saveCodeString(type: string, codeString: any) {
+// 保存导入的代码并直接落库（过滤与存量项重名/重复ID的冲突项并提示）
+async function saveCodeString(type: string, codeString: any) {
   // codeString从子组件传递过来，从对象转换为JSON
   let parsedCode
   try {
@@ -263,7 +399,7 @@ function saveCodeString(type: string, codeString: any) {
     return
   }
 
-  // 更新数据（过滤与存量项重名/重复ID的冲突项并提示）
+  // 更新数据并立即落库
   try {
     if (type === 'custom') {
       if (!checkValueValidity(parsedCode, type)) return false
@@ -283,11 +419,13 @@ function saveCodeString(type: string, codeString: any) {
         filteredRules.push(rule)
       }
 
-      customRules.value = [...customRules.value, ...filteredRules]
       if (skippedCount > 0) {
         const msg = `已过滤 ${skippedCount} 条与现有规则 ID 或名称冲突的规则`
         if (typeof $toast.warning === 'function') $toast.warning(msg)
         else $toast.error(msg)
+      }
+      if (filteredRules.length > 0) {
+        await persistCustomRules([...customRules.value, ...filteredRules])
       }
     } else if (type === 'group') {
       if (!checkValueValidity(parsedCode, type)) return false
@@ -305,11 +443,13 @@ function saveCodeString(type: string, codeString: any) {
         filteredGroups.push(group)
       }
 
-      filterRuleGroups.value = [...filterRuleGroups.value, ...filteredGroups]
       if (skippedCount > 0) {
         const msg = `已过滤 ${skippedCount} 条与现有规则组重名的冲突项`
         if (typeof $toast.warning === 'function') $toast.warning(msg)
         else $toast.error(msg)
+      }
+      if (filteredGroups.length > 0) {
+        await persistFilterRuleGroups([...filterRuleGroups.value, ...filteredGroups])
       }
     } else {
       $toast.error(t('setting.rule.importUnknownType'))
@@ -413,7 +553,7 @@ function validateGroupRule(hasName: boolean, hasId: boolean, noDuplicates: boole
   return true
 }
 
-// 清空规则（组）
+// 清空规则（组）：二次确认后直接保存落库，不再需要额外点外层保存
 async function deleteAllRules(dataType: string) {
   if (!dataType) return
   if (dataType !== 'custom' && dataType !== 'group') {
@@ -428,31 +568,39 @@ async function deleteAllRules(dataType: string) {
   if (!confirmed) return
 
   if (dataType === 'custom') {
+    const snapshot = cloneDeep(customRules.value)
     customRules.value = []
+    const ok = await persistCustomRules([])
+    if (!ok) {
+      syncStableList(customRules, snapshot)
+    }
   } else {
+    const snapshot = cloneDeep(filterRuleGroups.value)
     filterRuleGroups.value = []
+    const ok = await persistFilterRuleGroups([])
+    if (!ok) {
+      syncStableList(filterRuleGroups, snapshot, {
+        keyMap: filterRuleGroupKeys,
+        getStableId: item => item.name ?? '',
+      })
+    }
   }
 }
 
-// 规则变化时赋值
-function onRuleChange(rule: CustomRule, id: string) {
-  const index = customRules.value.findIndex(item => item.id === id)
-  if (index !== -1) customRules.value[index] = rule
-}
-
-// 移除规则组
-function removeFilterRuleGroup(rule: FilterRuleGroup) {
+// 移除规则组并立即保存，失败自动回滚
+async function removeFilterRuleGroup(rule: FilterRuleGroup) {
+  if (savingRuleGroups.value) return
   const index = filterRuleGroups.value.findIndex(item => item.name === rule.name)
-  if (index !== -1) filterRuleGroups.value.splice(index, 1)
-}
-
-// 规则组变化时赋值（继承原对象的 WeakMap 键，防止改名后组件卸载重挂载）
-function changeRuleGroup(group: FilterRuleGroup, name: string) {
-  const index = filterRuleGroups.value.findIndex(item => item.name === name)
-  if (index !== -1) {
-    const prevKey = getFilterRuleGroupKey(filterRuleGroups.value[index])
-    filterRuleGroupKeys.set(group, prevKey)
-    filterRuleGroups.value[index] = group
+  if (index === -1) return
+  const snapshot = cloneDeep(filterRuleGroups.value)
+  const nextList = filterRuleGroups.value.filter((_, idx) => idx !== index)
+  filterRuleGroups.value = nextList
+  const ok = await persistFilterRuleGroups(nextList)
+  if (!ok) {
+    syncStableList(filterRuleGroups, snapshot, {
+      keyMap: filterRuleGroupKeys,
+      getStableId: item => item.name ?? '',
+    })
   }
 }
 
@@ -462,6 +610,7 @@ async function queryTorrentPriority() {
     const result: { [key: string]: any } = await api.get('system/setting/TorrentsPriority')
 
     selectedTorrentPriority.value = Array.isArray(result.data?.value) ? result.data.value : []
+    torrentPriorityAutoSave.syncCommitted(selectedTorrentPriority.value)
   } catch (error) {
     console.log(error)
   }
@@ -472,28 +621,16 @@ async function queryCustomRules() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/CustomFilterRules')
     syncStableList(customRules, Array.isArray(result.data?.value) ? result.data.value : [])
+    committedCustomRules.value = cloneDeep(customRules.value)
   } catch (error) {
     console.log(error)
   }
 }
 
-// 保存种子优先规则
-async function saveTorrentPriority() {
-  if (savingTorrentPriority.value) return
-  savingTorrentPriority.value = true
-  try {
-    const priorityPayload = Array.isArray(selectedTorrentPriority.value) ? selectedTorrentPriority.value : []
-    const result: { [key: string]: any } = await api.post('system/setting/TorrentsPriority', priorityPayload)
-    if (result?.success) {
-      markRuleClean()
-      $toast.success('优先规则保存成功')
-    } else $toast.error(result?.message || '优先规则保存失败！')
-  } catch (error) {
-    console.log(error)
-    $toast.error(getApiErrorMessage(error) || '优先规则保存失败！')
-  } finally {
-    savingTorrentPriority.value = false
-  }
+// 变更种子优先规则后直接自动保存
+function handleTorrentPriorityChange(nextValue: string[] | null) {
+  selectedTorrentPriority.value = Array.isArray(nextValue) ? nextValue : []
+  void torrentPriorityAutoSave.enqueue()
 }
 
 async function loadPageData() {
@@ -581,13 +718,14 @@ useSilentSettingRefresh(
           item-key="id"
           tag="div"
           :component-data="{ 'class': 'grid gap-3 grid-customrule-card' }"
+          @end="handleCustomRulesReorder"
         >
           <template #item="{ element }">
             <CustomerRuleCard
               :rule="element"
               :rules="customRules"
+              :persist="handleUpdateCustomRule"
               @close="removeCustomRule(element)"
-              @change="onRuleChange"
             />
           </template>
         </Draggable>
@@ -596,23 +734,6 @@ useSilentSettingRefresh(
           <span>暂未添加自定义过滤规则，可点击右上角新增或</span>
           <button type="button" class="rule-empty-state__link" @click="importRules('custom')">从剪贴板导入</button>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="flat"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingCustomRules"
-            :disabled="savingCustomRules"
-            class="px-4"
-            @click="saveCustomRules"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -677,6 +798,7 @@ useSilentSettingRefresh(
           :item-key="getFilterRuleGroupKey"
           tag="div"
           :component-data="{ 'class': 'grid gap-3 grid-app-card' }"
+          @end="handleFilterRuleGroupsReorder"
         >
           <template #item="{ element }">
             <FilterRuleGroupCard
@@ -684,8 +806,8 @@ useSilentSettingRefresh(
               :groups="filterRuleGroups"
               :custom_rules="customRules"
               :categories="mediaCategories"
+              :persist="handleUpdateFilterRuleGroup"
               @close="removeFilterRuleGroup(element)"
-              @change="changeRuleGroup"
             />
           </template>
         </Draggable>
@@ -694,23 +816,6 @@ useSilentSettingRefresh(
           <span>暂未配置优先级规则组，可点击右上角新增或</span>
           <button type="button" class="rule-empty-state__link" @click="importRules('group')">从剪贴板导入</button>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingRuleGroups"
-            :disabled="savingRuleGroups"
-            class="px-4"
-            @click="saveFilterRuleGroups"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -723,13 +828,16 @@ useSilentSettingRefresh(
         </template>
         <VCardTitle>{{ t('setting.rule.downloadRules') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.rule.downloadRulesDesc') }}</VCardSubtitle>
+        <template v-if="savingTorrentPriority" #append>
+          <span class="text-caption text-medium-emphasis">{{ t('common.saving') }}...</span>
+        </template>
       </VCardItem>
       <VCardText>
         <VForm>
           <VRow>
             <VCol cols="12" md="6">
               <VSelect
-                v-model="selectedTorrentPriority"
+                :model-value="selectedTorrentPriority"
                 :items="TorrentPriorityItems"
                 multiple
                 clearable
@@ -737,26 +845,10 @@ useSilentSettingRefresh(
                 :label="t('setting.rule.currentPriorityRules')"
                 :hint="t('setting.rule.currentPriorityRulesHint')"
                 prepend-inner-icon="mdi-priority-high"
+                @update:model-value="handleTorrentPriorityChange"
               />
             </VCol>
           </VRow>
-        </VForm>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingTorrentPriority"
-            :disabled="savingTorrentPriority"
-            class="px-4"
-            @click="saveTorrentPriority"
-          >
-            {{ t('common.save') }}
-          </VBtn>
         </VForm>
       </VCardText>
     </VCard>

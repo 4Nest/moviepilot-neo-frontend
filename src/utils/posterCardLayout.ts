@@ -1,6 +1,6 @@
-/** 移动端（< 600px）紧凑三列与桌面端宽裕网格共用的海报卡片基准尺寸与间距。 */
-export const POSTER_CARD_MOBILE_MIN_WIDTH = 104
-export const POSTER_CARD_MOBILE_GAP = 8
+/** 移动端（< 600px）舒适双列与桌面端宽裕网格共用的海报卡片基准尺寸与间距。 */
+export const POSTER_CARD_MOBILE_MIN_WIDTH = 144
+export const POSTER_CARD_MOBILE_GAP = 12
 export const POSTER_CARD_DESKTOP_MIN_WIDTH = 144
 export const POSTER_CARD_DESKTOP_GAP = 16
 

@@ -1501,6 +1501,30 @@ export type NotificationChannelType = 'telegram' | 'wechat' | 'apppush'
 export type NotificationScene = '资源下载' | '整理入库' | '订阅' | '站点' | '媒体服务器' | '手动处理' | '插件' | '其它'
 export type NotificationScope = 'all' | 'user' | 'admin' | 'user,admin'
 
+export interface NotificationChannelConfig {
+  TELEGRAM_TOKEN?: string
+  TELEGRAM_CHAT_ID?: string
+  TELEGRAM_USERS?: string
+  TELEGRAM_ADMINS?: string
+  API_URL?: string
+  TELEGRAM_RICH_MESSAGE?: boolean
+  WECHAT_MODE?: string
+  WECHAT_CORPID?: string
+  WECHAT_APP_ID?: string
+  WECHAT_APP_SECRET?: string
+  WECHAT_PROXY?: string
+  WECHAT_TOKEN?: string
+  WECHAT_ENCODING_AESKEY?: string
+  WECHAT_BOT_ID?: string
+  WECHAT_BOT_SECRET?: string
+  WECHAT_BOT_CHAT_ID?: string
+  WECHAT_BOT_WS_URL?: string
+  WECHAT_ADMINS?: string
+  PUSH_SERVER_URL?: string
+  PUSH_RELAY_KEY?: string
+  [key: string]: string | boolean | undefined
+}
+
 // 通知配置
 export interface NotificationConf {
   // 稳定标识，用于安全关联已保存凭证
@@ -1510,7 +1534,7 @@ export interface NotificationConf {
   // 类型 telegram/wechat/apppush
   type: NotificationChannelType
   // 配置
-  config: Record<string, string | undefined>
+  config: NotificationChannelConfig
   // 场景开关
   switchs?: NotificationScene[]
   // 是否启用

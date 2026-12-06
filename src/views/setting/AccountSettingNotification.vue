@@ -1,4 +1,5 @@
 <script lang="ts" setup>
+import { cloneDeep } from 'lodash-es'
 import { useToast } from 'vue-toastification'
 import api, { getApiErrorMessage } from '@/api'
 import type {
@@ -6,18 +7,27 @@ import type {
   NotificationChannelType,
   NotificationConf,
   NotificationConfigDiagnostic,
+  NotificationScene,
+  NotificationScope,
   NotificationSwitchConf,
 } from '@/api/types'
 import NotificationChannelCard from '@/components/cards/NotificationChannelCard.vue'
+import { useAutoSaveQueue } from '@/composables/useAutoSaveQueue'
 import { useI18n } from '@/composables/useChineseText'
 import { notificationSwitchDict } from '@/api/constants'
-import { useTheme } from 'vuetify'
+import { useDisplay, useTheme } from 'vuetify'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { syncStableList } from '@/utils/stableListSync'
 
 // 国际化
 const { t } = useI18n()
+const display = useDisplay()
+const isMobile = computed(() => display.xs.value)
+
+function getScopeOptionLabel(action?: string) {
+  return scopeOptions.value.find(opt => opt.value === action)?.label || action || ''
+}
 
 const props = defineProps({
   active: {
@@ -26,8 +36,11 @@ const props = defineProps({
   },
 })
 
-// 通知渠道排序按需加载，避免通知设置 chunk 直接包含拖拽库。
+// 通知渠道排序与弹窗按需加载，避免通知设置 chunk 直接包含拖拽库和编辑器。
 const Draggable = defineAsyncComponent(() => import('vuedraggable').then(module => module.default))
+const NotificationChannelInfoDialog = defineAsyncComponent(
+  () => import('@/components/dialog/NotificationChannelInfoDialog.vue'),
+)
 const NotificationTemplateEditorDialog = defineAsyncComponent(
   () => import('@/components/dialog/NotificationTemplateEditorDialog.vue'),
 )
@@ -78,8 +91,9 @@ const templateTypes = computed(() =>
 const { global: globalTheme } = useTheme()
 const editorTheme = computed(() => (globalTheme.current.value.dark ? 'github_dark' : 'github_light_default'))
 
-// 所有消息渠道
+// 所有消息渠道与最近一次已落库基线（用于删除/排序失败回滚）
 const notifications = ref<NotificationConf[]>([])
+const committedNotifications = ref<NotificationConf[]>([])
 const invalidNotifications = ref<NotificationConfigDiagnostic[]>([])
 
 // 提示框
@@ -88,10 +102,11 @@ const $toast = useToast()
 const editorDialogOpen = ref(false)
 const currentTemplate = ref<NotificationTemplateType | ''>('')
 const editorContent = ref('')
+const editorRichHtml = ref('')
+const editorRichIsGenerated = ref(false)
 
 // 各卡片独立的保存加载锁
 const savingChannels = ref(false)
-const savingSwitchs = ref(false)
 const savingTime = ref(false)
 const savingTemplate = ref(false)
 
@@ -157,6 +172,7 @@ const isNotificationDirty = computed(
 )
 
 let editorDialogController: ReturnType<typeof openSharedDialog> | null = null
+let openEditorRequestId = 0
 
 // 关闭通知模板共享弹窗，并同步本页的弹窗占用状态。
 function closeTemplateEditorDialog() {
@@ -165,7 +181,7 @@ function closeTemplateEditorDialog() {
   editorDialogController = null
 }
 
-// 打开通知模板共享弹窗，保持内容通过事件回写到设置页。
+// 打开通知模板共享弹窗，保持双模板内容通过事件回写到设置页。
 function openTemplateEditorDialog(type: NotificationTemplateType) {
   closeTemplateEditorDialog()
   editorDialogOpen.value = true
@@ -173,7 +189,10 @@ function openTemplateEditorDialog(type: NotificationTemplateType) {
     NotificationTemplateEditorDialog,
     {
       content: editorContent.value,
+      richHtml: editorRichHtml.value,
+      richIsGenerated: editorRichIsGenerated.value,
       editorTheme: editorTheme.value,
+      saving: savingTemplate.value,
       subtitle: templateTypes.value.find(item => item.type === type)?.label ?? '',
       templateType: type,
     },
@@ -186,6 +205,9 @@ function openTemplateEditorDialog(type: NotificationTemplateType) {
       'update:content': (value: string) => {
         editorContent.value = value
       },
+      'update:richHtml': (value: string) => {
+        editorRichHtml.value = value
+      },
       'update:modelValue': (value: boolean) => {
         if (!value) {
           editorDialogOpen.value = false
@@ -197,35 +219,96 @@ function openTemplateEditorDialog(type: NotificationTemplateType) {
   )
 }
 
-// 共享弹窗的 props 是打开时写入的，主题切换时主动推送给已打开的编辑器。
+// 共享弹窗的 props 是打开时写入的，主题与保存态变化时主动推送给已打开的编辑器。
 watch(editorTheme, theme => {
   if (!editorDialogOpen.value) return
 
   editorDialogController?.updateProps({ editorTheme: theme })
 })
 
+watch(savingTemplate, saving => {
+  if (!editorDialogOpen.value) return
+
+  editorDialogController?.updateProps({ saving })
+})
+
 function createNotificationId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `n-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-// 添加通知渠道
+// 通知发送范围即时串行保存器，连点多个分段胶囊自动合并且失败自动回滚
+const switchsAutoSave = useAutoSaveQueue<NotificationSwitchConf[]>({
+  getSnapshot: () => notificationSwitchs.value,
+  applySnapshot: snapshot => {
+    notificationSwitchs.value = snapshot
+  },
+  persist: async snapshot => {
+    try {
+      const result = (await api.post('system/setting/NotificationSwitchs', snapshot)) as unknown as ApiResponse
+      if (result?.success) {
+        return true
+      }
+      $toast.error(result?.message || t('setting.notification.switchSaveFailed'))
+      return false
+    } catch (error) {
+      console.error(error)
+      $toast.error(getApiErrorMessage(error) || t('setting.notification.switchSaveFailed'))
+      return false
+    }
+  },
+  onSaved: () => {
+    markNotificationClean()
+  },
+})
+const savingSwitchs = switchsAutoSave.saving
+
+const defaultNotificationSwitchs: NotificationScene[] = [
+  '资源下载',
+  '整理入库',
+  '订阅',
+  '站点',
+  '媒体服务器',
+  '手动处理',
+  '插件',
+  '其它',
+]
+
+// 添加通知渠道：直接打开新建配置弹窗，确认即保存落库，取消不产生空壳卡片
 function addNotification(notification: NotificationChannelType) {
   let name = `${t('setting.notification.channel')}${notifications.value.length + 1}`
   while (notifications.value.some(item => item.name === name)) {
     name = `${t('setting.notification.channel')}${parseInt(name.split(t('setting.notification.channel'))[1]) + 1}`
   }
-  notifications.value.push({
+  const draft: NotificationConf = {
     // 局域网 HTTP 不提供 randomUUID；渠道 ID 仅用于配置关联。
     id: createNotificationId(),
-    name: name,
+    name,
     type: notification,
-    enabled: false,
-    config: {},
-  })
+    enabled: true,
+    switchs: [...defaultNotificationSwitchs],
+    config: notification === 'telegram' ? { TELEGRAM_RICH_MESSAGE: true } : {},
+  }
+  openSharedDialog(
+    NotificationChannelInfoDialog,
+    {
+      notification: draft,
+      notifications: notifications.value,
+      persist: handleCreateNotification,
+    },
+    {},
+    { closeOn: ['close', 'update:modelValue'] },
+  )
 }
 
 const notificationConfigFields: Record<NotificationChannelType, Set<string>> = {
-  telegram: new Set(['TELEGRAM_TOKEN', 'TELEGRAM_CHAT_ID', 'TELEGRAM_USERS', 'TELEGRAM_ADMINS', 'API_URL']),
+  telegram: new Set([
+    'TELEGRAM_TOKEN',
+    'TELEGRAM_CHAT_ID',
+    'TELEGRAM_USERS',
+    'TELEGRAM_ADMINS',
+    'API_URL',
+    'TELEGRAM_RICH_MESSAGE',
+  ]),
   wechat: new Set([
     'WECHAT_MODE',
     'WECHAT_CORPID',
@@ -257,10 +340,84 @@ function normalizeNotification(item: NotificationConf): NotificationConf {
     enabled: item.enabled,
   }
 }
-// 移除通知渠道
-function removeNotification(notification: NotificationConf) {
+// 持久化通知渠道列表（新增/编辑/删除/拖拽排序均直接落库，不再要求点击外层二次保存）
+async function persistNotifications(nextList: NotificationConf[]): Promise<boolean> {
+  if (savingChannels.value) return false
+  savingChannels.value = true
+  try {
+    const result = (await api.post('system/setting/Notifications', nextList)) as unknown as ApiResponse
+    if (result?.success) {
+      syncStableList(notifications, nextList)
+      committedNotifications.value = cloneDeep(notifications.value)
+      invalidNotifications.value = []
+      markNotificationClean()
+      $toast.success(t('setting.notification.saveSuccess'))
+      return true
+    }
+    $toast.error(result?.message || t('setting.notification.saveFailed'))
+    return false
+  } catch (error) {
+    console.error(error)
+    $toast.error(getApiErrorMessage(error) || t('setting.notification.saveFailed'))
+    return false
+  } finally {
+    savingChannels.value = false
+  }
+}
+
+// 新建通知渠道直存
+async function handleCreateNotification(created: NotificationConf): Promise<boolean> {
+  const nextList: NotificationConf[] = [
+    ...notifications.value,
+    {
+      ...created,
+      id: created.id || createNotificationId(),
+    },
+  ]
+  return persistNotifications(nextList)
+}
+
+// 编辑通知渠道直存：优先按唯一 id 定位更新，避免同名渠道覆写首条记录
+async function handleUpdateNotification(notification: NotificationConf, name: string): Promise<boolean> {
+  const nextList = [...notifications.value]
+  let index = notification.id ? nextList.findIndex(item => item.id === notification.id) : -1
+  if (index === -1) {
+    index = nextList.findIndex(item => item.name === name)
+  }
+  if (index === -1) return false
+  nextList[index] = {
+    ...notification,
+    id: notification.id || nextList[index].id || createNotificationId(),
+  }
+  return persistNotifications(nextList)
+}
+
+// 移除通知渠道并立即保存，失败自动回滚
+async function removeNotification(notification: NotificationConf) {
+  if (savingChannels.value) return
   const index = notifications.value.indexOf(notification)
-  if (index > -1) notifications.value.splice(index, 1)
+  if (index === -1) return
+  const snapshot = cloneDeep(notifications.value)
+  const nextList = notifications.value.filter((_, idx) => idx !== index)
+  notifications.value = nextList
+  const ok = await persistNotifications(nextList)
+  if (!ok) {
+    syncStableList(notifications, snapshot)
+  }
+}
+
+// 拖拽排序结束直接保存，顺序未变则跳过，失败自动回滚
+async function handleNotificationReorder(evt?: { oldIndex?: number; newIndex?: number }) {
+  if (evt && typeof evt.oldIndex === 'number' && typeof evt.newIndex === 'number' && evt.oldIndex === evt.newIndex) {
+    return
+  }
+  const currentOrder = notifications.value.map(item => item.id ?? item.name).join('\0')
+  const committedOrder = committedNotifications.value.map(item => item.id ?? item.name).join('\0')
+  if (currentOrder === committedOrder) return
+  const ok = await persistNotifications([...notifications.value])
+  if (!ok) {
+    syncStableList(notifications, cloneDeep(committedNotifications.value))
+  }
 }
 
 // 调用API查询通知渠道设置
@@ -274,6 +431,7 @@ async function loadNotificationSetting() {
       .filter((item: NotificationConf) => ['wechat', 'telegram', 'apppush'].includes(item.type))
       .map(normalizeNotification)
     syncStableList(notifications, nextNotifications)
+    committedNotifications.value = cloneDeep(notifications.value)
     syncStableList(invalidNotifications, result?.data?.invalid ?? [])
   } catch (error) {
     console.error(error)
@@ -281,34 +439,69 @@ async function loadNotificationSetting() {
 }
 
 async function openEditor(type: NotificationTemplateType) {
+  const requestId = ++openEditorRequestId
   try {
-    currentTemplate.value = type
-    const result = (await api.get('system/setting/NotificationTemplates')) as unknown as ApiResponse<{
-      value?: Record<string, string>
+    const result = (await api.get(`system/notification/template/${type}`)) as unknown as ApiResponse<{
+      plain_template?: string
+      rich_html?: string
+      rich_is_generated?: boolean
+      raw_template?: string
     }>
-    templateConfigs.value = result?.data?.value || {}
-    editorContent.value = templateConfigs.value[type] || '{}'
+    if (requestId !== openEditorRequestId) return
+
+    if (result?.data && typeof result.data.plain_template === 'string') {
+      currentTemplate.value = type
+      editorContent.value = result.data.plain_template || '{}'
+      editorRichHtml.value = result.data.rich_html || ''
+      editorRichIsGenerated.value = Boolean(result.data.rich_is_generated)
+      if (typeof result.data.raw_template === 'string') {
+        templateConfigs.value[type] = result.data.raw_template
+      }
+    } else {
+      const legacy = (await api.get('system/setting/NotificationTemplates')) as unknown as ApiResponse<{
+        value?: Record<string, string>
+      }>
+      if (requestId !== openEditorRequestId) return
+
+      currentTemplate.value = type
+      templateConfigs.value = legacy?.data?.value || {}
+      editorContent.value = templateConfigs.value[type] || '{}'
+      editorRichHtml.value = ''
+      editorRichIsGenerated.value = false
+    }
     openTemplateEditorDialog(type)
   } catch (error) {
+    if (requestId !== openEditorRequestId) return
     console.error(error)
     $toast.error(t('setting.notification.templateLoadFailed'))
   }
 }
 
-async function saveTemplate(value = editorContent.value) {
-  if (savingTemplate.value) return
+async function saveTemplate(
+  payload: string | { plainTemplate: string; richHtml: string } = {
+    plainTemplate: editorContent.value,
+    richHtml: editorRichHtml.value,
+  },
+) {
+  if (savingTemplate.value || !currentTemplate.value) return
   savingTemplate.value = true
   try {
-    const nextTemplates = {
-      ...templateConfigs.value,
-      [currentTemplate.value]: value,
-    }
-    const result = (await api.post('system/setting/NotificationTemplates', nextTemplates)) as unknown as ApiResponse
+    const plainTemplate = typeof payload === 'string' ? payload : payload.plainTemplate
+    const richHtml = typeof payload === 'string' ? editorRichHtml.value : payload.richHtml
+    const result = (await api.post(`system/notification/template/${currentTemplate.value}`, {
+      plain_template: plainTemplate,
+      rich_html: richHtml,
+    })) as unknown as ApiResponse<{ raw_template?: string }>
     if (!result?.success) {
       $toast.error(result?.message || t('setting.notification.templateSaveFailed'))
       return
     }
-    templateConfigs.value = nextTemplates
+    if (typeof result.data?.raw_template === 'string') {
+      templateConfigs.value = {
+        ...templateConfigs.value,
+        [currentTemplate.value]: result.data.raw_template,
+      }
+    }
     $toast.success(t('setting.notification.templateSaveSuccess'))
     closeTemplateEditorDialog()
   } catch (error) {
@@ -343,25 +536,6 @@ async function loadNotificationTime() {
   }
 }
 
-// 调用API保存通知设置
-async function saveNotificationSetting() {
-  if (savingChannels.value) return
-  savingChannels.value = true
-  try {
-    const result = (await api.post('system/setting/Notifications', notifications.value)) as unknown as ApiResponse
-    if (result?.success) {
-      invalidNotifications.value = []
-      markNotificationClean()
-      $toast.success(t('setting.notification.saveSuccess'))
-    } else $toast.error(result?.message || t('setting.notification.saveFailed'))
-  } catch (error) {
-    console.error(error)
-    $toast.error(getApiErrorMessage(error) || t('setting.notification.saveFailed'))
-  } finally {
-    savingChannels.value = false
-  }
-}
-
 // 调用API保存通知发送时间设置
 async function saveNotificationTime() {
   if (savingTime.value) return
@@ -383,20 +557,6 @@ async function saveNotificationTime() {
   }
 }
 
-// 通知渠道设置变化时优先按唯一 id 定位更新，避免同名渠道覆写首条记录
-function changNotificationSetting(notification: NotificationConf, name: string) {
-  let index = notification.id ? notifications.value.findIndex(item => item.id === notification.id) : -1
-  if (index === -1) {
-    index = notifications.value.findIndex(item => item.name === name)
-  }
-  if (index !== -1) {
-    notifications.value[index] = {
-      ...notification,
-      id: notification.id || notifications.value[index].id || createNotificationId(),
-    }
-  }
-}
-
 // 加载消息类型开关
 async function loadNotificationSwitchs() {
   try {
@@ -414,30 +574,17 @@ async function loadNotificationSwitchs() {
       }
       notificationSwitchs.value = savedSwitchs
     }
+    switchsAutoSave.syncCommitted(notificationSwitchs.value)
   } catch (error) {
     console.log(error)
   }
 }
 
-// 保存消息类型开关
-async function saveNotificationSwitchs() {
-  if (savingSwitchs.value) return
-  savingSwitchs.value = true
-  try {
-    const result = (await api.post(
-      'system/setting/NotificationSwitchs',
-      notificationSwitchs.value,
-    )) as unknown as ApiResponse
-    if (result?.success) {
-      markNotificationClean()
-      $toast.success(t('setting.notification.switchSaveSuccess'))
-    } else $toast.error(result?.message || t('setting.notification.switchSaveFailed'))
-  } catch (error) {
-    console.error(error)
-    $toast.error(getApiErrorMessage(error) || t('setting.notification.switchSaveFailed'))
-  } finally {
-    savingSwitchs.value = false
-  }
+// 点击分段胶囊立即切换并自动落库
+function selectNotificationSwitchAction(item: NotificationSwitchConf, action: NotificationScope) {
+  if (item.action === action) return
+  item.action = action
+  void switchsAutoSave.enqueue()
 }
 
 // 获取通知开关文本
@@ -493,6 +640,10 @@ async function loadPageData() {
 // 加载数据
 onMounted(() => {
   loadPageData()
+})
+
+onBeforeUnmount(() => {
+  openEditorRequestId += 1
 })
 
 useSilentSettingRefresh(
@@ -560,12 +711,13 @@ useSilentSettingRefresh(
           item-key="id"
           tag="div"
           :component-data="{ 'class': 'grid gap-3 grid-app-card' }"
+          @end="handleNotificationReorder"
         >
           <template #item="{ element }">
             <NotificationChannelCard
               :notification="element"
               :notifications="notifications"
-              @change="changNotificationSetting"
+              :persist="handleUpdateNotification"
               @close="removeNotification(element)"
             />
           </template>
@@ -574,23 +726,6 @@ useSilentSettingRefresh(
           <VIcon icon="mdi-bell-outline" size="16" class="mp-empty-hint__icon" />
           <span>暂未添加通知渠道，可点击右上角「添加通知渠道」新增配置</span>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="flat"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingChannels"
-            :disabled="savingChannels"
-            class="px-4"
-            @click="saveNotificationSetting"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -634,6 +769,9 @@ useSilentSettingRefresh(
         </template>
         <VCardTitle>{{ t('setting.notification.scope') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.notification.scopeDesc') }}</VCardSubtitle>
+        <template v-if="savingSwitchs" #append>
+          <span class="text-caption text-medium-emphasis">{{ t('common.saving') }}...</span>
+        </template>
       </VCardItem>
       <VCardText>
         <div class="mp-settings-group">
@@ -649,7 +787,35 @@ useSilentSettingRefresh(
               <span class="mp-settings-row__title">{{ getNotificationSwitchText(item.type) || item.type }}</span>
             </div>
             <div class="mp-settings-row__control notification-scope-control">
+              <!-- 移动端使用单行紧凑下拉选框，将 8 项发送范围从近两屏收敛至半屏以内 -->
+              <VMenu v-if="isMobile" location="bottom end" offset="4">
+                <template #activator="{ props: menuProps }">
+                  <button
+                    v-bind="menuProps"
+                    type="button"
+                    class="notification-scope-picker"
+                    :aria-label="`${getNotificationSwitchText(item.type) || item.type}发送范围`"
+                  >
+                    <span class="notification-scope-picker__label">{{ getScopeOptionLabel(item.action) }}</span>
+                    <VIcon icon="mdi-chevron-down" size="15" class="notification-scope-picker__arrow" />
+                  </button>
+                </template>
+                <VList density="compact" min-width="156">
+                  <VListItem
+                    v-for="opt in scopeOptions"
+                    :key="opt.value"
+                    :active="item.action === opt.value"
+                    @click="selectNotificationSwitchAction(item, opt.value)"
+                  >
+                    <VListItemTitle>{{ opt.label }}</VListItemTitle>
+                    <template v-if="item.action === opt.value" #append>
+                      <VIcon icon="mdi-check" size="15" color="primary" />
+                    </template>
+                  </VListItem>
+                </VList>
+              </VMenu>
               <div
+                v-else
                 class="mp-segmented notification-scope-segmented"
                 role="radiogroup"
                 :aria-label="getNotificationSwitchText(item.type) || item.type"
@@ -662,7 +828,7 @@ useSilentSettingRefresh(
                   :aria-checked="item.action === opt.value"
                   class="mp-segmented__btn"
                   :class="{ 'is-active': item.action === opt.value }"
-                  @click="item.action = opt.value"
+                  @click="selectNotificationSwitchAction(item, opt.value)"
                 >
                   {{ opt.label }}
                 </button>
@@ -670,23 +836,6 @@ useSilentSettingRefresh(
             </div>
           </div>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingSwitchs"
-            :disabled="savingSwitchs"
-            class="px-4"
-            @click="saveNotificationSwitchs"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -699,30 +848,9 @@ useSilentSettingRefresh(
         </template>
         <VCardTitle>{{ t('setting.notification.sendTime') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.notification.sendTimeDesc') }}</VCardSubtitle>
-      </VCardItem>
-      <VCardText>
-        <VRow>
-          <VCol cols="12" sm="6">
-            <VTextField
-              v-model="notificationTime.start"
-              :label="t('setting.notification.startTime')"
-              type="time"
-              prepend-inner-icon="mdi-clock-start"
-            />
-          </VCol>
-          <VCol cols="12" sm="6">
-            <VTextField
-              v-model="notificationTime.end"
-              :label="t('setting.notification.endTime')"
-              type="time"
-              prepend-inner-icon="mdi-clock-end"
-            />
-          </VCol>
-        </VRow>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
+        <template #append>
           <VBtn
-            type="submit"
+            type="button"
             size="small"
             color="primary"
             variant="tonal"
@@ -730,11 +858,33 @@ useSilentSettingRefresh(
             prepend-icon="mdi-content-save-outline"
             :loading="savingTime"
             :disabled="savingTime"
-            class="px-4"
+            class="px-4 text-no-wrap"
             @click="saveNotificationTime"
           >
             {{ t('common.save') }}
           </VBtn>
+        </template>
+      </VCardItem>
+      <VCardText>
+        <VForm @submit.prevent="saveNotificationTime">
+          <VRow class="mp-mobile-inline-row">
+            <VCol cols="6">
+              <VTextField
+                v-model="notificationTime.start"
+                :label="t('setting.notification.startTime')"
+                type="time"
+                prepend-inner-icon="mdi-clock-start"
+              />
+            </VCol>
+            <VCol cols="6">
+              <VTextField
+                v-model="notificationTime.end"
+                :label="t('setting.notification.endTime')"
+                type="time"
+                prepend-inner-icon="mdi-clock-end"
+              />
+            </VCol>
+          </VRow>
         </VForm>
       </VCardText>
     </VCard>
@@ -833,7 +983,43 @@ useSilentSettingRefresh(
   justify-content: flex-end;
 }
 
-@media (width <= 760px) {
+.notification-scope-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 11px;
+  border: 1px solid var(--mp-border-subtle);
+  border-radius: 8px;
+  background: var(--mp-surface-recessed);
+  block-size: 32px;
+  color: rgb(var(--v-theme-on-surface));
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+  gap: 6px;
+  max-inline-size: 100%;
+  transition:
+    background-color 0.14s var(--mp-motion-ease-standard),
+    border-color 0.14s var(--mp-motion-ease-standard);
+}
+
+.notification-scope-picker:active {
+  background: var(--mp-tile-hover-bg);
+  border-color: rgba(var(--v-theme-primary), 0.45);
+}
+
+.notification-scope-picker__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-scope-picker__arrow {
+  flex: 0 0 auto;
+  color: rgba(var(--v-theme-on-surface), 0.56);
+}
+
+@media (width <= 760px) and (width > 600px) {
   .notification-scope-row {
     flex-direction: column;
     align-items: stretch;
@@ -854,21 +1040,47 @@ useSilentSettingRefresh(
 }
 
 @media (width <= 600px) {
+  .notification-scope-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding-block: 8px;
+  }
+
+  .notification-scope-meta {
+    flex: 1 1 auto;
+    gap: 8px;
+  }
+
+  .notification-scope-control {
+    flex: 0 1 auto;
+    justify-content: flex-end;
+    max-inline-size: 54%;
+  }
+
   .notification-template-grid {
     gap: 8px;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .notification-template-card {
-    min-block-size: 56px;
-    padding: 10px 12px;
-    gap: 10px;
+    min-block-size: 48px;
+    padding: 9px 10px;
+    gap: 8px;
   }
 
   .template-card-icon {
-    flex-basis: 32px;
-    block-size: 32px;
-    inline-size: 32px;
+    flex-basis: 28px;
+    block-size: 28px;
+    inline-size: 28px;
+  }
+
+  .template-card-title {
+    font-size: 13px;
+  }
+
+  .template-card-arrow {
+    display: none;
   }
 }
 </style>

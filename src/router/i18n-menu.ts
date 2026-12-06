@@ -122,6 +122,7 @@ export function getNavMenus(t: TextTranslator): NavMenu[] {
       to: '/site',
       header: t('menu.system'),
       admin: true,
+      tabs: getSiteTabs(t),
     },
     ...(isAdvancedMode
       ? [
@@ -170,12 +171,6 @@ export function getSettingTabs(t: TextTranslator): NavMenuTabItem[] {
       icon: 'mdi-folder',
       tab: 'directory',
       description: t('settingTabs.directory.description'),
-    },
-    {
-      title: t('settingTabs.site.title'),
-      icon: 'mdi-web',
-      tab: 'site',
-      description: t('settingTabs.site.description'),
     },
     {
       title: t('settingTabs.rule.title'),
@@ -256,6 +251,22 @@ export function getPluginTabs(t: TextTranslator): NavMenuTabItem[] {
       title: t('pluginTabs.market'),
       tab: 'market',
       icon: 'mdi-shopping',
+    },
+  ]
+}
+
+/** 返回站点管理页的业务标签。 */
+export function getSiteTabs(t: TextTranslator): NavMenuTabItem[] {
+  return [
+    {
+      title: t('siteTabs.list'),
+      tab: 'list',
+      icon: 'mdi-web',
+    },
+    {
+      title: t('siteTabs.setting'),
+      tab: 'setting',
+      icon: 'mdi-cog-outline',
     },
   ]
 }

@@ -1147,12 +1147,12 @@ onUnmounted(() => {
                 <VIcon icon="mdi-magnify" />
               </template>
               {{ t('media.actions.searchResource') }}
-              <VMenu activator="parent" close-on-content-click>
-                <VList>
-                  <VListItem @click="clickSearch('title')">
+              <VMenu activator="parent" location="bottom start" :offset="6" close-on-content-click>
+                <VList density="compact" min-width="148">
+                  <VListItem prepend-icon="mdi-format-title" @click="clickSearch('title')">
                     <VListItemTitle>{{ t('media.search.byTitle') }}</VListItemTitle>
                   </VListItem>
-                  <VListItem @click="clickSearch('imdbid')">
+                  <VListItem prepend-icon="mdi-link-variant" @click="clickSearch('imdbid')">
                     <VListItemTitle>{{ t('media.search.byImdb') }}</VListItemTitle>
                   </VListItem>
                 </VList>

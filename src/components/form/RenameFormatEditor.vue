@@ -1455,10 +1455,49 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
 }
 
 @media (width <= 600px) {
-  .rename-format-editor__toolbar-start,
+  .rename-format-editor__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .rename-format-editor__toolbar-start {
+    display: contents;
+  }
+
+  .rename-format-editor__toolbar-start > :not(.rename-format-editor__preset-btn) {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .rename-format-editor__preset-btn {
+    order: 2;
+    margin-inline-end: auto;
+    block-size: 28px !important;
+    font-size: 12px !important;
+    min-inline-size: 0 !important;
+    padding-inline: 8px !important;
+  }
+
   .rename-format-editor__toolbar-end {
-    inline-size: 100%;
-    justify-content: space-between;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    order: 3;
+    gap: 4px;
+    justify-content: flex-end;
+  }
+
+  .rename-format-editor__segment-btn {
+    padding: 0 8px;
+    font-size: 12px;
+    gap: 3px;
+  }
+
+  .rename-format-editor__reset-btn {
+    font-size: 11.5px !important;
+    min-inline-size: 0 !important;
+    padding-inline: 5px !important;
   }
 
   .rename-format-editor__level-row {

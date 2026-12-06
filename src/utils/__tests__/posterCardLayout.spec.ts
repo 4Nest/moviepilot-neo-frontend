@@ -9,18 +9,21 @@ import {
 import { describe, expect, it } from 'vitest'
 
 describe('posterCardLayout', () => {
-  it('computes mobile 3-column and narrow 2-column poster widths consistently', () => {
+  it('computes mobile 2-column and wide-mobile 3-column poster widths consistently', () => {
     expect(calculatePosterCardColumns(304, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBe(2)
-    expect(calculatePosterCardWidth(304, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(148, 3)
+    expect(calculatePosterCardWidth(304, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(146, 3)
 
-    expect(calculatePosterCardColumns(359, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBe(3)
-    expect(calculatePosterCardWidth(359, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(114.333, 3)
+    expect(calculatePosterCardColumns(359, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBe(2)
+    expect(calculatePosterCardWidth(359, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(173.5, 3)
 
-    expect(calculatePosterCardColumns(374, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBe(3)
-    expect(calculatePosterCardWidth(374, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(119.333, 3)
+    expect(calculatePosterCardColumns(374, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBe(2)
+    expect(calculatePosterCardWidth(374, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(181, 3)
 
-    expect(calculatePosterCardColumns(414, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBe(3)
-    expect(calculatePosterCardWidth(414, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(132.667, 3)
+    expect(calculatePosterCardColumns(414, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBe(2)
+    expect(calculatePosterCardWidth(414, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(201, 3)
+
+    expect(calculatePosterCardColumns(480, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBe(3)
+    expect(calculatePosterCardWidth(480, POSTER_CARD_MOBILE_MIN_WIDTH, POSTER_CARD_MOBILE_GAP)).toBeCloseTo(152, 3)
   })
 
   it('computes desktop poster widths identically to ProgressiveCardGrid', () => {

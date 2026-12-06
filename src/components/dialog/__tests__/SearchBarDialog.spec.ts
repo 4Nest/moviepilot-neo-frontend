@@ -376,4 +376,40 @@ describe('SearchBarDialog media source selection', () => {
       expect(document.querySelector('.site-dialog')).not.toBeNull()
     })
   })
+
+  it('renders mobile search as a non-fullscreen floating dialog with a header close button', async () => {
+    setViewport(390)
+    const open = ref(true)
+    const Host = defineComponent({
+      setup() {
+        return () =>
+          h(SearchBarDialog, {
+            modelValue: open.value,
+            showActivator: true,
+            'onUpdate:modelValue': (val: boolean) => {
+              open.value = val
+            },
+          })
+      },
+    })
+    const user = userEvent.setup()
+    await renderWithProviders(Host, {
+      initialState: {
+        user: {
+          superUser: true,
+        },
+      },
+    })
+
+    await screen.findByPlaceholderText('搜索电影、剧集以及更多...')
+    expect(document.querySelector('.v-dialog--fullscreen')).toBeNull()
+    expect(document.querySelector('.search-dialog-mobile-content')).not.toBeNull()
+    expect(document.querySelector('.search-footer-mobile')).toBeNull()
+
+    const closeBtn = screen.getByRole('button', { name: '关闭' })
+    await user.click(closeBtn)
+    await waitFor(() => {
+      expect(open.value).toBe(false)
+    })
+  })
 })

@@ -92,22 +92,25 @@ describe('AccountSettingRule', () => {
     mocks.apiPost.mockResolvedValue({ success: true })
   })
 
-  it('requires confirmation before clearing rules, filters duplicate id/name on import, and uses stable Draggable keys', async () => {
-    await renderWithProviders(AccountSettingRule)
+  it('persists rule imports, clears after confirmation, and removes outer save buttons while keeping stable Draggable keys', async () => {
+    const { container } = await renderWithProviders(AccountSettingRule)
     await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/CustomFilterRules'))
+
+    // 自定义规则、优先级规则组、下载优先规则均已改为直接保存，不再渲染冗余外层保存栏
+    expect(container.querySelectorAll('.mp-card-footer')).toHaveLength(0)
 
     const draggables = await screen.findAllByTestId('draggable')
     expect(draggables[0].getAttribute('data-item-key')).toBe('id')
     expect(draggables[1].getAttribute('data-item-key')).toBe('fn')
 
-    // 导入包含冲突 id / name 的自定义规则时过滤冲突项并提示
+    // 导入包含冲突 id / name 的自定义规则时过滤冲突项并立即持久化落库
     const moreBtns = screen.getAllByRole('button', { name: '更多操作' })
     await fireEvent.click(moreBtns[0])
     const importItem = await screen.findByText('导入')
     await fireEvent.click(importItem)
 
     expect(mocks.importSaveHandler).toBeTypeOf('function')
-    mocks.importSaveHandler!('custom', {
+    await mocks.importSaveHandler!('custom', {
       value: JSON.stringify([
         { id: 'R1', name: '冲突ID规则' },
         { id: 'R2', name: '已有规则' },
@@ -115,8 +118,17 @@ describe('AccountSettingRule', () => {
       ]),
     })
     expect(mocks.toastWarning).toHaveBeenCalled()
+    await waitFor(() =>
+      expect(mocks.apiPost).toHaveBeenCalledWith(
+        'system/setting/CustomFilterRules',
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'R1', name: '已有规则' }),
+          expect.objectContaining({ id: 'R3', name: '全新规则' }),
+        ]),
+      ),
+    )
 
-    // 点击清空：取消确认时保留规则，确认后才清空
+    // 点击清空：取消确认时保留规则，确认后直接清空并持久化落库
     mocks.confirm.mockResolvedValueOnce(false)
     await fireEvent.click(moreBtns[0])
     await fireEvent.click(await screen.findByText('清空'))
@@ -128,14 +140,39 @@ describe('AccountSettingRule', () => {
     await fireEvent.click(await screen.findByText('清空'))
     await waitFor(() => {
       expect(screen.queryByText('全新规则')).not.toBeInTheDocument()
+      expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/CustomFilterRules', [])
+    })
+  })
+
+  it('auto-saves TorrentsPriority immediately on change and rolls back when save fails', async () => {
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'media/category') return Promise.resolve({})
+      if (url === 'system/setting/CustomFilterRules') return Promise.resolve({ data: { value: [] } })
+      if (url === 'system/setting/UserFilterRuleGroups') return Promise.resolve({ data: { value: [] } })
+      if (url === 'system/setting/TorrentsPriority') return Promise.resolve({ data: { value: null } })
+      return Promise.resolve({ data: {} })
     })
 
-    // TorrentsPriority 为 null 时兜底为空数组可正常保存
-    const saveBtns = screen.getAllByRole('button', { name: '保存' })
-    await fireEvent.click(saveBtns[2])
-    await waitFor(() => {
-      expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/TorrentsPriority', [])
+    await renderWithProviders(AccountSettingRule, {
+      global: {
+        stubs: {
+          VSelect: {
+            props: ['modelValue', 'label'],
+            emits: ['update:modelValue'],
+            template:
+              '<button type="button" data-testid="priority-select" @click="$emit(`update:modelValue`, [`seeder`])">{{ JSON.stringify(modelValue) }}</button>',
+          },
+        },
+      },
     })
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/TorrentsPriority'))
+
+    // 后端返回 null 时应兜底为空数组
+    expect(screen.getByTestId('priority-select')).toHaveTextContent('[]')
+
+    // 变更选值后直接触发 POST 保存，无需再点保存按钮
+    await fireEvent.click(screen.getByTestId('priority-select'))
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/TorrentsPriority', ['seeder']))
   })
 
   it('rejects malformed import arrays containing null entries without throwing TypeError', async () => {

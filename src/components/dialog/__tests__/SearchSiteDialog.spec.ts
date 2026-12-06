@@ -248,4 +248,21 @@ describe('useSearchSelection & SearchSiteDialog', () => {
     await fireEvent.click(screen.getByRole('button', { name: '搜索' }))
     expect(onSearch).toHaveBeenCalledWith([1], undefined)
   })
+
+  it('renders as a floating non-fullscreen dialog on mobile web viewports', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390, writable: true })
+    window.dispatchEvent(new Event('resize'))
+    await renderWithProviders(SearchSiteDialog, {
+      global: { components: { VDialogCloseBtn: DialogCloseBtn } },
+      props: {
+        modelValue: true,
+        sites: mockSites,
+        selected: [1],
+      },
+    })
+
+    expect(document.querySelector('.site-dialog')).not.toBeNull()
+    expect(document.querySelector('.v-dialog--fullscreen')).toBeNull()
+    expect(document.querySelector('.search-site-dialog__spacer')).not.toBeNull()
+  })
 })

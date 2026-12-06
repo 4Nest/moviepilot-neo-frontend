@@ -42,6 +42,11 @@ const props = defineProps({
   },
   // 自定义规则列表
   custom_rules: Array as PropType<CustomRule[]>,
+  // 异步直存回调：提供时弹窗内直接持久化，成功后再关闭弹窗，失败保持打开不丢失输入
+  persist: {
+    type: Function as PropType<(group: FilterRuleGroup, oldName: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 规则卡片类型
@@ -54,6 +59,7 @@ interface FilterCard {
 
 // 提示框
 const $toast = useToast()
+const saving = ref(false)
 
 // 定义触发的自定义事件
 const emit = defineEmits(['update:modelValue', 'close', 'change', 'done'])
@@ -211,21 +217,39 @@ function opengroupInfoDialog() {
 }
 
 /** 保存规则组编辑结果并通知父级刷新。 */
-function saveGroupInfo() {
-  if (!groupInfo.value.name.trim()) {
+async function saveGroupInfo() {
+  if (saving.value) return
+  const trimmedName = groupInfo.value.name?.trim() ?? ''
+  if (!trimmedName) {
     $toast.error(t('filterRule.nameRequired'))
     return
   }
-  if (props.groups.some(item => item.name === groupInfo.value.name && item !== props.group)) {
+  groupInfo.value.name = trimmedName
+  if (props.groups.some(item => item.name === trimmedName && item !== props.group)) {
     $toast.error(t('filterRule.nameDuplicate'))
     return
   }
 
-  groupInfoDialog.value = false
   groupInfo.value.rule_string = filterRuleCards.value
     .filter(card => Array.isArray(card.rules) && card.rules.length > 0)
     .map(card => card.rules.join('&'))
     .join('>')
+
+  if (props.persist) {
+    saving.value = true
+    try {
+      const ok = await props.persist(cloneDeep(groupInfo.value), props.group.name)
+      if (ok !== false) {
+        groupInfoDialog.value = false
+        emit('done')
+      }
+    } finally {
+      saving.value = false
+    }
+    return
+  }
+
+  groupInfoDialog.value = false
   emit('change', groupInfo.value, props.group.name)
   emit('done')
 }
@@ -256,7 +280,7 @@ onMounted(() => {
         <VCardTitle>{{ t('filterRule.title') }}</VCardTitle>
         <VCardSubtitle>{{ props.group.name }}</VCardSubtitle>
       </VCardItem>
-      <VDialogCloseBtn v-model="groupInfoDialog" />
+      <VDialogCloseBtn v-model="groupInfoDialog" :disabled="saving" />
       <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body">
         <div class="mp-subpanel mp-well mb-4">
@@ -377,10 +401,18 @@ onMounted(() => {
           </template>
         </VTooltip>
         <VSpacer />
-        <VBtn color="default" variant="text" size="small" @click="groupInfoDialog = false">
+        <VBtn color="default" variant="text" size="small" :disabled="saving" @click="groupInfoDialog = false">
           {{ t('common.cancel') }}
         </VBtn>
-        <VBtn color="primary" variant="flat" size="small" class="px-4" @click="saveGroupInfo">
+        <VBtn
+          color="primary"
+          variant="flat"
+          size="small"
+          class="px-4"
+          :loading="saving"
+          :disabled="saving"
+          @click="saveGroupInfo"
+        >
           {{ t('common.save') }}
         </VBtn>
       </VCardActions>

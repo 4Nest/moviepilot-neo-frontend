@@ -19,6 +19,11 @@ const props = defineProps({
     type: Array as PropType<CustomRule[]>,
     required: true,
   },
+  // 异步直存回调，透传给配置弹窗直接落库
+  persist: {
+    type: Function as PropType<(rule: CustomRule, oldId: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义触发的自定义事件
@@ -31,6 +36,7 @@ function openRuleInfoDialog() {
     {
       rule: props.rule,
       rules: props.rules,
+      persist: props.persist,
     },
     {
       change: (...args: unknown[]) => emit('change', ...args),

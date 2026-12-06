@@ -1187,6 +1187,11 @@ onBeforeUnmount(() => {
   overflow: hidden;
   color: rgba(248, 250, 252, 0.94);
   font-weight: 600;
+}
+
+.media-card__overlay-year > span:last-child {
+  min-inline-size: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
 }
 

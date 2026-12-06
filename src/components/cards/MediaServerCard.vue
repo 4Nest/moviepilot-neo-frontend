@@ -28,6 +28,11 @@ const props = defineProps({
     type: Number,
     default: null,
   },
+  // 异步直存回调，透传给配置弹窗直接落库
+  persist: {
+    type: Function as PropType<(mediaserver: MediaServerConf, oldName: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义触发的自定义事件
@@ -66,6 +71,7 @@ function openMediaServerInfoDialog() {
       mediaserver: props.mediaserver,
       mediaservers: props.mediaservers,
       defaultSyncInterval: props.defaultSyncInterval,
+      persist: props.persist,
     },
     {
       change: (...args: unknown[]) => emit('change', ...args),

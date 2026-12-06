@@ -15,6 +15,11 @@ const props = defineProps({
   },
 })
 
+const emit = defineEmits<{
+  'sites-changed': []
+  'stats-changed': []
+}>()
+
 // 提示框
 const $toast = useToast()
 
@@ -172,8 +177,10 @@ async function resetSites() {
     resetSitesText.value = t('setting.site.resettingSites')
 
     const result: ApiResponse = await api.get('site/reset')
-    if (result.success) $toast.success(t('setting.site.resetSuccess'))
-    else $toast.error(result.message || t('setting.site.resetFailed'))
+    if (result.success) {
+      $toast.success(t('setting.site.resetSuccess'))
+      emit('sites-changed')
+    } else $toast.error(result.message || t('setting.site.resetFailed'))
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.site.resetFailed'))
@@ -264,6 +271,7 @@ async function resetCircuit(domain?: string) {
     if (result?.success) {
       $toast.success(result.message || t('setting.site.circuitResetSuccess'))
       await loadCircuitStatuses()
+      emit('stats-changed')
     } else {
       $toast.error(result?.message || t('setting.site.circuitResetFailed'))
     }
@@ -342,9 +350,25 @@ useSilentSettingRefresh(
         </template>
         <VCardTitle>{{ t('setting.site.siteSync') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.site.siteSyncDesc') }}</VCardSubtitle>
+        <template #append>
+          <VBtn
+            type="button"
+            size="small"
+            color="primary"
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="mdi-content-save-outline"
+            :loading="savingCookieCloud"
+            :disabled="savingCookieCloud"
+            class="px-4 text-no-wrap"
+            @click="saveSiteSetting(siteSetting.CookieCloud, 'cookieCloud')"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </template>
       </VCardItem>
       <VCardText>
-        <VForm>
+        <VForm @submit.prevent="saveSiteSetting(siteSetting.CookieCloud, 'cookieCloud')">
           <VRow>
             <VCol cols="12" md="6">
               <div class="mp-switch-card" :title="t('setting.site.enableLocalCookieCloudHint')">
@@ -424,23 +448,6 @@ useSilentSettingRefresh(
             </VCol>
           </VRow>
         </VForm>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="flat"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingCookieCloud"
-            :disabled="savingCookieCloud"
-            class="px-4"
-            @click="saveSiteSetting(siteSetting.CookieCloud, 'cookieCloud')"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -453,9 +460,25 @@ useSilentSettingRefresh(
         </template>
         <VCardTitle>{{ t('setting.site.siteOptions') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.site.siteOptionsDesc') }}</VCardSubtitle>
+        <template #append>
+          <VBtn
+            type="button"
+            size="small"
+            color="primary"
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="mdi-content-save-outline"
+            :loading="savingSiteOptions"
+            :disabled="savingSiteOptions"
+            class="px-4 text-no-wrap"
+            @click="saveSiteSetting(siteSetting.Site, 'site')"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </template>
       </VCardItem>
       <VCardText>
-        <VForm>
+        <VForm @submit.prevent="saveSiteSetting(siteSetting.Site, 'site')">
           <VRow>
             <VCol cols="12" md="6">
               <VSelect
@@ -512,23 +535,6 @@ useSilentSettingRefresh(
             </VCol>
           </VRow>
         </VForm>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingSiteOptions"
-            :disabled="savingSiteOptions"
-            class="px-4"
-            @click="saveSiteSetting(siteSetting.Site, 'site')"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -541,9 +547,25 @@ useSilentSettingRefresh(
         </template>
         <VCardTitle>{{ t('setting.site.sentinelTitle') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.site.sentinelDesc') }}</VCardSubtitle>
+        <template #append>
+          <VBtn
+            type="button"
+            size="small"
+            color="primary"
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="mdi-content-save-outline"
+            :loading="savingSentinel"
+            :disabled="savingSentinel"
+            class="px-4 text-no-wrap"
+            @click="saveSiteSetting(siteSetting.Sentinel, 'sentinel')"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </template>
       </VCardItem>
       <VCardText>
-        <VForm>
+        <VForm @submit.prevent="saveSiteSetting(siteSetting.Sentinel, 'sentinel')">
           <VRow>
             <VCol cols="12" md="6">
               <div class="mp-switch-card" :title="t('setting.site.circuitBreakerEnabledHint')">
@@ -680,23 +702,6 @@ useSilentSettingRefresh(
             </div>
           </div>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingSentinel"
-            :disabled="savingSentinel"
-            class="px-4"
-            @click="saveSiteSetting(siteSetting.Sentinel, 'sentinel')"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -715,6 +720,7 @@ useSilentSettingRefresh(
           <div class="site-reset-box__control">
             <VCheckbox
               v-model="isConfirmResetSites"
+              :mobile-layout="false"
               :label="t('setting.site.confirmReset')"
               :hint="t('setting.site.confirmResetHint')"
               density="compact"
@@ -730,7 +736,7 @@ useSilentSettingRefresh(
             variant="tonal"
             rounded="lg"
             prepend-icon="mdi-restore-alert"
-            class="px-4 flex-shrink-0"
+            class="site-reset-box__btn px-4 flex-shrink-0"
             @click="resetSites"
           >
             {{ resetSitesText }}
@@ -825,16 +831,25 @@ useSilentSettingRefresh(
 }
 
 @media (width <= 600px) {
-  .site-reset-box,
-  .sentinel-status-item {
+  .site-reset-box {
     flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 10px 12px;
+    align-items: stretch;
+    gap: 12px;
+    padding: 12px;
   }
 
   .site-reset-box__control {
     inline-size: 100%;
+  }
+
+  .site-reset-box__btn {
+    inline-size: 100%;
+  }
+
+  .sentinel-status-item {
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
   }
 }
 </style>

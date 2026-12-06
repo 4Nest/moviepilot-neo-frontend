@@ -69,7 +69,7 @@ describe('Rule, Plugin, File & Auth Dialogs Fixes', () => {
       },
     })
 
-    await fireEvent.click(screen.getByRole('button', { name: '确定' }))
+    await fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(mocks.toastError).toHaveBeenCalledOnce()
     expect(onChange).not.toHaveBeenCalled()
   })

@@ -70,7 +70,7 @@ const dialog = computed({
   set: val => emit('update:modelValue', val),
 })
 
-// 桌面使用锚定下拉，小屏继续使用原有搜索弹窗。
+// 桌面使用锚定下拉，小屏使用顶部留白浮动卡片。
 const searchOverlay = computed(() => (display.mdAndUp.value ? VMenu : VDialog))
 const searchOverlayProps = computed(() =>
   display.mdAndUp.value
@@ -81,9 +81,10 @@ const searchOverlayProps = computed(() =>
         scrollStrategy: 'reposition' as const,
       }
     : {
-        fullscreen: true,
+        contentClass: 'search-dialog-mobile-content',
         maxWidth: '40rem',
         scrollable: true,
+        width: 'calc(100vw - 28px)',
       },
 )
 
@@ -673,7 +674,7 @@ onUnmounted(() => {
 <template>
   <component :is="searchOverlay" v-model="dialog" v-bind="searchOverlayProps">
     <template v-if="showActivator" #activator="{ props: activatorProps }">
-      <!-- 小屏入口保持图标形态，点击后打开全屏搜索弹窗。 -->
+      <!-- 小屏入口保持图标形态，点击后打开顶部留白搜索浮层。 -->
       <IconBtn
         v-if="!display.mdAndUp.value"
         v-bind="activatorProps"
@@ -711,9 +712,9 @@ onUnmounted(() => {
     </template>
 
     <VCard class="search-dialog" :class="{ 'search-dialog--dropdown': display.mdAndUp.value }">
-      <!-- 弹窗模式保留原有搜索输入区。 -->
+      <!-- 小屏顶部搜索栏：输入框与统一关闭按钮同行排布。 -->
       <div v-if="!display.mdAndUp.value" class="search-header">
-        <form class="search-input-wrapper" @submit.prevent="searchMedia('media', $event)">
+        <form class="search-input-wrapper search-header__form" @submit.prevent="searchMedia('media', $event)">
           <VIcon icon="mdi-magnify" size="18" class="search-input-icon" />
           <input
             ref="searchWordInput"
@@ -733,10 +734,27 @@ onUnmounted(() => {
             @compositionend="syncSearchWord"
             @keydown.escape.stop="closeSearch"
           />
-          <VBtn type="submit" icon size="x-small" variant="text" class="search-submit-btn">
+          <VBtn
+            type="submit"
+            icon
+            size="x-small"
+            variant="text"
+            class="search-submit-btn"
+            :aria-label="t('common.search')"
+          >
             <VIcon icon="mdi-arrow-right" size="18" />
           </VBtn>
         </form>
+        <VBtn
+          icon
+          variant="text"
+          size="small"
+          class="search-mobile-close-btn"
+          :aria-label="t('common.close')"
+          @click="closeSearch"
+        >
+          <VIcon icon="mdi-close" size="18" />
+        </VBtn>
       </div>
 
       <!-- 主内容区域 -->
@@ -947,7 +965,14 @@ onUnmounted(() => {
                 {{ t('dialog.searchBar.relatedResources') }}
               </VListItemSubtitle>
               <template #append>
-                <VBtn size="x-small" variant="tonal" color="primary" rounded="pill" @click.stop="openSiteDialog()">
+                <VBtn
+                  size="x-small"
+                  variant="tonal"
+                  color="primary"
+                  rounded="lg"
+                  class="search-select-sites-btn"
+                  @click.stop="openSiteDialog()"
+                >
                   {{ t('dialog.searchBar.selectSites') }}
                 </VBtn>
               </template>
@@ -978,17 +1003,10 @@ onUnmounted(() => {
           </div>
 
           <!-- 空状态提示 -->
-          <div v-else class="empty-hint pt-3">
-            <span class="text-body-1 text-medium-emphasis">{{ t('dialog.searchBar.emptySearchHint') }}</span>
+          <div v-else class="empty-hint">
+            <span class="text-body-2 text-medium-emphasis">{{ t('dialog.searchBar.emptySearchHint') }}</span>
           </div>
         </div>
-      </div>
-
-      <!-- 弹窗形态保留底部关闭按钮，桌面下拉不显示页脚。 -->
-      <div v-if="!display.mdAndUp.value" class="search-footer-mobile">
-        <VBtn icon variant="tonal" @click="closeSearch">
-          <VIcon icon="mdi-close" size="20" />
-        </VBtn>
       </div>
     </VCard>
   </component>
@@ -1060,9 +1078,31 @@ onUnmounted(() => {
 
 /* 搜索头部区域 */
 .search-header {
+  display: flex;
+  align-items: center;
   border-block-end: 1px solid var(--mp-hairline);
+  gap: 8px;
   padding-block: 10px;
   padding-inline: 12px;
+}
+
+.search-header__form {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.search-mobile-close-btn {
+  flex-shrink: 0;
+  border-radius: 8px !important;
+  block-size: 32px !important;
+  color: rgba(var(--v-theme-on-surface), 0.64) !important;
+  inline-size: 32px !important;
+  min-inline-size: 32px !important;
+}
+
+.search-mobile-close-btn:hover {
+  background-color: rgba(var(--v-theme-on-surface), 0.06) !important;
+  color: rgba(var(--v-theme-on-surface), 0.92) !important;
 }
 
 /* 搜索输入框容器（对齐全局 .mp-search-field 凹槽风格） */
@@ -1136,14 +1176,15 @@ onUnmounted(() => {
 
 /* 主内容区域 */
 .search-content {
-  max-block-size: 600px;
-  min-block-size: 150px;
+  max-block-size: min(68dvh, 36rem);
+  min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
 
 .search-dialog--dropdown .search-content {
   max-block-size: min(58vh, 34rem);
+  min-block-size: 150px;
 }
 
 .search-list {
@@ -1237,18 +1278,28 @@ onUnmounted(() => {
   display: flex;
   align-items: start;
   justify-content: center;
+  min-block-size: 0;
+  padding-block: 14px 18px;
+  padding-inline: 16px;
+}
+
+.search-dialog--dropdown .search-empty-state {
   min-block-size: 150px;
-  padding-block: 0;
-  padding-inline: 1.5rem;
+  padding-block: 16px;
+  padding-inline: 24px;
 }
 
 .recent-searches-section {
   inline-size: 100%;
-  padding-block-start: 1rem;
 }
 
 .empty-hint {
+  padding-block: 8px;
   text-align: center;
+}
+
+.search-select-sites-btn {
+  font-weight: 500;
 }
 
 kbd {
@@ -1262,15 +1313,6 @@ kbd {
   line-height: 1;
   padding-block: 3px;
   padding-inline: 6px;
-}
-
-/* 移动端底部关闭图标 */
-.search-footer-mobile {
-  display: flex;
-  justify-content: center;
-  margin-block-start: auto;
-  padding-block: 12px;
-  padding-block-end: calc(12px + env(safe-area-inset-bottom));
 }
 
 /* 响应式 */
@@ -1287,6 +1329,34 @@ kbd {
 
   .search-native-input {
     font-size: 14px;
+  }
+
+  .search-source-result-item:has(.search-item-source-row) {
+    grid-template-areas:
+      'prepend content'
+      'prepend append';
+    grid-template-columns: max-content minmax(0, 1fr);
+    row-gap: 6px;
+  }
+
+  .search-source-result-item:has(.search-item-source-row) :deep(.v-list-item__prepend) {
+    align-self: start;
+    padding-block-start: 2px;
+  }
+
+  .search-source-result-item:has(.search-item-source-row) :deep(.v-list-item__append) {
+    align-self: start;
+    justify-self: start;
+  }
+
+  .search-source-result-item .search-item-source-row {
+    margin-inline-start: 0;
+    max-inline-size: 100%;
+  }
+
+  .search-source-result-item .search-item-source-toggle {
+    max-inline-size: 100%;
+    overflow-x: auto;
   }
 }
 </style>

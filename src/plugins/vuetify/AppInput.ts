@@ -4,8 +4,6 @@ import { useDisplay } from 'vuetify'
 
 type ResponsiveInputKind = 'choice' | 'field' | 'group' | 'multiline' | 'range'
 
-const MOBILE_EMPTY_PLACEHOLDER = '-'
-
 interface ResponsiveInputOptions {
   kind: ResponsiveInputKind
   name: string
@@ -166,8 +164,12 @@ export function createResponsiveInputAdapter(component: Component, options: Resp
         if (options.kind === 'field' || options.kind === 'multiline') {
           controlAttrs.variant = 'plain'
           controlAttrs.singleLine = true
-          if (!hasDisplayText(controlAttrs.placeholder)) {
-            controlAttrs.placeholder = MOBILE_EMPTY_PLACEHOLDER
+          // 保留用户显式传入的 placeholder，不再向空字段注入突兀的 "-" 占位符
+          if (
+            !hasDisplayText(controlAttrs.placeholder) &&
+            ['Select', 'Autocomplete', 'Combobox'].includes(options.name)
+          ) {
+            controlAttrs.placeholder = '请选择'
           }
         }
 

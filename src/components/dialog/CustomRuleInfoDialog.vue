@@ -25,11 +25,17 @@ const props = defineProps({
     type: Array as PropType<CustomRule[]>,
     required: true,
   },
+  // 异步直存回调：提供时弹窗内直接持久化，成功后再关闭弹窗，失败保持打开不丢失输入
+  persist: {
+    type: Function as PropType<(rule: CustomRule, oldId: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 提示框
 const $toast = useToast()
 const { t } = useI18n()
+const saving = ref(false)
 
 // 定义触发的自定义事件
 const emit = defineEmits(['update:modelValue', 'close', 'change', 'done'])
@@ -60,7 +66,8 @@ function initializeRuleInfo() {
 }
 
 /** 保存规则编辑结果并通知父级刷新。 */
-function saveRuleInfo() {
+async function saveRuleInfo() {
+  if (saving.value) return
   ruleInfo.value.id = ruleInfo.value.id?.trim() ?? ''
   ruleInfo.value.name = ruleInfo.value.name?.trim() ?? ''
   if (!ruleInfo.value.id || !ruleInfo.value.name) {
@@ -75,12 +82,25 @@ function saveRuleInfo() {
     $toast.error(t('customRule.error.nameOccupied'))
     return
   }
-  if (ruleInfo.value.id !== props.rule.id && props.rules.find(rule => rule.id === ruleInfo.value.id)) {
+  if (props.rules.some(rule => rule !== props.rule && rule.id === ruleInfo.value.id)) {
     $toast.error(t('customRule.error.idExists', { id: ruleInfo.value.id }))
     return
   }
-  if (ruleInfo.value.name !== props.rule.name && props.rules.find(rule => rule.name === ruleInfo.value.name)) {
+  if (props.rules.some(rule => rule !== props.rule && rule.name === ruleInfo.value.name)) {
     $toast.error(t('customRule.error.nameExists', { name: ruleInfo.value.name }))
+    return
+  }
+  if (props.persist) {
+    saving.value = true
+    try {
+      const ok = await props.persist(cloneDeep(ruleInfo.value), props.rule.id)
+      if (ok !== false) {
+        ruleInfoDialog.value = false
+        emit('done')
+      }
+    } finally {
+      saving.value = false
+    }
     return
   }
   ruleInfoDialog.value = false
@@ -113,7 +133,7 @@ onMounted(() => {
         </template>
         <VCardTitle>{{ t('customRule.title', { id: props.rule.id }) }}</VCardTitle>
       </VCardItem>
-      <VDialogCloseBtn v-model="ruleInfoDialog" />
+      <VDialogCloseBtn v-model="ruleInfoDialog" :disabled="saving" />
       <VDivider />
       <VCardText class="mp-dialog-body">
         <VForm>
@@ -195,11 +215,19 @@ onMounted(() => {
       <VDivider />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VSpacer />
-        <VBtn color="default" variant="text" size="small" @click="ruleInfoDialog = false">
+        <VBtn color="default" variant="text" size="small" :disabled="saving" @click="ruleInfoDialog = false">
           {{ t('common.cancel') }}
         </VBtn>
-        <VBtn color="primary" variant="flat" size="small" class="px-4" @click="saveRuleInfo">
-          {{ t('customRule.action.confirm') }}
+        <VBtn
+          color="primary"
+          variant="flat"
+          size="small"
+          class="px-4"
+          :loading="saving"
+          :disabled="saving"
+          @click="saveRuleInfo"
+        >
+          {{ t('common.save') }}
         </VBtn>
       </VCardActions>
     </VCard>

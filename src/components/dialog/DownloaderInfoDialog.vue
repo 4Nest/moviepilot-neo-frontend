@@ -26,6 +26,11 @@ const props = defineProps({
     type: Array as PropType<DownloaderConf[]>,
     required: true,
   },
+  // 异步直存回调：提供时弹窗内直接持久化，成功后再关闭弹窗，失败保持打开不丢失输入
+  persist: {
+    type: Function as PropType<(downloader: DownloaderConf, oldName: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义触发的自定义事件
@@ -36,6 +41,7 @@ const $toast = useToast()
 
 // 表单
 const downloaderForm = ref()
+const saving = ref(false)
 
 // 下载器详情弹窗
 const downloaderInfoDialog = computed({
@@ -162,6 +168,7 @@ watch(
 
 /** 保存下载器编辑结果并通知父级刷新。 */
 async function saveDownloaderInfo() {
+  if (saving.value) return
   const { valid } = (await downloaderForm.value?.validate()) || { valid: true }
   if (!valid) return
 
@@ -172,12 +179,26 @@ async function saveDownloaderInfo() {
 
   downloaderInfo.value.path_mapping = pathMappingRows.value.map(row => [row.storage, row.download])
 
-  if (!downloaderInfo.value.name) {
+  if (!downloaderInfo.value.name?.trim()) {
     $toast.error(t('downloader.nameRequired'))
     return
   }
+  downloaderInfo.value.name = downloaderInfo.value.name.trim()
   if (props.downloaders.some(item => item.name === downloaderInfo.value.name && item !== props.downloader)) {
     $toast.error(t('downloader.nameDuplicate'))
+    return
+  }
+  if (props.persist) {
+    saving.value = true
+    try {
+      const ok = await props.persist(cloneDeep(downloaderInfo.value), props.downloader.name)
+      if (ok !== false) {
+        downloaderInfoDialog.value = false
+        emit('done')
+      }
+    } finally {
+      saving.value = false
+    }
     return
   }
   if (downloaderInfo.value.default) {
@@ -236,7 +257,7 @@ onMounted(() => {
         <VCardTitle>{{ t('common.config') }}</VCardTitle>
         <VCardSubtitle>{{ props.downloader.name }}</VCardSubtitle>
       </VCardItem>
-      <VDialogCloseBtn v-model="downloaderInfoDialog" />
+      <VDialogCloseBtn v-model="downloaderInfoDialog" :disabled="saving" />
       <VDivider />
       <VCardText class="mp-dialog-body">
         <VForm ref="downloaderForm" class="mp-form-sections">
@@ -601,10 +622,18 @@ onMounted(() => {
       <VDivider />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VSpacer />
-        <VBtn color="default" variant="text" size="small" @click="downloaderInfoDialog = false">
+        <VBtn color="default" variant="text" size="small" :disabled="saving" @click="downloaderInfoDialog = false">
           {{ t('common.cancel') }}
         </VBtn>
-        <VBtn color="primary" variant="flat" size="small" class="px-4" @click="saveDownloaderInfo">
+        <VBtn
+          color="primary"
+          variant="flat"
+          size="small"
+          class="px-4"
+          :loading="saving"
+          :disabled="saving"
+          @click="saveDownloaderInfo"
+        >
           {{ t('common.save') }}
         </VBtn>
       </VCardActions>

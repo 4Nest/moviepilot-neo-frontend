@@ -519,4 +519,20 @@ describe('NameTestView media identity', () => {
       consoleErrorSpy.mockRestore()
     }
   })
+
+  it('renders custom words textarea with taller default height and vertical resize enabled', async () => {
+    const { container } = await renderWithProviders(NameTestView, {
+      initialState: {
+        globalSettings: {
+          data: { RECOGNIZE_SOURCE: 'themoviedb' },
+        },
+      },
+    })
+
+    const customWordsInput = screen.getByLabelText('识别词') as HTMLTextAreaElement
+    expect(customWordsInput.getAttribute('rows')).toBe('7')
+    const wrapper = container.querySelector('.custom-words-textarea')
+    expect(wrapper).not.toBeNull()
+    expect(wrapper).not.toHaveClass('v-textarea--no-resize')
+  })
 })

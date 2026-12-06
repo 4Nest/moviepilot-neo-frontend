@@ -55,8 +55,8 @@ export default defineConfig(({ command, mode, isPreview }) => ({
     vueJsx(),
     vuetify({
       autoImport: {
-        // 这些录入控件由 Vuetify 全局适配器接管，避免模板局部导入绕过移动布局。
-        ignore: [...responsiveInputCoreComponentNames],
+        // 这些录入控件与统一弹窗由 Vuetify 全局适配器接管，避免模板局部导入绕过移动布局。
+        ignore: [...responsiveInputCoreComponentNames, 'VDialog'],
       },
       styles: {
         configFile: 'src/styles/variables/_vuetify.scss',

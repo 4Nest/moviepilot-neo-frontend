@@ -2,6 +2,7 @@
 import { markRaw, shallowReactive, type Component } from 'vue'
 import { useRoute } from 'vue-router'
 import { useToast } from 'vue-toastification'
+import { useDisplay } from 'vuetify'
 import router from '@/router'
 import { getSettingTabs } from '@/router/i18n-menu'
 import { useDynamicHeaderTab } from '@/composables/useDynamicHeaderTab'
@@ -17,30 +18,61 @@ import { nativeChromeActive } from '@/native/layout'
 const { t } = useI18n()
 const route = useRoute()
 const $toast = useToast()
+const display = useDisplay()
 const { visibleShortcuts, openShortcutDialog } = useShortcutTools()
+const isCompactTopbar = computed(() => display.smAndDown.value)
+const mobileSearchOpen = ref(false)
+const searchInputRef = ref<HTMLInputElement | null>(null)
+const tabNavRef = ref<HTMLElement | null>(null)
+const navHasLeftOverflow = ref(false)
+const navHasRightOverflow = ref(false)
 
-type SettingTabKey = 'system' | 'directory' | 'site' | 'rule' | 'search' | 'subscribe' | 'notification'
+function updateNavOverflowHint() {
+  const el = tabNavRef.value
+  if (!el) {
+    navHasLeftOverflow.value = false
+    navHasRightOverflow.value = false
+    return
+  }
+  navHasLeftOverflow.value = el.scrollLeft > 6
+  navHasRightOverflow.value = el.scrollWidth - el.clientWidth - el.scrollLeft > 6
+}
 
-const TAB_ORDER: readonly SettingTabKey[] = [
-  'system',
-  'directory',
-  'site',
-  'rule',
-  'search',
-  'subscribe',
-  'notification',
-]
+function scrollSelectedTabIntoView() {
+  const nav = tabNavRef.value
+  if (!nav || !isCompactTopbar.value) return
+  const activeBtn = nav.querySelector<HTMLElement>('.settings-topbar__tab.is-active')
+  activeBtn?.scrollIntoView?.({ inline: 'center', block: 'nearest', behavior: 'smooth' })
+  updateNavOverflowHint()
+}
+
+async function openMobileSearch() {
+  mobileSearchOpen.value = true
+  searchFocused.value = true
+  await nextTick()
+  searchInputRef.value?.focus()
+}
+
+function closeMobileSearch() {
+  clearSearchBlurTimer()
+  searchQuery.value = ''
+  searchFocused.value = false
+  mobileSearchOpen.value = false
+}
+
+type SettingTabKey = 'system' | 'directory' | 'rule' | 'search' | 'subscribe' | 'notification'
+
+const TAB_ORDER: readonly SettingTabKey[] = ['system', 'directory', 'rule', 'search', 'subscribe', 'notification']
 const VALID_TABS = new Set<string>(TAB_ORDER)
 
 function isValidSettingTab(tab: unknown): tab is SettingTabKey {
   return typeof tab === 'string' && VALID_TABS.has(tab)
 }
 
-// 按需分包加载 7 大设定面板，同时保留预热缓存以消除首次切标签时的高度塌陷与空白闪烁
+// 按需分包加载 6 大设定面板，同时保留预热缓存以消除首次切标签时的高度塌陷与空白闪烁
 const tabComponentLoaders: Record<SettingTabKey, () => Promise<{ default: Component }>> = {
   system: () => import('@/views/setting/AccountSettingSystem.vue'),
   directory: () => import('@/views/setting/AccountSettingDirectory.vue'),
-  site: () => import('@/views/setting/AccountSettingSite.vue'),
   rule: () => import('@/views/setting/AccountSettingRule.vue'),
   search: () => import('@/views/setting/AccountSettingSearch.vue'),
   subscribe: () => import('@/views/setting/AccountSettingSubscribe.vue'),
@@ -262,39 +294,6 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
     ],
   },
   {
-    tab: 'site',
-    title: t('settingTabs.site.title'),
-    shortHint: 'CookieCloud · 防盾仿真 · 熔断保护 · 重置',
-    icon: 'mdi-web',
-    accent: 'primary',
-    sections: [
-      {
-        id: 'sec-site-sync',
-        label: 'CookieCloud 同步',
-        icon: 'mdi-cloud-sync-outline',
-        keywords: ['cookiecloud', 'cookie', '站点同步', '端对端加密', '黑名单'],
-      },
-      {
-        id: 'sec-site-options',
-        label: '访问与防盾策略',
-        icon: 'mdi-earth',
-        keywords: ['flaresolverr', '浏览器仿真', 'ocr', '验证码', '站内信', '刷新间隔'],
-      },
-      {
-        id: 'sec-site-sentinel',
-        label: '健康与熔断保护',
-        icon: 'mdi-shield-alert-outline',
-        keywords: ['熔断', '熔断保护', '哨兵', '健康预警', '失败阈值', '冷却时长', '解除熔断'],
-      },
-      {
-        id: 'sec-site-danger',
-        label: '重置站点数据',
-        icon: 'mdi-alert-octagon-outline',
-        keywords: ['重置站点', '清空站点', '删除站点'],
-      },
-    ],
-  },
-  {
     tab: 'rule',
     title: t('settingTabs.rule.title'),
     shortHint: '自定义规则 · 规则组 · 选种优先级',
@@ -404,6 +403,38 @@ const settingNavItems = computed<SettingNavItem[]>(() => [
   },
 ])
 
+// 站点配置已迁移至站点管理页（/site?tab=setting），保留全局搜索直达入口方便查找
+const siteSettingJumpEntries = [
+  {
+    id: 'sec-site-sync',
+    label: 'CookieCloud 同步',
+    icon: 'mdi-cloud-sync-outline',
+    subtitle: 'CookieCloud · 站点同步 · 端对端加密与黑名单',
+    keywords: ['站点', 'cookiecloud', 'cookie', '站点同步', '端对端加密', '黑名单'],
+  },
+  {
+    id: 'sec-site-options',
+    label: '访问与防盾策略',
+    icon: 'mdi-earth',
+    subtitle: '站点选项 · 刷新间隔 · 防盾仿真与站内信',
+    keywords: ['站点', 'flaresolverr', '浏览器仿真', 'ocr', '验证码', '站内信', '刷新间隔'],
+  },
+  {
+    id: 'sec-site-sentinel',
+    label: '健康与熔断保护',
+    icon: 'mdi-shield-alert-outline',
+    subtitle: '站点哨兵 · 失败阈值 · 冷却时长与熔断解除',
+    keywords: ['站点', '熔断', '熔断保护', '哨兵', '健康预警', '失败阈值', '冷却时长', '解除熔断'],
+  },
+  {
+    id: 'sec-site-danger',
+    label: '重置站点数据',
+    icon: 'mdi-alert-octagon-outline',
+    subtitle: '清空并恢复初始站点数据',
+    keywords: ['站点', '重置站点', '清空站点', '删除站点'],
+  },
+]
+
 // 高级系统设置子面板直达索引（供顶部搜索一键唤起弹窗对应页签）
 const advancedDeepEntries = [
   {
@@ -503,7 +534,7 @@ const quickJumpResults = computed<QuickJumpResult[]>(() => {
 
   const results: QuickJumpResult[] = []
 
-  // 1. 匹配 7 大分类及页内子板块锚点
+  // 1. 匹配 6 大分类及页内子板块锚点
   for (const nav of settingNavItems.value) {
     for (const sec of nav.sections) {
       const haystack = [nav.title, sec.label, ...sec.keywords].join(' ').toLowerCase()
@@ -520,7 +551,22 @@ const quickJumpResults = computed<QuickJumpResult[]>(() => {
     }
   }
 
-  // 2. 匹配高级设置 6 大子面板（一键开窗直达）
+  // 2. 匹配已迁入站点管理页的站点配置入口（一键直达 /site?tab=setting）
+  for (const siteSec of siteSettingJumpEntries) {
+    const haystack = [siteSec.label, siteSec.subtitle, ...siteSec.keywords].join(' ').toLowerCase()
+    if (haystack.includes(q)) {
+      results.push({
+        key: `site-${siteSec.id}`,
+        badge: t('navItems.siteManager'),
+        title: siteSec.label,
+        subtitle: siteSec.subtitle,
+        icon: siteSec.icon,
+        action: () => jumpToSiteSetting(siteSec.id),
+      })
+    }
+  }
+
+  // 3. 匹配高级设置 6 大子面板（一键开窗直达）
   for (const adv of advancedDeepEntries) {
     const haystack = [adv.title, adv.subtitle, ...adv.keywords].join(' ').toLowerCase()
     if (haystack.includes(q)) {
@@ -695,10 +741,33 @@ async function scrollAndPulseElement(elementId: string) {
   }, 1400)
 }
 
+function jumpToSiteSetting(sectionId?: string) {
+  clearSearchBlurTimer()
+  searchQuery.value = ''
+  searchFocused.value = false
+  mobileSearchOpen.value = false
+  router.push({
+    path: '/site',
+    query: sectionId ? { tab: 'setting', section: sectionId } : { tab: 'setting' },
+  })
+}
+
+function redirectLegacySiteTabIfNeeded(): boolean {
+  if (!isCurrentSettingRoute() || route.query.tab !== 'site') return false
+  const section =
+    typeof route.query.section === 'string' && route.query.section.trim() ? route.query.section.trim() : undefined
+  router.replace({
+    path: '/site',
+    query: section ? { tab: 'setting', section } : { tab: 'setting' },
+  })
+  return true
+}
+
 async function jumpToSection(tab: string, sectionId: string) {
   clearSearchBlurTimer()
   searchQuery.value = ''
   searchFocused.value = false
+  mobileSearchOpen.value = false
   await selectTab(tab, { preserveScroll: true })
   await scrollAndPulseElement(sectionId)
 }
@@ -707,6 +776,7 @@ async function jumpToAdvancedTab(advancedTab: string) {
   clearSearchBlurTimer()
   searchQuery.value = ''
   searchFocused.value = false
+  mobileSearchOpen.value = false
   await selectTab('system', { preserveScroll: true })
   await nextTick()
   for (let attempt = 0; attempt < 10; attempt++) {
@@ -743,6 +813,7 @@ watch(
   queryTab => {
     // KeepAlive 后台缓存实例不响应其他路由的同名 ?tab=，避免悄悄切换面板或强行滚顶当前页
     if (!isCurrentSettingRoute()) return
+    if (redirectLegacySiteTabIfNeeded()) return
     if (isValidSettingTab(queryTab) && queryTab !== lastRequestedTab) {
       void selectTab(queryTab, { syncUrl: false })
     }
@@ -753,6 +824,14 @@ watch(selectedTab, tab => {
   if (isValidSettingTab(tab) && tab !== lastRequestedTab) {
     void selectTab(tab)
   }
+  void nextTick(scrollSelectedTabIntoView)
+})
+
+watch(isCompactTopbar, compact => {
+  if (!compact) {
+    mobileSearchOpen.value = false
+  }
+  void nextTick(updateNavOverflowHint)
 })
 
 watch(activeTab, tab => {
@@ -761,6 +840,7 @@ watch(activeTab, tab => {
 
 onActivated(() => {
   isPageActive.value = true
+  if (redirectLegacySiteTabIfNeeded()) return
   if (isCurrentSettingRoute() && isValidSettingTab(route.query.tab) && route.query.tab !== lastRequestedTab) {
     void selectTab(route.query.tab, { syncUrl: false })
   }
@@ -775,6 +855,8 @@ onDeactivated(() => {
 
 onMounted(() => {
   window.addEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeLayoutChange)
+  window.addEventListener('resize', updateNavOverflowHint)
+  if (redirectLegacySiteTabIfNeeded()) return
   if (!isValidSettingTab(activeTab.value)) {
     selectedTab.value = 'system'
     activeTab.value = 'system'
@@ -784,12 +866,14 @@ onMounted(() => {
   if (isValidSettingTab(activeTab.value)) {
     void loadInitialTab(activeTab.value)
   }
+  void nextTick(scrollSelectedTabIntoView)
   scheduleBackgroundTabPreload()
 })
 
 onUnmounted(() => {
   isUnmounted = true
   window.removeEventListener(THEME_CUSTOMIZER_CHANGE_EVENT, handleThemeLayoutChange)
+  window.removeEventListener('resize', updateNavOverflowHint)
   clearSearchBlurTimer()
   clearPulseTimers()
   if (idlePreloadTimer !== null) {
@@ -805,50 +889,94 @@ onUnmounted(() => {
 
 <template>
   <div class="settings-workbench">
-    <!-- 顶部一体导航栏：7 大设定分类横向切换 + 全局配置项即时搜索跳板 -->
-    <div class="settings-topbar" :class="{ 'settings-topbar--search-only': headerTabItems.length > 0 }">
-      <nav v-if="headerTabItems.length === 0" class="settings-topbar__nav" aria-label="系统设定分类导航">
-        <button
-          v-for="item in settingNavItems"
-          :key="item.tab"
-          type="button"
-          class="settings-topbar__tab"
-          :class="{ 'is-active': selectedTab === item.tab }"
-          :title="item.shortHint"
-          :aria-current="selectedTab === item.tab ? 'page' : undefined"
-          @mouseenter="preloadTab(item.tab)"
-          @focus="preloadTab(item.tab)"
-          @click="selectTab(item.tab)"
+    <!-- 顶部一体导航栏：桌面端保持卡片一体栏，移动端收敛为无框单行吸顶滑条 + 图标展开式搜索 -->
+    <div
+      class="settings-topbar"
+      :class="{
+        'settings-topbar--search-only': headerTabItems.length > 0,
+        'settings-topbar--mobile-compact': isCompactTopbar && headerTabItems.length === 0,
+        'settings-topbar--mobile-searching': isCompactTopbar && mobileSearchOpen,
+      }"
+    >
+      <div
+        v-if="headerTabItems.length === 0 && !(isCompactTopbar && mobileSearchOpen)"
+        class="settings-topbar__nav-wrap"
+        :class="{
+          'has-left-fade': isCompactTopbar && navHasLeftOverflow,
+          'has-right-fade': isCompactTopbar && navHasRightOverflow,
+        }"
+      >
+        <nav
+          ref="tabNavRef"
+          class="settings-topbar__nav"
+          aria-label="系统设定分类导航"
+          @scroll.passive="updateNavOverflowHint"
         >
-          <span class="settings-topbar__tab-icon" :class="`settings-topbar__tab-icon--${item.accent}`">
-            <VIcon :icon="item.icon" size="15" />
-          </span>
-          <span class="settings-topbar__tab-title">{{ item.title }}</span>
-        </button>
-      </nav>
+          <button
+            v-for="item in settingNavItems"
+            :key="item.tab"
+            type="button"
+            class="settings-topbar__tab"
+            :class="{ 'is-active': selectedTab === item.tab }"
+            :title="item.shortHint"
+            :aria-current="selectedTab === item.tab ? 'page' : undefined"
+            @mouseenter="preloadTab(item.tab)"
+            @focus="preloadTab(item.tab)"
+            @click="selectTab(item.tab)"
+          >
+            <span class="settings-topbar__tab-icon" :class="`settings-topbar__tab-icon--${item.accent}`">
+              <VIcon :icon="item.icon" size="15" />
+            </span>
+            <span class="settings-topbar__tab-title">{{ item.title }}</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- 移动端未展开搜索时仅展示右侧紧凑搜索图标按钮，零第二行占高 -->
+      <button
+        v-if="isCompactTopbar && headerTabItems.length === 0 && !mobileSearchOpen"
+        type="button"
+        class="settings-search-trigger"
+        aria-label="展开设置搜索"
+        @click="openMobileSearch"
+      >
+        <VIcon icon="mdi-magnify" size="17" />
+      </button>
 
       <!-- 全局配置项即时检索跳板 -->
-      <div class="settings-search-box">
-        <div class="settings-search-input-wrap mp-search-field">
-          <VIcon icon="mdi-magnify" size="16" class="settings-search-icon" />
-          <input
-            v-model="searchQuery"
-            type="search"
-            class="settings-search-input"
-            placeholder="搜索设置项..."
-            aria-label="快速查找设置项"
-            @focus="handleSearchFocus"
-            @blur="handleSearchBlur"
-            @keydown.enter.prevent="handleSearchEnter"
-          />
+      <div v-else class="settings-search-box" :class="{ 'settings-search-box--mobile': isCompactTopbar }">
+        <div class="settings-search-row">
+          <div class="settings-search-input-wrap mp-search-field">
+            <VIcon icon="mdi-magnify" size="16" class="settings-search-icon" />
+            <input
+              ref="searchInputRef"
+              v-model="searchQuery"
+              type="search"
+              class="settings-search-input"
+              placeholder="搜索设置项..."
+              aria-label="快速查找设置项"
+              @focus="handleSearchFocus"
+              @blur="handleSearchBlur"
+              @keydown.enter.prevent="handleSearchEnter"
+              @keydown.esc.prevent="isCompactTopbar ? closeMobileSearch() : undefined"
+            />
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="settings-search-clear"
+              aria-label="清空搜索"
+              @mousedown.prevent="searchQuery = ''"
+            >
+              <VIcon icon="mdi-close-circle" size="14" />
+            </button>
+          </div>
           <button
-            v-if="searchQuery"
+            v-if="isCompactTopbar && headerTabItems.length === 0"
             type="button"
-            class="settings-search-clear"
-            aria-label="清空搜索"
-            @mousedown.prevent="searchQuery = ''"
+            class="settings-search-cancel"
+            @click="closeMobileSearch"
           >
-            <VIcon icon="mdi-close-circle" size="14" />
+            {{ t('common.cancel') }}
           </button>
         </div>
 
@@ -895,7 +1023,7 @@ onUnmounted(() => {
           {{ t('common.retry') }}
         </VBtn>
       </div>
-      <!-- 按需懒挂载的 7 大设置面板 -->
+      <!-- 按需懒挂载的 6 大设置面板 -->
       <VWindow
         v-model="activeTab"
         class="settings-content-window disable-tab-transition"
@@ -915,13 +1043,6 @@ onUnmounted(() => {
             :is="resolvedTabComponents.directory"
             v-if="visitedTabs.has('directory') && resolvedTabComponents.directory"
             :active="activeTab === 'directory'"
-          />
-        </VWindowItem>
-        <VWindowItem value="site" :transition="false" :reverse-transition="false">
-          <component
-            :is="resolvedTabComponents.site"
-            v-if="visitedTabs.has('site') && resolvedTabComponents.site"
-            :active="activeTab === 'site'"
           />
         </VWindowItem>
         <VWindowItem value="rule" :transition="false" :reverse-transition="false">
@@ -1017,6 +1138,27 @@ onUnmounted(() => {
   box-shadow: none;
 }
 
+.settings-topbar__nav-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.settings-topbar__nav-wrap.has-left-fade:not(.has-right-fade) .settings-topbar__nav {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 100%);
+}
+
+.settings-topbar__nav-wrap.has-right-fade:not(.has-left-fade) .settings-topbar__nav {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 26px), transparent 100%);
+}
+
+.settings-topbar__nav-wrap.has-left-fade.has-right-fade .settings-topbar__nav {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 22px, #000 calc(100% - 26px), transparent 100%);
+}
+
 .settings-topbar__nav {
   display: flex;
   flex: 1 1 auto;
@@ -1029,6 +1171,52 @@ onUnmounted(() => {
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+.settings-search-trigger {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: var(--mp-surface-recessed);
+  block-size: 32px;
+  color: rgba(var(--v-theme-on-surface), 0.72);
+  cursor: pointer;
+  inline-size: 32px;
+  transition:
+    background-color 0.16s var(--mp-motion-ease-standard),
+    color 0.16s var(--mp-motion-ease-standard);
+
+  &:hover,
+  &:active {
+    background: var(--mp-tile-hover-bg);
+    color: rgb(var(--v-theme-on-surface));
+  }
+}
+
+.settings-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-search-row .settings-search-input-wrap {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.settings-search-cancel {
+  flex: 0 0 auto;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .settings-topbar__tab-title {
@@ -1286,30 +1474,23 @@ onUnmounted(() => {
   scroll-margin-block-start: calc(var(--layout-navbar-block-size, 64px) + 68px);
 }
 
-/* 锚点定位高亮微动画 */
-:deep(.mp-setting-card--pulse) {
-  animation: setting-card-pulse 1.2s ease-out;
-}
-
-@keyframes setting-card-pulse {
-  0% {
-    border-color: rgb(var(--v-theme-primary));
-    box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.22);
-  }
-
-  100% {
-    border-color: var(--mp-border-card);
-    box-shadow: none;
-  }
-}
-
 @media (width <= 960px) {
-  .settings-topbar {
-    position: static;
+  .settings-topbar--mobile-compact {
+    position: sticky;
+    z-index: 25;
+    inset-block-start: var(--layout-navbar-block-size, 56px);
+    flex-wrap: nowrap;
+    padding: 6px 2px 8px;
+    border: 0;
+    border-block-end: 1px solid var(--mp-hairline);
+    border-radius: 0;
+    background: color-mix(in srgb, var(--mp-canvas-bg, rgb(var(--v-theme-background))) 92%, transparent);
+    box-shadow: none;
     gap: 8px;
+    margin-block-start: -4px;
   }
 
-  .settings-search-box {
+  .settings-search-box--mobile {
     flex: 1 1 100%;
     inline-size: 100%;
   }
@@ -1323,20 +1504,20 @@ onUnmounted(() => {
 /* ===== 移动端（<= 600px）紧凑分层与防溢出适配 ===== */
 @media (width <= 600px) {
   .settings-workbench {
-    gap: 12px;
+    gap: 10px;
     padding-block-end: env(safe-area-inset-bottom, 0px);
   }
 
-  .settings-topbar {
+  .settings-topbar:not(.settings-topbar--mobile-compact) {
     padding: 6px;
     border-radius: 10px;
   }
 
   .settings-topbar__tab {
-    padding: 4px 8px;
-    border-radius: 7px;
-    block-size: 30px;
-    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 8px;
+    block-size: 32px;
+    gap: 6px;
   }
 
   .settings-topbar__tab-icon {
@@ -1345,12 +1526,12 @@ onUnmounted(() => {
   }
 
   .settings-topbar__tab-title {
-    font-size: 12px;
+    font-size: 12.5px;
   }
 
   .settings-search-input-wrap {
     border-radius: 8px;
-    block-size: 34px;
+    block-size: 32px;
     padding-inline: 10px;
   }
 
@@ -1369,75 +1550,6 @@ onUnmounted(() => {
 
   .settings-main {
     gap: 12px;
-  }
-
-  /* 统一子视图设定卡片在 375px 下的头部与操作栏布局，避免标题与右侧按钮互相挤压 */
-  :deep(.mp-setting-card) {
-    border-radius: 10px !important;
-    scroll-margin-block-start: calc(var(--layout-navbar-block-size, 56px) + 12px);
-
-    > .v-card-item {
-      grid-template-areas:
-        'prepend content'
-        'append append';
-      grid-template-columns: max-content minmax(0, 1fr);
-      row-gap: 10px;
-      column-gap: 10px;
-      padding-block: 11px !important;
-      padding-inline: 12px !important;
-
-      .v-card-item__content {
-        min-inline-size: 0;
-      }
-
-      .v-card-item__append {
-        grid-area: append;
-        justify-self: stretch;
-        padding-inline-start: 0 !important;
-
-        > * {
-          justify-content: flex-start !important;
-        }
-      }
-
-      .v-card-title {
-        font-size: 14px;
-        gap: 6px;
-        overflow-wrap: anywhere;
-        word-break: normal;
-      }
-
-      .v-card-subtitle {
-        font-size: 11.5px;
-        overflow-wrap: anywhere;
-        word-break: normal;
-      }
-    }
-
-    > .v-card-text {
-      padding-block: 12px !important;
-      padding-inline: 12px !important;
-    }
-
-    .mp-setting-card__icon {
-      border-radius: 8px;
-      block-size: 30px;
-      inline-size: 30px;
-    }
-
-    .mp-card-footer {
-      flex-wrap: wrap;
-      gap: 8px 10px;
-      margin-block-start: 14px;
-      padding-block-start: 12px;
-    }
-
-    .mp-card-footer__hint {
-      flex: 1 1 100%;
-      font-size: 11.5px;
-      overflow-wrap: anywhere;
-      word-break: normal;
-    }
   }
 }
 </style>

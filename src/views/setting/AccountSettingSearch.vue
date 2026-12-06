@@ -2,6 +2,7 @@
 import { useToast } from 'vue-toastification'
 import api, { getApiErrorMessage } from '@/api'
 import type { FilterRuleGroup, Site } from '@/api/types'
+import { useAutoSaveQueue } from '@/composables/useAutoSaveQueue'
 import { useI18n } from '@/composables/useChineseText'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { syncStableList } from '@/utils/stableListSync'
@@ -62,7 +63,30 @@ const selectedFilterGroup = ref<string[]>([])
 
 // 独立的保存加载锁
 const savingSearchSetting = ref(false)
-const savingSites = ref(false)
+
+// 默认搜索站点即时串行保存器，点选/全选/清空立即落库、失败自动回滚
+const sitesAutoSave = useAutoSaveQueue<number[]>({
+  getSnapshot: () => (Array.isArray(selectedSites.value) ? selectedSites.value : []),
+  applySnapshot: snapshot => {
+    selectedSites.value = snapshot
+  },
+  persist: async snapshot => {
+    try {
+      const result: { [key: string]: any } = await api.post('system/setting/IndexerSites', snapshot)
+      if (result?.success) return true
+      $toast.error(result?.message || '搜索站点保存失败！')
+      return false
+    } catch (error) {
+      console.log(error)
+      $toast.error(getApiErrorMessage(error) || '搜索站点保存失败！')
+      return false
+    }
+  },
+  onSaved: () => {
+    markSearchClean()
+  },
+})
+const savingSites = sitesAutoSave.saving
 
 // 初始加载成功守卫，防止 GET 失败时用默认值或空数组覆写服务端配置
 const searchSourceLoaded = ref(false)
@@ -136,6 +160,7 @@ async function querySelectedSites() {
     if (result && result.success !== false && 'data' in result) {
       selectedSites.value = Array.isArray(result.data?.value) ? result.data.value : []
       selectedSitesLoaded.value = true
+      sitesAutoSave.syncCommitted(selectedSites.value)
     } else {
       selectedSitesLoaded.value = false
     }
@@ -145,37 +170,31 @@ async function querySelectedSites() {
   }
 }
 
-// 切换单个站点的默认搜索勾选态
+// 切换单个站点的默认搜索勾选态并立即落库
 function toggleSelectedSite(siteId: number) {
+  if (!selectedSitesLoaded.value) return
   if (selectedSites.value.includes(siteId)) {
     selectedSites.value = selectedSites.value.filter(id => id !== siteId)
   } else {
     selectedSites.value = [...selectedSites.value, siteId]
   }
+  void sitesAutoSave.enqueue()
 }
 
-// 保存用户选中的站点
-async function saveSelectedSites() {
-  if (savingSites.value) return
-  if (!selectedSitesLoaded.value) {
-    $toast.error('搜索站点配置尚未加载成功，请刷新后重试')
-    return
-  }
-  savingSites.value = true
-  try {
-    const sitesPayload = Array.isArray(selectedSites.value) ? selectedSites.value : []
-    const result: { [key: string]: any } = await api.post('system/setting/IndexerSites', sitesPayload)
+// 全选默认搜索站点并立即落库
+function selectAllSites() {
+  if (!selectedSitesLoaded.value) return
+  const next = allSites.value.map(s => s.id)
+  if (next.length === selectedSites.value.length && next.every(id => selectedSites.value.includes(id))) return
+  selectedSites.value = next
+  void sitesAutoSave.enqueue()
+}
 
-    if (result?.success) {
-      markSearchClean()
-      $toast.success('搜索站点保存成功')
-    } else $toast.error(result?.message || '搜索站点保存失败！')
-  } catch (error) {
-    console.log(error)
-    $toast.error(getApiErrorMessage(error) || '搜索站点保存失败！')
-  } finally {
-    savingSites.value = false
-  }
+// 清空默认搜索站点并立即落库
+function clearSelectedSites() {
+  if (!selectedSitesLoaded.value || selectedSites.value.length === 0) return
+  selectedSites.value = []
+  void sitesAutoSave.enqueue()
 }
 
 // 调用API查询设置
@@ -332,9 +351,25 @@ useSilentSettingRefresh(
         </template>
         <VCardTitle>{{ t('setting.search.basicSettings') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.search.basicSettingsDesc') }}</VCardSubtitle>
+        <template #append>
+          <VBtn
+            type="button"
+            size="small"
+            color="primary"
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="mdi-content-save-outline"
+            :loading="savingSearchSetting"
+            :disabled="savingSearchSetting || !searchSettingsReady"
+            class="px-4 text-no-wrap"
+            @click="saveSearchSetting"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </template>
       </VCardItem>
       <VCardText>
-        <VForm @submit.prevent="() => {}">
+        <VForm @submit.prevent="saveSearchSetting">
           <VRow>
             <VCol cols="12" md="6">
               <VSelect
@@ -396,23 +431,6 @@ useSilentSettingRefresh(
             </VCol>
           </VRow>
         </VForm>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="flat"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingSearchSetting"
-            :disabled="savingSearchSetting || !searchSettingsReady"
-            class="px-4"
-            @click="saveSearchSetting"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -427,11 +445,14 @@ useSilentSettingRefresh(
         <VCardSubtitle>{{ t('setting.search.downloadSiteDesc') }}</VCardSubtitle>
         <template v-if="allSites.length > 0" #append>
           <div class="d-flex flex-wrap align-center justify-end gap-2">
+            <span v-if="savingSites" class="text-caption text-medium-emphasis">{{ t('common.saving') }}...</span>
             <span class="mp-count-pill">已选 {{ selectedSites.length }} / {{ allSites.length }}</span>
-            <button type="button" class="mp-inline-action" @click="selectedSites = allSites.map(s => s.id)">
+            <button type="button" class="mp-inline-action" :disabled="!selectedSitesLoaded" @click="selectAllSites">
               全选
             </button>
-            <button type="button" class="mp-inline-action" @click="selectedSites = []">清空</button>
+            <button type="button" class="mp-inline-action" :disabled="!selectedSitesLoaded" @click="clearSelectedSites">
+              清空
+            </button>
           </div>
         </template>
       </VCardItem>
@@ -449,6 +470,7 @@ useSilentSettingRefresh(
             class="mp-selectable-tile mp-site-tile"
             :class="{ 'is-selected': selectedSites.includes(site.id) }"
             :aria-pressed="selectedSites.includes(site.id)"
+            :disabled="!selectedSitesLoaded"
             @click="toggleSelectedSite(site.id)"
           >
             <VIcon v-if="selectedSites.includes(site.id)" icon="mdi-check" size="14" class="mp-site-tile__check" />
@@ -459,23 +481,6 @@ useSilentSettingRefresh(
           <VIcon icon="mdi-radar" size="16" class="mp-empty-hint__icon" />
           <span>暂无可用站点，请先在「站点管理」中添加并启用站点</span>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingSites"
-            :disabled="savingSites || !selectedSitesLoaded"
-            class="px-4"
-            @click="saveSelectedSites"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
   </div>

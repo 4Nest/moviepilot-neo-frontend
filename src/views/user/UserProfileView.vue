@@ -498,6 +498,22 @@ watch(
         <VCard>
           <VCardItem>
             <VCardTitle>{{ t('profile.personalInfo') }}</VCardTitle>
+            <template #append>
+              <VBtn
+                type="button"
+                size="small"
+                color="primary"
+                variant="tonal"
+                rounded="lg"
+                prepend-icon="mdi-content-save-outline"
+                class="px-4 text-no-wrap"
+                :loading="isSaving"
+                :disabled="isSaving"
+                @click="saveAccountInfo"
+              >
+                {{ isSaving ? `${t('common.saving')}...` : t('common.save') }}
+              </VBtn>
+            </template>
           </VCardItem>
           <VCardText>
             <VForm @submit.prevent="saveAccountInfo">
@@ -566,22 +582,6 @@ watch(
                   />
                 </VCol>
               </VRow>
-
-              <div class="mp-card-footer">
-                <VBtn
-                  type="submit"
-                  size="small"
-                  color="primary"
-                  variant="flat"
-                  rounded="lg"
-                  prepend-icon="mdi-content-save-outline"
-                  class="px-4"
-                  :loading="isSaving"
-                  :disabled="isSaving"
-                >
-                  {{ isSaving ? `${t('common.saving')}...` : t('common.save') }}
-                </VBtn>
-              </div>
             </VForm>
           </VCardText>
         </VCard>

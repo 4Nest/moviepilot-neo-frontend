@@ -722,7 +722,7 @@ function confirmSearch() {
             {{ t('dialog.searchSite.restoreDefault') }}
           </VBtn>
         </div>
-        <VSpacer />
+        <VSpacer class="search-site-dialog__spacer" />
         <div class="d-flex align-center gap-2 flex-shrink-0 search-site-dialog__actions">
           <VBtn color="default" variant="text" size="small" @click="emit('close')">
             {{ t('common.cancel') }}
@@ -832,17 +832,31 @@ function confirmSearch() {
 }
 
 @media (max-width: 600px) {
+  .mp-dialog-header {
+    padding-block: 12px;
+    padding-inline: 16px 44px;
+  }
+
+  .mp-dialog-body {
+    padding: 14px 16px !important;
+  }
+
   .mp-dialog-footer {
     flex-direction: column;
+    flex-wrap: nowrap !important;
     align-items: stretch;
     gap: 10px;
-    padding-block: 12px calc(12px + env(safe-area-inset-bottom)) !important;
-    padding-inline: 18px !important;
+    padding-block: 10px 12px !important;
+    padding-inline: 16px !important;
+  }
+
+  .search-site-dialog__spacer {
+    display: none;
   }
 
   .search-summary-bar {
-    flex: 1 1 100%;
-    justify-content: flex-start;
+    flex: 0 0 auto;
+    justify-content: space-between;
     inline-size: 100%;
   }
 

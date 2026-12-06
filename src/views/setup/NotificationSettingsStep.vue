@@ -223,6 +223,18 @@ const notificationTypes = [
               prepend-inner-icon="mdi-web"
             />
           </VCol>
+          <VCol cols="12">
+            <VSwitch
+              :model-value="wizardData.notification.config.TELEGRAM_RICH_MESSAGE !== false"
+              :label="t('notification.telegram.richMessage')"
+              :hint="t('notification.telegram.richMessageHint')"
+              persistent-hint
+              color="primary"
+              inset
+              density="compact"
+              @update:model-value="value => (wizardData.notification.config.TELEGRAM_RICH_MESSAGE = Boolean(value))"
+            />
+          </VCol>
         </VRow>
       </VForm>
     </div>

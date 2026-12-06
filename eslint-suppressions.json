@@ -74,9 +74,6 @@
   "src/components/cards/DirectoryCard.vue": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
-    },
-    "vue/no-mutating-props": {
-      "count": 27
     }
   },
   "src/components/cards/FilterRuleGroupCard.vue": {
@@ -642,7 +639,7 @@
   },
   "src/views/setting/AccountSettingSystem.vue": {
     "@typescript-eslint/no-explicit-any": {
-      "count": 17
+      "count": 15
     },
     "no-prototype-builtins": {
       "count": 1

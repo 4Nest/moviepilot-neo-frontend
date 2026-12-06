@@ -70,7 +70,8 @@ describe('AccountSettingSite', () => {
       response: { data: { detail: 'CookieCloud 地址格式错误' } },
     })
 
-    await renderWithProviders(AccountSettingSite)
+    const { container } = await renderWithProviders(AccountSettingSite)
+    expect(container.querySelectorAll('.mp-card-footer')).toHaveLength(0)
     const saveButtons = await screen.findAllByRole('button', { name: '保存' })
     expect(saveButtons).toHaveLength(3)
 

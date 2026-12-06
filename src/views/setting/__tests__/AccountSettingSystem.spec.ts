@@ -1,9 +1,11 @@
 import AccountSettingSystem from '@/views/setting/AccountSettingSystem.vue'
+import SharedDialogHost from '@/components/dialog/SharedDialogHost.vue'
+import { closeSharedDialog } from '@/composables/useSharedDialog'
 import { useGlobalSettingsStore } from '@/stores'
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
-import { computed } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, defineComponent } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   apiGet: vi.fn(),
@@ -43,6 +45,7 @@ vi.mock('vuetify', async importOriginal => {
     useDisplay: () => ({
       mdAndUp: computed(() => true),
       smAndDown: computed(() => false),
+      width: computed(() => 1280),
     }),
   }
 })
@@ -83,6 +86,10 @@ describe('AccountSettingSystem 高级设置双栏面板', () => {
       return Promise.resolve({ success: true, data: {} })
     })
     mocks.apiPost.mockResolvedValue({ success: true })
+  })
+
+  afterEach(() => {
+    closeSharedDialog()
   })
 
   it('打开双栏高级设置弹窗，支持切换分类、修改分组开关行并保存或取消', async () => {
@@ -235,8 +242,12 @@ describe('AccountSettingSystem 高级设置双栏面板', () => {
     })
   })
 
-  it('blocks saving TRANSFER_THREADS <= 0 and preserves unsaved downloaders when saving downloaders fails', async () => {
-    await renderWithProviders(AccountSettingSystem, {
+  it('blocks saving TRANSFER_THREADS <= 0 and opens downloader dialog directly on add, keeping it open on save failure without refetching', async () => {
+    const wrapper = defineComponent({
+      components: { AccountSettingSystem, SharedDialogHost },
+      template: '<div><AccountSettingSystem /><SharedDialogHost /></div>',
+    })
+    await renderWithProviders(wrapper, {
       global: {
         stubs: {
           VDialogCloseBtn: {
@@ -259,17 +270,41 @@ describe('AccountSettingSystem 高级设置双栏面板', () => {
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
     expect(mocks.apiPost).not.toHaveBeenCalledWith('system/env', expect.anything())
 
-    // 取消关闭高级设置弹窗，验证下载器保存失败时不重新拉取冲掉当前待保存项
+    // 取消关闭高级设置弹窗
     await fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
+    // 下载器与媒体服务器卡片已移除冗余外层保存按钮；点击「添加下载器」直接弹配置弹窗并直接提交
+    const downloaderCard = screen.getByText('下载器').closest('.v-card') as HTMLElement
+    expect(within(downloaderCard).queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
+
     const downloaderGetsBefore = mocks.apiGet.mock.calls.filter(c => c[0] === 'system/setting/Downloaders').length
     mocks.apiPost.mockResolvedValueOnce({ success: false, message: '下载器保存被拒绝' })
-    const downloaderCard = screen.getByText('下载器').closest('.v-card') as HTMLElement
-    await fireEvent.click(within(downloaderCard).getByRole('button', { name: '保存' }))
+    await fireEvent.click(within(downloaderCard).getByRole('button', { name: /添加下载器/ }))
+    await fireEvent.click(await screen.findByText('Qbittorrent', { selector: '.v-list-item-title' }))
+
+    const dlDialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dlDialog).getByRole('button', { name: '保存' }))
 
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('下载器保存被拒绝'))
+    // 失败时弹窗保持打开且不重新拉取远端列表
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
     const downloaderGetsAfter = mocks.apiGet.mock.calls.filter(c => c[0] === 'system/setting/Downloaders').length
     expect(downloaderGetsAfter).toBe(downloaderGetsBefore)
+
+    // 再次保存成功后关闭弹窗并提交自动设定的默认下载器
+    const dlSaveBtn = within(dlDialog).getByRole('button', { name: '保存' })
+    await waitFor(() => expect(dlSaveBtn).not.toBeDisabled())
+    mocks.apiPost.mockResolvedValueOnce({ success: true })
+    await fireEvent.click(dlSaveBtn)
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(mocks.apiPost).toHaveBeenLastCalledWith('system/setting/Downloaders', [
+      expect.objectContaining({
+        name: '下载器1',
+        type: 'qbittorrent',
+        enabled: true,
+        default: true,
+      }),
+    ])
   })
 })

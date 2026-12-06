@@ -22,6 +22,11 @@ const props = defineProps({
     type: Object as PropType<StorageConf>,
     required: true,
   },
+  // 异步直存回调：提供时弹窗内直接持久化，成功后再关闭弹窗，失败保持打开不丢失输入
+  persist: {
+    type: Function as PropType<(storage: StorageConf) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义事件
@@ -29,6 +34,7 @@ const emit = defineEmits(['update:modelValue', 'close', 'done'])
 
 // 本地配置草稿
 const localConf = ref<StorageConf>(cloneDeep(props.storage))
+const saving = ref(false)
 
 watch(
   () => props.storage,
@@ -47,7 +53,8 @@ const customConfigDialog = computed({
 })
 
 /** 保存自定义存储基础信息并通知父级刷新。 */
-function handleDone() {
+async function handleDone() {
+  if (saving.value) return
   const trimmedName = localConf.value.name?.trim() || ''
   if (!trimmedName) {
     $toast.error(t('common.nameRequired'))
@@ -57,6 +64,19 @@ function handleDone() {
     ...cloneDeep(props.storage),
     name: trimmedName,
     type: localConf.value.type?.trim() || props.storage.type,
+  }
+  if (props.persist) {
+    saving.value = true
+    try {
+      const ok = await props.persist(nextStorage)
+      if (ok !== false) {
+        customConfigDialog.value = false
+        emit('done', nextStorage)
+      }
+    } finally {
+      saving.value = false
+    }
+    return
   }
   customConfigDialog.value = false
   emit('done', nextStorage)
@@ -77,7 +97,7 @@ function handleDone() {
           <VIcon icon="mdi-cog-outline" size="20" class="me-2 text-primary" />
         </template>
         <VCardTitle>{{ t('storage.custom') }}</VCardTitle>
-        <VDialogCloseBtn v-model="customConfigDialog" />
+        <VDialogCloseBtn v-model="customConfigDialog" :disabled="saving" />
       </VCardItem>
       <VDivider />
       <VCardText class="mp-dialog-body">
@@ -103,10 +123,18 @@ function handleDone() {
       <VDivider />
       <VCardActions class="app-dialog-actions mp-dialog-footer">
         <VSpacer />
-        <VBtn color="default" variant="text" size="small" @click="customConfigDialog = false">
+        <VBtn color="default" variant="text" size="small" :disabled="saving" @click="customConfigDialog = false">
           {{ t('common.cancel') }}
         </VBtn>
-        <VBtn color="primary" variant="flat" size="small" class="px-4" @click="handleDone">
+        <VBtn
+          color="primary"
+          variant="flat"
+          size="small"
+          class="px-4"
+          :loading="saving"
+          :disabled="saving"
+          @click="handleDone"
+        >
           {{ t('common.save') }}
         </VBtn>
       </VCardActions>

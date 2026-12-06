@@ -68,14 +68,6 @@ vi.mock('@/views/setting/AccountSettingDirectory.vue', () => ({
   }),
 }))
 
-vi.mock('@/views/setting/AccountSettingSite.vue', () => ({
-  __esModule: true,
-  default: defineComponent({
-    name: 'AccountSettingSiteStub',
-    setup: () => () => h('div', { id: 'sec-site-sync' }, '站点同步面板内容'),
-  }),
-}))
-
 vi.mock('@/views/setting/AccountSettingRule.vue', () => ({
   __esModule: true,
   default: defineComponent({
@@ -126,6 +118,7 @@ describe('setting workbench page', () => {
     expect(container.querySelector('.settings-sidebar')).toBeNull()
     expect(container.querySelector('.settings-stage-banner')).toBeNull()
     expect(screen.queryByRole('button', { name: /配置向导/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: '站点' })).toBeNull()
 
     const dirNavBtn = screen.getAllByRole('button').find(btn => btn.textContent?.includes('存储 & 目录'))
     expect(dirNavBtn).toBeDefined()
@@ -173,6 +166,29 @@ describe('setting workbench page', () => {
     await waitFor(() => {
       expect(mocks.openAdvancedTab).toHaveBeenCalledWith('media')
     })
+
+    // 站点配置虽已迁入 /site，但设置页全局搜索仍应直达 /site?tab=setting&section=sec-site-sync
+    await fireEvent.focus(searchInput)
+    await fireEvent.update(searchInput, 'cookiecloud')
+
+    const siteSyncHit = await screen.findByText('CookieCloud 同步')
+    await fireEvent.mouseDown(siteSyncHit)
+    expect(mocks.routerPush).toHaveBeenCalledWith({
+      path: '/site',
+      query: { tab: 'setting', section: 'sec-site-sync' },
+    })
+  })
+
+  it('redirects legacy /setting?tab=site URLs to /site?tab=setting', async () => {
+    mocks.route = reactive({ path: '/setting', query: { tab: 'site' } })
+    await renderWithProviders(SettingPage)
+
+    await waitFor(() => {
+      expect(mocks.routerReplace).toHaveBeenCalledWith({
+        path: '/site',
+        query: { tab: 'setting' },
+      })
+    })
   })
 
   it('ignores ?tab= changes from other routes while KeepAlive-cached and does not scroll other pages', async () => {
@@ -189,7 +205,7 @@ describe('setting workbench page', () => {
     await renderWithProviders(Host)
     expect(await screen.findByText('系统设置面板内容')).toBeInTheDocument()
 
-    // 切离设置页进入其他带同名 ?tab=site 的路由，后台 setting 实例不得切换页签或调用 window.scrollTo
+    // 切离设置页进入其他带同名 ?tab=site 的路由，后台 setting 实例不得切换页签、重定向或调用 window.scrollTo
     mocks.route.path = '/subscribe/tv'
     mocks.route.query.tab = 'site'
     showSetting.value = false
@@ -197,6 +213,7 @@ describe('setting workbench page', () => {
     await nextTick()
 
     expect(scrollToSpy).not.toHaveBeenCalled()
+    expect(mocks.routerReplace).not.toHaveBeenCalled()
 
     // 切回设置页（无 tab 参数），仍停留在原先的 system 页签
     mocks.route.path = '/setting'
@@ -205,7 +222,6 @@ describe('setting workbench page', () => {
     await nextTick()
 
     expect(screen.getByText('系统设置面板内容')).toBeInTheDocument()
-    expect(screen.queryByText('站点同步面板内容')).not.toBeInTheDocument()
     scrollToSpy.mockRestore()
   })
 

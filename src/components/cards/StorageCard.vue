@@ -31,6 +31,11 @@ const props = defineProps({
     type: Object as PropType<StorageConf>,
     required: true,
   },
+  // 自定义存储配置直存回调：由父级直接持久化，避免再点外层保存
+  persistCustom: {
+    type: Function as PropType<(nextStorage: StorageConf, original: StorageConf) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义事件
@@ -77,7 +82,12 @@ function openStorageDialog() {
   const dialog = dialogMap[props.storage.type] || StorageCustomConfigDialog
   const dialogProps =
     dialog === StorageCustomConfigDialog
-      ? { storage: props.storage }
+      ? {
+          storage: props.storage,
+          persist: props.persistCustom
+            ? (nextStorage: StorageConf) => props.persistCustom!(nextStorage, props.storage)
+            : undefined,
+        }
       : dialog === AlistConfigDialog
         ? { conf: props.storage.config || {}, type: props.storage.type }
         : { conf: props.storage.config || {} }
@@ -86,7 +96,13 @@ function openStorageDialog() {
     dialog,
     dialogProps,
     {
-      done: handleDone,
+      done: (updated?: StorageConf) => {
+        if (dialog === StorageCustomConfigDialog && props.persistCustom) {
+          void queryStorage()
+          return
+        }
+        handleDone(updated)
+      },
     },
     { closeOn: ['close', 'done', 'update:modelValue'] },
   )

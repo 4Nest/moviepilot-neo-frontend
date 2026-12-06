@@ -78,7 +78,7 @@ describe('MediaServerInfoDialog secret masking and validation', () => {
 
     const nameInput = (await screen.findByLabelText('名称')) as HTMLInputElement
     await fireEvent.update(nameInput, '   ')
-    await fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    await fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(mocks.toastError).toHaveBeenCalled()
     expect(emitted().change).toBeUndefined()
 
@@ -86,7 +86,7 @@ describe('MediaServerInfoDialog secret masking and validation', () => {
     await fireEvent.update(nameInput, 'Emby主服')
     const intervalInput = screen.getAllByLabelText(/同步间隔/)[0] as HTMLInputElement
     await fireEvent.update(intervalInput, '-3')
-    await fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    await fireEvent.click(screen.getByRole('button', { name: '保存' }))
     expect(mocks.toastError).toHaveBeenCalledWith('同步间隔必须为大于等于 0 的整数')
     expect(emitted().change).toBeUndefined()
   })

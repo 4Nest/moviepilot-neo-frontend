@@ -31,6 +31,11 @@ const props = defineProps({
     type: Array as PropType<DownloaderConf[]>,
     required: true,
   },
+  // 异步直存回调，透传给配置弹窗直接落库
+  persist: {
+    type: Function as PropType<(downloader: DownloaderConf, oldName: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义触发的自定义事件
@@ -78,6 +83,7 @@ function openDownloaderInfoDialog() {
     {
       downloader: props.downloader,
       downloaders: props.downloaders,
+      persist: props.persist,
     },
     {
       change: (...args: unknown[]) => emit('change', ...args),

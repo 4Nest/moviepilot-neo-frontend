@@ -15,6 +15,15 @@ import { useDisplay } from 'vuetify'
 const { t } = useI18n()
 const display = useDisplay()
 
+const props = withDefaults(
+  defineProps<{
+    hideTitle?: boolean
+  }>(),
+  {
+    hideTitle: false,
+  },
+)
+
 const siteGridGap = computed(() => (display.xs.value ? 10 : 16))
 
 // 提示框
@@ -388,103 +397,119 @@ watch(
 )
 
 const shouldShowFloatingActions = computed(() => route.path === '/site' && isRefreshed.value)
+
+defineExpose({
+  refresh: () => fetchData({ silent: true }),
+  refreshStats: () => handleRefreshStats(),
+})
 </script>
 
 <template>
   <div class="card-list-container">
     <!-- 页面标题、筛选排序与站点管理操作 -->
-    <div class="site-page-header d-flex flex-wrap justify-space-between align-center gap-2 mb-3">
+    <div
+      class="site-page-header d-flex flex-wrap justify-space-between align-center gap-2 mb-3"
+      :class="{ 'site-page-header--toolbar-only': props.hideTitle }"
+    >
       <VPageContentTitle
+        v-if="!props.hideTitle"
         :title="t('navItems.siteManager')"
         class="site-page-header__title my-0"
         style="margin-block: 0"
       />
-      <div class="site-page-header__actions d-flex flex-wrap align-center gap-1.5">
-        <!-- 筛选按钮 -->
-        <VMenu v-model="filterMenu" offset-y :close-on-content-click="false" location="bottom end">
-          <template #activator="{ props }">
-            <IconBtn
-              v-bind="props"
-              size="small"
-              class="site-toolbar-icon-btn"
-              :aria-label="t('common.filter')"
-              :variant="filterOption === 'all' ? 'text' : 'tonal'"
-              :color="currentFilter?.color"
-            >
-              <VIcon :icon="currentFilter?.icon || 'mdi-filter'" size="18" />
-              <VTooltip activator="parent" location="bottom">{{ t('common.filter') }}</VTooltip>
-            </IconBtn>
-          </template>
-          <!-- 筛选菜单 -->
-          <VCard min-width="200">
-            <VList density="compact" class="px-2 py-1">
-              <VListSubheader>{{ t('common.filter') }}</VListSubheader>
-              <VListItem
-                v-for="option in filterOptions"
-                :key="option.value"
-                :active="filterOption === option.value"
-                density="compact"
-                @click="selectFilter(option.value)"
+      <div
+        class="site-page-header__actions d-flex flex-wrap align-center gap-1.5"
+        :class="{ 'site-page-header__actions--full': props.hideTitle }"
+      >
+        <div class="site-page-header__tools d-flex align-center gap-1">
+          <!-- 筛选按钮 -->
+          <VMenu v-model="filterMenu" offset-y :close-on-content-click="false" location="bottom end">
+            <template #activator="{ props: menuProps }">
+              <IconBtn
+                v-bind="menuProps"
+                size="small"
+                class="site-toolbar-icon-btn"
+                :aria-label="t('common.filter')"
+                :variant="filterOption === 'all' ? 'text' : 'tonal'"
+                :color="currentFilter?.color"
               >
-                <template #prepend>
-                  <VIcon :icon="option.icon" :color="option.color" size="18" />
-                </template>
-                <VListItemTitle>{{ option.label }}</VListItemTitle>
-                <template #append>
-                  <VIcon v-if="filterOption === option.value" icon="mdi-check" color="primary" size="16" />
-                </template>
-              </VListItem>
-            </VList>
-          </VCard>
-        </VMenu>
-        <!-- 排序按钮 -->
-        <IconBtn
-          size="small"
-          variant="text"
-          class="site-toolbar-icon-btn"
-          :aria-label="t('common.sortMode')"
-          :color="sortMode ? 'primary' : undefined"
-          @click="toggleSortMode"
-        >
-          <VIcon icon="mdi-sort-variant" size="18" />
-          <VTooltip activator="parent" location="bottom">{{ t('common.sortMode') }}</VTooltip>
-        </IconBtn>
+                <VIcon :icon="currentFilter?.icon || 'mdi-filter'" size="18" />
+                <VTooltip activator="parent" location="bottom">{{ t('common.filter') }}</VTooltip>
+              </IconBtn>
+            </template>
+            <!-- 筛选菜单 -->
+            <VCard min-width="200">
+              <VList density="compact" class="px-2 py-1">
+                <VListSubheader>{{ t('common.filter') }}</VListSubheader>
+                <VListItem
+                  v-for="option in filterOptions"
+                  :key="option.value"
+                  :active="filterOption === option.value"
+                  density="compact"
+                  @click="selectFilter(option.value)"
+                >
+                  <template #prepend>
+                    <VIcon :icon="option.icon" :color="option.color" size="18" />
+                  </template>
+                  <VListItemTitle>{{ option.label }}</VListItemTitle>
+                  <template #append>
+                    <VIcon v-if="filterOption === option.value" icon="mdi-check" color="primary" size="16" />
+                  </template>
+                </VListItem>
+              </VList>
+            </VCard>
+          </VMenu>
+          <!-- 排序按钮 -->
+          <IconBtn
+            size="small"
+            variant="text"
+            class="site-toolbar-icon-btn"
+            :aria-label="t('common.sortMode')"
+            :color="sortMode ? 'primary' : undefined"
+            @click="toggleSortMode"
+          >
+            <VIcon icon="mdi-sort-variant" size="18" />
+            <VTooltip activator="parent" location="bottom">{{ t('common.sortMode') }}</VTooltip>
+          </IconBtn>
+        </div>
 
         <template v-if="shouldShowFloatingActions">
-          <span class="mp-page-action-divider" />
-          <VBtn
-            size="small"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-chart-line"
-            @click="openSiteStatisticsDialog"
-          >
-            {{ t('site.statistics') }}
-          </VBtn>
-          <VBtn size="small" variant="tonal" rounded="lg" prepend-icon="mdi-import" @click="openSiteImportDialog">
-            {{ t('site.actions.import') }}
-          </VBtn>
-          <VBtn
-            size="small"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-export"
-            :loading="exporting"
-            :disabled="exporting"
-            @click="exportSites"
-          >
-            {{ t('site.actions.export') }}
-          </VBtn>
-          <VBtn
-            size="small"
-            variant="flat"
-            color="primary"
-            rounded="lg"
-            prepend-icon="mdi-web-plus"
-            @click="openSiteAddDialog"
-          >
-            {{ t('site.actions.add') }}
-          </VBtn>
+          <span v-if="!props.hideTitle" class="mp-page-action-divider" />
+          <div class="site-page-header__primary-actions d-flex flex-wrap align-center gap-1.5">
+            <VBtn
+              size="small"
+              variant="tonal"
+              rounded="lg"
+              prepend-icon="mdi-chart-line"
+              @click="openSiteStatisticsDialog"
+            >
+              {{ t('site.statistics') }}
+            </VBtn>
+            <VBtn size="small" variant="tonal" rounded="lg" prepend-icon="mdi-import" @click="openSiteImportDialog">
+              {{ t('site.actions.import') }}
+            </VBtn>
+            <VBtn
+              size="small"
+              variant="tonal"
+              rounded="lg"
+              prepend-icon="mdi-export"
+              :loading="exporting"
+              :disabled="exporting"
+              @click="exportSites"
+            >
+              {{ t('site.actions.export') }}
+            </VBtn>
+            <VBtn
+              size="small"
+              variant="flat"
+              color="primary"
+              rounded="lg"
+              prepend-icon="mdi-web-plus"
+              @click="openSiteAddDialog"
+            >
+              {{ t('site.actions.add') }}
+            </VBtn>
+          </div>
         </template>
       </div>
     </div>
@@ -589,6 +614,15 @@ const shouldShowFloatingActions = computed(() => route.path === '/site' && isRef
 
 .site-page-header__actions {
   align-items: center;
+}
+
+.site-page-header__actions--full {
+  flex: 1 1 auto;
+  justify-content: space-between;
+}
+
+.site-page-header--toolbar-only {
+  padding-inline: 2px;
 }
 
 .site-toolbar-icon-btn {

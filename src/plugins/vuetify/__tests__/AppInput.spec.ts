@@ -44,4 +44,29 @@ describe('AppInput desktop stable details slot', () => {
     expect(persistentRoot?.classList.contains('mp-stable-details')).toBe(false)
     expect(persistentRoot?.querySelector('.v-input__details')).not.toBeNull()
   })
+
+  it('uses clean stacked mobile fields without injecting "-" placeholder into empty text inputs', async () => {
+    const Harness = defineComponent({
+      template: `
+        <div>
+          <VTextField label="服务地址" hint="填写后端地址" />
+          <VSelect label="下载模式" :items="['自动', '手动']" />
+        </div>
+      `,
+    })
+
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 390 })
+    window.dispatchEvent(new Event('resize'))
+    try {
+      await renderWithProviders(Harness)
+      const textInput = screen.getByLabelText('服务地址') as HTMLInputElement
+      expect(textInput.placeholder).not.toBe('-')
+      const selectInput = screen.getByLabelText('下载模式') as HTMLInputElement
+      expect(selectInput.placeholder).toBe('请选择')
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: originalWidth })
+      window.dispatchEvent(new Event('resize'))
+    }
+  })
 })

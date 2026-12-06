@@ -1,12 +1,15 @@
 <script lang="ts" setup>
+import { cloneDeep } from 'lodash-es'
 import type { StorageConf, TransferDirectoryConf } from '@/api/types'
 import api from '@/api'
 import { nextTick } from 'vue'
+import { useToast } from 'vue-toastification'
 import { useI18n } from '@/composables/useChineseText'
 import { storageRemoteDict } from '@/api/constants'
 
-// 国际化
+// 国际化与提示
 const { t } = useI18n()
+const $toast = useToast()
 
 // 输入参数
 const props = defineProps({
@@ -23,6 +26,18 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  // 是否为尚未落库的新建草稿目录
+  isNew: {
+    type: Boolean,
+    default: false,
+  },
+  // 异步直存回调：提供时编辑在卡片内直接保存落库，不再需要外层保存按钮
+  persist: {
+    type: Function as PropType<
+      (nextDirectory: TransferDirectoryConf, original: TransferDirectoryConf) => Promise<boolean> | boolean
+    >,
+    default: undefined,
+  },
   categories: {
     type: Object as PropType<{ [key: string]: any }>,
     required: true,
@@ -37,6 +52,23 @@ const props = defineProps({
 
 // 卡片是否折叠状态（新增目录默认展开，已保存目录默认收起为高密度流水线行）
 const isCollapsed = ref(!props.defaultExpanded)
+const saving = ref(false)
+// 启用直存模式时仅修改本地草稿副本，避免未保存改动污染父级数据
+const localDraft = ref<TransferDirectoryConf>(cloneDeep(props.directory))
+const activeDir = computed(() => (props.persist ? localDraft.value : props.directory))
+const hasUnsavedChanges = computed(
+  () => Boolean(props.persist) && (props.isNew || JSON.stringify(localDraft.value) !== JSON.stringify(props.directory)),
+)
+
+watch(
+  () => props.directory,
+  next => {
+    if (props.persist && isCollapsed.value) {
+      localDraft.value = cloneDeep(next)
+    }
+  },
+  { deep: true },
+)
 
 // 类型下拉字典
 const typeItems = computed(() => [
@@ -48,7 +80,7 @@ const typeItems = computed(() => [
 // 计算资源存储字典（整理方式为下载器时不能为远程存储）
 const resourceStorageOptions = computed(() => {
   return props.storages
-    .filter(item => !storageRemoteDict[item.type] || props.directory.monitor_type !== 'downloader')
+    .filter(item => !storageRemoteDict[item.type] || activeDir.value.monitor_type !== 'downloader')
     .map(item => ({
       title: item.name,
       value: item.type,
@@ -84,8 +116,8 @@ const TRANSFER_TYPE_LABELS: Record<string, string> = {
 // 匹配优先级序号（来自列表顺序或 directory.priority）
 const displayOrder = computed<number | null>(() => {
   if (typeof props.index === 'number' && props.index >= 0) return props.index + 1
-  if (typeof props.directory.priority === 'number' && props.directory.priority >= 0) {
-    return props.directory.priority + 1
+  if (typeof activeDir.value.priority === 'number' && activeDir.value.priority >= 0) {
+    return activeDir.value.priority + 1
   }
   return null
 })
@@ -98,27 +130,27 @@ function resolveStorageName(storageType?: string | null): string {
 
 // 媒体范围徽标文案（如「全部」「电影」「电视剧 · 动画」）
 const mediaScopeLabel = computed(() => {
-  const mtype = props.directory.media_type?.trim()
-  const category = props.directory.media_category?.trim()
+  const mtype = activeDir.value.media_type?.trim()
+  const category = activeDir.value.media_category?.trim()
   if (mtype && category) return `${mtype} · ${category}`
   return category || mtype || t('common.all')
 })
 
 // 源存储 / 目标存储展示名
-const sourceStorageLabel = computed(() => resolveStorageName(props.directory.storage))
-const libraryStorageLabel = computed(() => resolveStorageName(props.directory.library_storage))
+const sourceStorageLabel = computed(() => resolveStorageName(activeDir.value.storage))
+const libraryStorageLabel = computed(() => resolveStorageName(activeDir.value.library_storage))
 
 // 是否开启了整理目标
-const hasTransferPipeline = computed(() => Boolean(props.directory.monitor_type))
+const hasTransferPipeline = computed(() => Boolean(activeDir.value.monitor_type))
 
 // 监控 / 整理模式状态摘要
 const monitorModeLabel = computed(() => {
-  const matched = transferSourceItems.value.find(item => item.value === (props.directory.monitor_type || ''))
+  const matched = transferSourceItems.value.find(item => item.value === (activeDir.value.monitor_type || ''))
   return matched?.title || t('directory.noTransfer')
 })
 
 const transferTypeLabel = computed(() => {
-  const key = props.directory.transfer_type || ''
+  const key = activeDir.value.transfer_type || ''
   if (!key) return ''
   const fromDict = transferTypeItems.value.find(item => item.value === key)?.title
   return fromDict || TRANSFER_TYPE_LABELS[key] || key
@@ -140,8 +172,8 @@ let isUnmounted = false
 // 调用API查询支持的整理方式
 async function loadTransferTypeItems() {
   const requestSeed = ++transferTypeRequestSeed
-  const targetStorage = props.directory.storage
-  const targetLibraryStorage = props.directory.library_storage
+  const targetStorage = activeDir.value.storage
+  const targetLibraryStorage = activeDir.value.library_storage
   // 参数不全时不查询并清空旧候选列表
   if (!targetLibraryStorage || !targetStorage) {
     transferTypeItems.value = []
@@ -177,23 +209,23 @@ async function loadTransferTypeItems() {
       // 如果整理方式下拉字典不为空，且当前值不在新的transferTypeItems里，则设置整理方式为第一个
       if (
         transferTypeItems.value.length > 0 &&
-        !transferTypeItems.value.find(item => item.value === props.directory.transfer_type)
+        !transferTypeItems.value.find(item => item.value === activeDir.value.transfer_type)
       ) {
         nextTick(() => {
           if (isUnmounted || requestSeed !== transferTypeRequestSeed) return
           if (transferTypeItems.value.length > 0) {
-            props.directory.transfer_type = transferTypeItems.value[0].value
+            activeDir.value.transfer_type = transferTypeItems.value[0].value
           }
         })
       }
       // 如果整理方式下拉字典为空，清空整理方式
       if (transferTypeItems.value.length === 0) {
-        props.directory.transfer_type = ''
+        activeDir.value.transfer_type = ''
       }
     } else {
       // 无可用整理方式，清除已选值
       transferTypeItems.value = []
-      props.directory.transfer_type = ''
+      activeDir.value.transfer_type = ''
     }
   } catch (e) {
     if (isUnmounted || requestSeed !== transferTypeRequestSeed) return
@@ -208,11 +240,11 @@ onUnmounted(() => {
 
 // 整理方式无数据提示
 const computedNoDataText = computed(() => {
-  if (!props.directory.library_storage && !props.directory.storage) {
+  if (!activeDir.value.library_storage && !activeDir.value.storage) {
     return t('directory.pleaseSelectStorage')
-  } else if (!props.directory.library_storage) {
+  } else if (!activeDir.value.library_storage) {
     return t('directory.pleaseSelectLibraryStorage')
-  } else if (!props.directory.storage) {
+  } else if (!activeDir.value.storage) {
     return t('directory.pleaseSelectDownloadStorage')
   } else {
     return t('directory.noSupportedTransferType')
@@ -228,7 +260,7 @@ const overwriteModeItems = computed(() => [
 ])
 
 // 定义触发的自定义事件
-const emit = defineEmits(['close', 'changed', 'update:modelValue'])
+const emit = defineEmits(['close', 'cancel', 'changed', 'update:modelValue'])
 
 // 按钮点击
 function onClose() {
@@ -239,24 +271,57 @@ function toggleCollapsed() {
   isCollapsed.value = !isCollapsed.value
 }
 
+// 取消卡片内编辑：新建草稿直接放弃，已有目录还原本地修改并收起
+function handleCancel() {
+  if (saving.value) return
+  if (props.isNew) {
+    emit('cancel')
+    return
+  }
+  localDraft.value = cloneDeep(props.directory)
+  isCollapsed.value = true
+}
+
+// 直接保存单条目录改动并收起卡片
+async function handleSave() {
+  if (!props.persist || saving.value) return
+  const trimmedName = localDraft.value.name?.trim() ?? ''
+  if (!trimmedName) {
+    $toast.error(t('common.nameRequired'))
+    return
+  }
+  localDraft.value.name = trimmedName
+  saving.value = true
+  try {
+    const nextSnapshot = cloneDeep(localDraft.value)
+    const ok = await props.persist(nextSnapshot, props.directory)
+    if (ok !== false) {
+      localDraft.value = nextSnapshot
+      isCollapsed.value = true
+    }
+  } finally {
+    saving.value = false
+  }
+}
+
 // 根据选中的媒体类型，获取对应的媒体类别
 const getCategories = computed(() => {
   const default_value = [{ title: t('common.all'), value: '' }]
-  if (!props.categories || !props.categories[props.directory?.media_type ?? '']) return default_value
-  return default_value.concat(props.categories[props.directory.media_type ?? ''])
+  if (!props.categories || !props.categories[activeDir.value?.media_type ?? '']) return default_value
+  return default_value.concat(props.categories[activeDir.value.media_type ?? ''])
 })
 
 const showDownloadSubfolderSwitches = computed(
   () =>
-    !props.directory.media_type ||
-    props.directory.media_type === '' ||
-    !props.directory.media_category ||
-    props.directory.media_category === '',
+    !activeDir.value.media_type ||
+    activeDir.value.media_type === '' ||
+    !activeDir.value.media_category ||
+    activeDir.value.media_category === '',
 )
 
 // 监听 资源存储与媒体库储存 变化，重新加载整理方式下拉字典
 watch(
-  [() => props.directory.library_storage, () => props.directory.storage],
+  [() => activeDir.value.library_storage, () => activeDir.value.storage],
   ([newLibraryStorage, newStorage], [oldLibraryStorage, oldStorage]) => {
     if (newLibraryStorage !== oldLibraryStorage || newStorage !== oldStorage) {
       loadTransferTypeItems()
@@ -267,25 +332,25 @@ watch(
 
 // 媒体类别和类型变更非空时，将按类型分类和按类别分类置为false
 watch(
-  [() => props.directory.media_type, () => props.directory.media_category],
+  [() => activeDir.value.media_type, () => activeDir.value.media_category],
   ([newMediaType, newMediaCategory], [oldMediaType, oldMediaCategory]) => {
     if (newMediaType && newMediaType !== oldMediaType) {
-      props.directory.download_type_folder = false
-      props.directory.library_type_folder = false
+      activeDir.value.download_type_folder = false
+      activeDir.value.library_type_folder = false
     }
     if (newMediaCategory && newMediaCategory !== oldMediaCategory) {
-      props.directory.download_category_folder = false
-      props.directory.library_category_folder = false
+      activeDir.value.download_category_folder = false
+      activeDir.value.library_category_folder = false
     }
   },
 )
 
 // 监听monitor_type变化，如果为downloader则设置为本地
 watch(
-  () => props.directory.monitor_type,
+  () => activeDir.value.monitor_type,
   newMonitorType => {
     if (newMonitorType === 'downloader') {
-      props.directory.storage = 'local'
+      activeDir.value.storage = 'local'
     }
   },
 )
@@ -330,10 +395,11 @@ watch(
         </span>
 
         <div class="directory-card__title-group">
-          <span class="directory-card__name" :title="props.directory.name || '未命名目录'">
-            {{ props.directory.name || '未命名目录' }}
+          <span class="directory-card__name" :title="activeDir.name || '未命名目录'">
+            {{ activeDir.name || '未命名目录' }}
           </span>
           <span class="directory-card__scope-chip">{{ mediaScopeLabel }}</span>
+          <span v-if="isCollapsed && hasUnsavedChanges" class="directory-card__unsaved-chip">未保存</span>
         </div>
       </div>
 
@@ -341,12 +407,12 @@ watch(
       <div class="directory-card__pipeline">
         <div
           class="directory-card__endpoint"
-          :class="{ 'is-empty': !props.directory.download_path }"
-          :title="props.directory.download_path || '未配置资源目录'"
+          :class="{ 'is-empty': !activeDir.download_path }"
+          :title="activeDir.download_path || '未配置资源目录'"
         >
           <span v-if="sourceStorageLabel" class="directory-card__storage-tag">{{ sourceStorageLabel }}</span>
           <span class="directory-card__path">
-            {{ props.directory.download_path || '未配置资源目录' }}
+            {{ activeDir.download_path || '未配置资源目录' }}
           </span>
         </div>
 
@@ -354,12 +420,12 @@ watch(
           <VIcon icon="mdi-arrow-right" size="14" class="directory-card__arrow" />
           <div
             class="directory-card__endpoint"
-            :class="{ 'is-empty': !props.directory.library_path }"
-            :title="props.directory.library_path || '未配置媒体库目录'"
+            :class="{ 'is-empty': !activeDir.library_path }"
+            :title="activeDir.library_path || '未配置媒体库目录'"
           >
             <span v-if="libraryStorageLabel" class="directory-card__storage-tag">{{ libraryStorageLabel }}</span>
             <span class="directory-card__path">
-              {{ props.directory.library_path || '未配置媒体库目录' }}
+              {{ activeDir.library_path || '未配置媒体库目录' }}
             </span>
           </div>
         </template>
@@ -411,7 +477,7 @@ watch(
         <!-- 别名编辑行 -->
         <div class="directory-card__alias-bar">
           <VTextField
-            v-model="props.directory.name"
+            v-model="activeDir.name"
             variant="solo-filled"
             flat
             density="compact"
@@ -435,19 +501,19 @@ watch(
             <VRow class="directory-card__form-row">
               <VCol cols="12" sm="6">
                 <VAutocomplete
-                  v-model="props.directory.media_type"
+                  v-model="activeDir.media_type"
                   variant="solo-filled"
                   flat
                   density="compact"
                   hide-details="auto"
                   :items="typeItems"
                   :label="t('directory.mediaType')"
-                  @update:modelValue="props.directory.media_category = ''"
+                  @update:modelValue="activeDir.media_category = ''"
                 />
               </VCol>
               <VCol cols="12" sm="6">
                 <VAutocomplete
-                  v-model="props.directory.media_category"
+                  v-model="activeDir.media_category"
                   variant="solo-filled"
                   flat
                   density="compact"
@@ -458,7 +524,7 @@ watch(
               </VCol>
               <VCol cols="12" sm="4">
                 <VAutocomplete
-                  v-model="props.directory.storage"
+                  v-model="activeDir.storage"
                   variant="solo-filled"
                   flat
                   density="compact"
@@ -469,8 +535,8 @@ watch(
               </VCol>
               <VCol cols="12" sm="8">
                 <VPathField
-                  v-model="props.directory.download_path"
-                  :storage="props.directory.storage"
+                  v-model="activeDir.download_path"
+                  :storage="activeDir.storage"
                   variant="solo-filled"
                   flat
                   density="compact"
@@ -482,8 +548,8 @@ watch(
 
             <div v-if="showDownloadSubfolderSwitches" class="directory-card__switch-box mt-3">
               <VSwitch
-                v-if="!props.directory.media_type || props.directory.media_type === ''"
-                v-model="props.directory.download_type_folder"
+                v-if="!activeDir.media_type || activeDir.media_type === ''"
+                v-model="activeDir.download_type_folder"
                 :label="t('directory.sortByType')"
                 color="primary"
                 density="compact"
@@ -491,8 +557,8 @@ watch(
                 inset
               />
               <VSwitch
-                v-if="!props.directory.media_category || props.directory.media_category === ''"
-                v-model="props.directory.download_category_folder"
+                v-if="!activeDir.media_category || activeDir.media_category === ''"
+                v-model="activeDir.download_category_folder"
                 :label="t('directory.sortByCategory')"
                 color="primary"
                 density="compact"
@@ -510,9 +576,9 @@ watch(
             </div>
 
             <VRow class="directory-card__form-row">
-              <VCol cols="12" :sm="props.directory.monitor_type === 'monitor' ? 6 : 12">
+              <VCol cols="12" :sm="activeDir.monitor_type === 'monitor' ? 6 : 12">
                 <VSelect
-                  v-model="props.directory.monitor_type"
+                  v-model="activeDir.monitor_type"
                   variant="solo-filled"
                   flat
                   density="compact"
@@ -521,9 +587,9 @@ watch(
                   :label="t('directory.autoTransfer')"
                 />
               </VCol>
-              <VCol v-if="props.directory.monitor_type === 'monitor'" cols="12" sm="6">
+              <VCol v-if="activeDir.monitor_type === 'monitor'" cols="12" sm="6">
                 <VSelect
-                  v-model="props.directory.monitor_mode"
+                  v-model="activeDir.monitor_mode"
                   variant="solo-filled"
                   flat
                   density="compact"
@@ -533,10 +599,10 @@ watch(
                 />
               </VCol>
 
-              <template v-if="props.directory.monitor_type">
+              <template v-if="activeDir.monitor_type">
                 <VCol cols="12" sm="4">
                   <VAutocomplete
-                    v-model="props.directory.library_storage"
+                    v-model="activeDir.library_storage"
                     variant="solo-filled"
                     flat
                     density="compact"
@@ -547,8 +613,8 @@ watch(
                 </VCol>
                 <VCol cols="12" sm="8">
                   <VPathField
-                    v-model="props.directory.library_path"
-                    :storage="props.directory.library_storage"
+                    v-model="activeDir.library_path"
+                    :storage="activeDir.library_storage"
                     variant="solo-filled"
                     flat
                     density="compact"
@@ -558,7 +624,7 @@ watch(
                 </VCol>
                 <VCol cols="12" sm="6">
                   <VSelect
-                    v-model="props.directory.transfer_type"
+                    v-model="activeDir.transfer_type"
                     variant="solo-filled"
                     flat
                     density="compact"
@@ -570,7 +636,7 @@ watch(
                 </VCol>
                 <VCol cols="12" sm="6">
                   <VSelect
-                    v-model="props.directory.overwrite_mode"
+                    v-model="activeDir.overwrite_mode"
                     variant="solo-filled"
                     flat
                     density="compact"
@@ -582,10 +648,10 @@ watch(
               </template>
             </VRow>
 
-            <div v-if="props.directory.monitor_type" class="directory-card__switch-box mt-3">
+            <div v-if="activeDir.monitor_type" class="directory-card__switch-box mt-3">
               <VSwitch
-                v-if="!props.directory.media_type || props.directory.media_type === ''"
-                v-model="props.directory.library_type_folder"
+                v-if="!activeDir.media_type || activeDir.media_type === ''"
+                v-model="activeDir.library_type_folder"
                 :label="t('directory.sortByType')"
                 color="primary"
                 density="compact"
@@ -593,8 +659,8 @@ watch(
                 inset
               />
               <VSwitch
-                v-if="!props.directory.media_category || props.directory.media_category === ''"
-                v-model="props.directory.library_category_folder"
+                v-if="!activeDir.media_category || activeDir.media_category === ''"
+                v-model="activeDir.library_category_folder"
                 :label="t('directory.sortByCategory')"
                 color="primary"
                 density="compact"
@@ -602,7 +668,7 @@ watch(
                 inset
               />
               <VSwitch
-                v-model="props.directory.renaming"
+                v-model="activeDir.renaming"
                 :label="t('directory.smartRename')"
                 color="primary"
                 density="compact"
@@ -610,7 +676,7 @@ watch(
                 inset
               />
               <VSwitch
-                v-model="props.directory.scraping"
+                v-model="activeDir.scraping"
                 :label="t('directory.scrapingMetadata')"
                 color="primary"
                 density="compact"
@@ -618,7 +684,7 @@ watch(
                 inset
               />
               <VSwitch
-                v-model="props.directory.notify"
+                v-model="activeDir.notify"
                 :label="t('directory.sendNotification')"
                 color="primary"
                 density="compact"
@@ -632,6 +698,24 @@ watch(
               <span>当前仅作下载目录使用，不会自动整理入库</span>
             </div>
           </div>
+        </div>
+
+        <div v-if="props.persist" class="directory-card__editor-actions">
+          <VBtn color="default" variant="text" size="small" :disabled="saving" @click="handleCancel">
+            {{ t('common.cancel') }}
+          </VBtn>
+          <VBtn
+            color="primary"
+            variant="flat"
+            size="small"
+            rounded="lg"
+            class="px-4"
+            :loading="saving"
+            :disabled="saving"
+            @click="handleSave"
+          >
+            {{ t('common.save') }}
+          </VBtn>
         </div>
       </VForm>
     </VCardText>
@@ -781,6 +865,19 @@ watch(
   border-radius: 5px;
   background: rgba(var(--v-theme-on-surface), 0.07);
   color: rgba(var(--v-theme-on-surface), 0.74);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  padding-block: 2px;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+.directory-card__unsaved-chip {
+  flex-shrink: 0;
+  border-radius: 5px;
+  background: rgba(var(--v-theme-warning), 0.14);
+  color: rgb(var(--v-theme-warning));
   font-size: 11px;
   font-weight: 500;
   line-height: 1.3;
@@ -995,6 +1092,16 @@ watch(
 .directory-card__no-transfer-note {
   align-items: center;
   margin-block-start: 12px;
+}
+
+.directory-card__editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-block-start: 12px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--mp-hairline);
 }
 
 /* ===== 响应式自适应 ===== */

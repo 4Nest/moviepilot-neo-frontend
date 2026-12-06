@@ -52,10 +52,33 @@ function parseDialogWidthLimit(value: unknown, viewportWidth: number) {
 }
 
 /**
- * 根据 maxWidth 与 width 的有效上限，收窄 fullscreen 的生效宽度。
+ * 判断弹窗是否声明了显式宽度约束（用于区分响应式业务弹窗与工作流编排等整屏画布）。
  */
-function resolveFullscreen(fullscreen: unknown, maxWidth: unknown, width: unknown, viewportWidth: number) {
+function hasExplicitWidthConstraint(maxWidth: unknown, width: unknown) {
+  return [maxWidth, width].some(
+    value =>
+      (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.trim().length > 0),
+  )
+}
+
+/**
+ * 决策最终是否启用全屏模式：
+ * - 无宽度约束的整屏画布弹窗（如工作流编排器）始终保持全屏；
+ * - 有宽度约束的响应式弹窗仅在原生 App 壳层下启用全屏以交由系统 Sheet 接管，
+ *   普通移动浏览器 / PWA 统一改为四周留白的浮动卡片。
+ */
+function resolveFullscreen(
+  fullscreen: unknown,
+  maxWidth: unknown,
+  width: unknown,
+  viewportWidth: number,
+  allowResponsiveFullscreen: boolean,
+) {
   if (!isFullscreenRequested(fullscreen)) return false
+
+  if (!hasExplicitWidthConstraint(maxWidth, width)) return true
+
+  if (!allowResponsiveFullscreen) return false
 
   const widthLimits = [maxWidth, width]
     .map(value => parseDialogWidthLimit(value, viewportWidth))
@@ -70,14 +93,20 @@ export default defineComponent({
   name: 'AppDialog',
   inheritAttrs: false,
   /**
-   * 渲染项目统一弹窗，并在宽度上限小于移动全屏断点时收窄 fullscreen 条件。
+   * 渲染项目统一弹窗：普通移动网页以留白浮动卡片呈现，原生壳层与无宽度上限的整屏画布维持全屏。
    */
   setup(_, { attrs, slots }) {
     const display = useDisplay()
 
     return () => {
       const maxWidth = attrs.maxWidth ?? attrs['max-width']
-      const resolvedFullscreen = resolveFullscreen(attrs.fullscreen, maxWidth, attrs.width, display.width.value)
+      const resolvedFullscreen = resolveFullscreen(
+        attrs.fullscreen,
+        maxWidth,
+        attrs.width,
+        display.width.value,
+        nativeChromeActive.value,
+      )
 
       const nativeSheet = nativeChromeActive.value && window.MoviePilotNative?.sheetsVersion === 1
       return h(

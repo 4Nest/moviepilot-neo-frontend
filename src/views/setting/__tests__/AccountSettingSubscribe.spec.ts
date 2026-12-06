@@ -87,12 +87,13 @@ describe('AccountSettingSubscribe', () => {
     consoleLog.mockRestore()
   })
 
-  it('filters inactive/removed sites from selectedRssSites and surfaces backend save errors', async () => {
+  it('filters inactive/removed sites from selectedRssSites, auto-saves on toggle, and surfaces backend save errors', async () => {
     mocks.apiGet.mockImplementation((url: string) => {
       if (url === 'site/') {
         return Promise.resolve([
           { id: 1, name: '启用站', is_active: true },
           { id: 2, name: '停用站', is_active: false },
+          { id: 3, name: '新启用站', is_active: true },
         ])
       }
       if (url === 'system/setting/RssSites') {
@@ -108,12 +109,14 @@ describe('AccountSettingSubscribe', () => {
 
     await renderWithProviders(AccountSettingSubscribe)
 
-    // 停用/移除站点已被过滤，计数显示 1 / 1 而非 3 / 1
-    expect(await screen.findByText('已选 1 / 1')).toBeInTheDocument()
-
+    // 停用/移除站点已被过滤，计数显示 1 / 2 而非 3 / 2；且 RSS 站点卡片无冗余保存按钮
+    expect(await screen.findByText('已选 1 / 2')).toBeInTheDocument()
     const saveButtons = screen.getAllByRole('button', { name: '保存' })
-    await fireEvent.click(saveButtons[1])
-    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/RssSites', [1]))
+    expect(saveButtons).toHaveLength(1)
+
+    // 点选新站点立即自动落库并携带清洗后的启用站点列表
+    await fireEvent.click(screen.getByRole('button', { name: '新启用站' }))
+    await waitFor(() => expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/RssSites', [1, 3]))
 
     await fireEvent.click(saveButtons[0])
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('环境变量写入受限'))
@@ -156,10 +159,10 @@ describe('AccountSettingSubscribe', () => {
     }
   })
 
-  it('disables saving when SubscribeFilterRuleGroups or RssSites fails to load to prevent empty overwrites', async () => {
+  it('disables saving and RSS site toggles when SubscribeFilterRuleGroups or RssSites fails to load to prevent empty overwrites', async () => {
     const consoleLog = vi.spyOn(console, 'log').mockImplementation(() => {})
     mocks.apiGet.mockImplementation((url: string) => {
-      if (url === 'site/') return Promise.resolve([])
+      if (url === 'site/') return Promise.resolve([{ id: 1, name: '启用站', is_active: true }])
       if (url === 'system/setting/SubscribeFilterRuleGroups') return Promise.reject(new Error('rule load failed'))
       if (url === 'system/setting/RssSites') return Promise.reject(new Error('rss sites failed'))
       if (url === 'system/env') return Promise.resolve({ success: true, data: {} })
@@ -172,10 +175,15 @@ describe('AccountSettingSubscribe', () => {
       await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/RssSites'))
 
       const saveButtons = screen.getAllByRole('button', { name: '保存' })
+      expect(saveButtons).toHaveLength(1)
       expect(saveButtons[0]).toBeDisabled()
-      expect(saveButtons[1]).toBeDisabled()
       await fireEvent.click(saveButtons[0])
-      await fireEvent.click(saveButtons[1])
+
+      const siteBtn = await screen.findByRole('button', { name: '启用站' })
+      expect(siteBtn).toBeDisabled()
+      expect(screen.getByRole('button', { name: '全选' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: '清空' })).toBeDisabled()
+      await fireEvent.click(siteBtn)
       expect(mocks.apiPost).not.toHaveBeenCalled()
     } finally {
       consoleLog.mockRestore()

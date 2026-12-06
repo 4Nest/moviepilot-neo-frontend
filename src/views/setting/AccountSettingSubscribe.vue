@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import { useToast } from 'vue-toastification'
 import api, { getApiErrorMessage } from '@/api'
+import { useAutoSaveQueue } from '@/composables/useAutoSaveQueue'
 import { useI18n } from '@/composables/useChineseText'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { invalidateSubscribeFormOptionsCache, useSubscribeFormOptions } from '@/composables/useSubscribeFormOptions'
@@ -39,7 +40,35 @@ const selectedBestVersionRuleGroup = ref<string[]>([])
 
 // 各卡片独立的保存加载锁
 const savingSubscribeSetting = ref(false)
-const savingRssSites = ref(false)
+
+// RSS 订阅站点即时串行保存器，点选/全选/清空立即落库、失败自动回滚
+const rssSitesAutoSave = useAutoSaveQueue<number[]>({
+  getSnapshot: () => {
+    sanitizeSelectedRssSites()
+    return Array.isArray(selectedRssSites.value) ? selectedRssSites.value : []
+  },
+  applySnapshot: snapshot => {
+    selectedRssSites.value = snapshot
+  },
+  persist: async snapshot => {
+    try {
+      const result1: { [key: string]: any } = await api.post('system/setting/RssSites', snapshot)
+      if (result1?.success) return true
+      $toast.error(result1?.message || t('setting.subscribe.saveFailed'))
+      return false
+    } catch (error) {
+      console.log(error)
+      $toast.error(getApiErrorMessage(error) || t('setting.subscribe.saveFailed'))
+      return false
+    }
+  },
+  onSaved: () => {
+    markSubscribeClean()
+    invalidateSubscribeFormOptionsCache('sites')
+    void autoFillSettingRef.value?.loadOptions?.()
+  },
+})
+const savingRssSites = rssSitesAutoSave.saving
 
 // 加载状态守卫：基础系统设置、规则组或订阅站点未成功加载时禁止保存，防止用默认假值或空数组覆盖配置
 const systemSettingsLoaded = ref(false)
@@ -118,6 +147,9 @@ function sanitizeSelectedRssSites() {
 async function querySites() {
   await loadSites({ source: 'all', force: true })
   sanitizeSelectedRssSites()
+  if (rssSitesLoaded.value) {
+    rssSitesAutoSave.syncCommitted(selectedRssSites.value)
+  }
 }
 
 // 加载规则组
@@ -134,6 +166,7 @@ async function querySelectedRssSites() {
       selectedRssSites.value = Array.isArray(result.data?.value) ? result.data.value : []
       sanitizeSelectedRssSites()
       rssSitesLoaded.value = true
+      rssSitesAutoSave.syncCommitted(selectedRssSites.value)
     } else {
       rssSitesLoaded.value = false
     }
@@ -143,42 +176,31 @@ async function querySelectedRssSites() {
   }
 }
 
-// 切换单个订阅站点的勾选态
+// 切换单个订阅站点的勾选态并立即落库
 function toggleRssSite(siteId: number) {
+  if (!rssSitesLoaded.value) return
   if (selectedRssSites.value.includes(siteId)) {
     selectedRssSites.value = selectedRssSites.value.filter(id => id !== siteId)
   } else {
     selectedRssSites.value = [...selectedRssSites.value, siteId]
   }
+  void rssSitesAutoSave.enqueue()
 }
 
-// 保存用户选中的订阅站点
-async function saveSelectedRssSites() {
-  if (savingRssSites.value) return
-  if (!rssSitesLoaded.value) {
-    $toast.error('订阅站点配置尚未加载成功，请刷新后重试')
-    return
-  }
-  savingRssSites.value = true
-  try {
-    sanitizeSelectedRssSites()
-    const rssSitesPayload = Array.isArray(selectedRssSites.value) ? selectedRssSites.value : []
-    const result1: { [key: string]: any } = await api.post('system/setting/RssSites', rssSitesPayload)
+// 全选订阅站点并立即落库
+function selectAllRssSites() {
+  if (!rssSitesLoaded.value) return
+  const next = allSites.value.map(s => s.id)
+  if (next.length === selectedRssSites.value.length && next.every(id => selectedRssSites.value.includes(id))) return
+  selectedRssSites.value = next
+  void rssSitesAutoSave.enqueue()
+}
 
-    if (result1?.success) {
-      markSubscribeClean()
-      $toast.success(t('setting.subscribe.saveSuccess'))
-      invalidateSubscribeFormOptionsCache('sites')
-      void autoFillSettingRef.value?.loadOptions?.()
-    } else {
-      $toast.error(result1?.message || t('setting.subscribe.saveFailed'))
-    }
-  } catch (error) {
-    console.log(error)
-    $toast.error(getApiErrorMessage(error) || t('setting.subscribe.saveFailed'))
-  } finally {
-    savingRssSites.value = false
-  }
+// 清空订阅站点并立即落库
+function clearRssSites() {
+  if (!rssSitesLoaded.value || selectedRssSites.value.length === 0) return
+  selectedRssSites.value = []
+  void rssSitesAutoSave.enqueue()
 }
 
 // 加载系统设置
@@ -340,6 +362,27 @@ useSilentSettingRefresh(
         </template>
         <VCardTitle>{{ t('setting.subscribe.basicSettings') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.subscribe.basicSettingsDesc') }}</VCardSubtitle>
+        <template #append>
+          <VBtn
+            type="button"
+            size="small"
+            color="primary"
+            variant="tonal"
+            rounded="lg"
+            prepend-icon="mdi-content-save-outline"
+            :loading="savingSubscribeSetting"
+            :disabled="
+              savingSubscribeSetting ||
+              !systemSettingsLoaded ||
+              !subscribeRulesLoaded ||
+              Boolean(systemSettingsLoadError)
+            "
+            class="px-4 text-no-wrap"
+            @click="saveSubscribeSetting"
+          >
+            {{ t('common.save') }}
+          </VBtn>
+        </template>
       </VCardItem>
       <VCardText>
         <VAlert
@@ -358,7 +401,7 @@ useSilentSettingRefresh(
           data-lpignore="true"
           data-bwignore="true"
           data-form-type="other"
-          @submit.prevent="() => {}"
+          @submit.prevent="saveSubscribeSetting"
         >
           <VRow>
             <VCol cols="12" md="6">
@@ -470,28 +513,6 @@ useSilentSettingRefresh(
             </VCol>
           </VRow>
         </VForm>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="flat"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingSubscribeSetting"
-            :disabled="
-              savingSubscribeSetting ||
-              !systemSettingsLoaded ||
-              !subscribeRulesLoaded ||
-              Boolean(systemSettingsLoadError)
-            "
-            class="px-4"
-            @click="saveSubscribeSetting"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -506,11 +527,14 @@ useSilentSettingRefresh(
         <VCardSubtitle>{{ t('setting.subscribe.subscribeSitesDesc') }}</VCardSubtitle>
         <template v-if="allSites.length > 0" #append>
           <div class="d-flex flex-wrap align-center justify-end gap-2">
+            <span v-if="savingRssSites" class="text-caption text-medium-emphasis">{{ t('common.saving') }}...</span>
             <span class="mp-count-pill">已选 {{ selectedRssSites.length }} / {{ allSites.length }}</span>
-            <button type="button" class="mp-inline-action" @click="selectedRssSites = allSites.map(s => s.id)">
+            <button type="button" class="mp-inline-action" :disabled="!rssSitesLoaded" @click="selectAllRssSites">
               全选
             </button>
-            <button type="button" class="mp-inline-action" @click="selectedRssSites = []">清空</button>
+            <button type="button" class="mp-inline-action" :disabled="!rssSitesLoaded" @click="clearRssSites">
+              清空
+            </button>
           </div>
         </template>
       </VCardItem>
@@ -528,6 +552,7 @@ useSilentSettingRefresh(
             class="mp-selectable-tile mp-site-tile"
             :class="{ 'is-selected': selectedRssSites.includes(site.id) }"
             :aria-pressed="selectedRssSites.includes(site.id)"
+            :disabled="!rssSitesLoaded"
             @click="toggleRssSite(site.id)"
           >
             <VIcon v-if="selectedRssSites.includes(site.id)" icon="mdi-check" size="14" class="mp-site-tile__check" />
@@ -538,23 +563,6 @@ useSilentSettingRefresh(
           <VIcon icon="mdi-access-point-network-off" size="16" class="mp-empty-hint__icon" />
           <span>暂无可用站点，请先在「站点管理」中添加并启用站点</span>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingRssSites"
-            :disabled="savingRssSites || !rssSitesLoaded"
-            class="px-4"
-            @click="saveSelectedRssSites"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 

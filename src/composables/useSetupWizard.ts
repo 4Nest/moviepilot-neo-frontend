@@ -63,7 +63,7 @@ export interface WizardData {
     type: NotificationChannelType | ''
     name: string
     enabled: boolean
-    config: Record<string, string | undefined>
+    config: NotificationConf['config']
     switchs: NotificationScene[]
   }
   preferences: {

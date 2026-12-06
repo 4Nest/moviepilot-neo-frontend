@@ -29,6 +29,11 @@ const props = defineProps({
   },
   // 自定义规则列表
   custom_rules: Array as PropType<CustomRule[]>,
+  // 异步直存回调，透传给配置弹窗直接落库
+  persist: {
+    type: Function as PropType<(group: FilterRuleGroup, oldName: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义触发的自定义事件
@@ -51,6 +56,7 @@ function openGroupInfoDialog() {
       groups: props.groups,
       categories: props.categories,
       custom_rules: props.custom_rules,
+      persist: props.persist,
     },
     {
       change: (...args: unknown[]) => emit('change', ...args),

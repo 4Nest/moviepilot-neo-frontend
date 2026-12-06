@@ -27,6 +27,11 @@ const props = defineProps({
     type: Array as PropType<NotificationConf[]>,
     required: true,
   },
+  // 异步直存回调：提供时弹窗内直接持久化，成功后再关闭弹窗，失败保持打开不丢失输入
+  persist: {
+    type: Function as PropType<(notification: NotificationConf, oldName: string) => Promise<boolean> | boolean>,
+    default: undefined,
+  },
 })
 
 // 定义触发的自定义事件
@@ -35,6 +40,7 @@ const emit = defineEmits(['update:modelValue', 'close', 'change', 'done'])
 // 提示框
 const $toast = useToast()
 const testing = ref(false)
+const saving = ref(false)
 
 /** 提取后端校验或发送失败原因。 */
 function getErrorMessage(error: unknown): string {
@@ -44,6 +50,7 @@ function getErrorMessage(error: unknown): string {
 /** 使用弹窗内尚未保存的配置发送真实测试消息。 */
 async function testNotification() {
   ensureWechatConfigDefaults(notificationInfo.value)
+  ensureTelegramConfigDefaults(notificationInfo.value)
   testing.value = true
   try {
     const result = (await api.post('system/notification/test', notificationInfo.value)) as ApiResponse
@@ -147,27 +154,67 @@ const isWechatBotMode = computed({
   },
 })
 
+/** 补齐 Telegram 通知的默认配置（默认启用官方 Rich Message）。 */
+function ensureTelegramConfigDefaults(notification: NotificationConf) {
+  if (notification.type !== 'telegram') {
+    return
+  }
+  if (!notification.config) {
+    notification.config = {}
+  }
+  if (notification.config.TELEGRAM_RICH_MESSAGE === undefined) {
+    notification.config.TELEGRAM_RICH_MESSAGE = true
+  }
+}
+
+const isTelegramRichMessage = computed({
+  get: () => notificationInfo.value.config?.TELEGRAM_RICH_MESSAGE !== false,
+  set: value => {
+    if (!notificationInfo.value.config) {
+      notificationInfo.value.config = {}
+    }
+    notificationInfo.value.config.TELEGRAM_RICH_MESSAGE = Boolean(value)
+  },
+})
+
 /** 初始化通知渠道编辑数据。 */
 function openNotificationInfoDialog() {
   notificationInfo.value = cloneDeep(props.notification)
   appPushManualPanel.value = notificationInfo.value.config?.PUSH_RELAY_KEY ? 'manual' : undefined
   ensureWechatConfigDefaults(notificationInfo.value)
+  ensureTelegramConfigDefaults(notificationInfo.value)
   notificationInfoDialog.value = true
 }
 
 /** 保存通知渠道编辑结果并通知父级刷新。 */
-function saveNotificationInfo() {
+async function saveNotificationInfo() {
+  if (saving.value) return
   // 为空不保存，跳出警告框
-  if (!notificationInfo.value.name) {
+  if (!notificationInfo.value.name?.trim()) {
     $toast.error(t('notification.name') + t('common.required'))
     return
   }
+  notificationInfo.value.name = notificationInfo.value.name.trim()
   // 重名判断
   if (props.notifications.some(item => item.name === notificationInfo.value.name && item !== props.notification)) {
     $toast.error(t('notification.channel') + `【${notificationInfo.value.name}】` + t('common.exists'))
     return
   }
   ensureWechatConfigDefaults(notificationInfo.value)
+  ensureTelegramConfigDefaults(notificationInfo.value)
+  if (props.persist) {
+    saving.value = true
+    try {
+      const ok = await props.persist(cloneDeep(notificationInfo.value), props.notification.name)
+      if (ok !== false) {
+        notificationInfoDialog.value = false
+        emit('done')
+      }
+    } finally {
+      saving.value = false
+    }
+    return
+  }
   notificationInfoDialog.value = false
   emit('change', notificationInfo.value, props.notification.name)
   emit('done')
@@ -194,7 +241,7 @@ onMounted(() => {
         <VCardTitle>{{ t('common.config') }}</VCardTitle>
         <VCardSubtitle>{{ props.notification.name }}</VCardSubtitle>
       </VCardItem>
-      <VDialogCloseBtn v-model="notificationInfoDialog" />
+      <VDialogCloseBtn v-model="notificationInfoDialog" :disabled="saving" />
       <hr class="mp-hairline" />
       <VCardText class="mp-dialog-body">
         <VForm class="mp-form-sections">
@@ -355,59 +402,77 @@ onMounted(() => {
             </section>
           </template>
 
-          <section v-else-if="notificationInfo.type == 'telegram'" class="mp-form-section">
-            <VRow class="mp-form-grid">
-              <VCol cols="12" sm="6">
-                <VTextField
-                  v-model="notificationInfo.name"
-                  :label="t('notification.name')"
-                  prepend-inner-icon="mdi-label"
-                />
-              </VCol>
-              <VCol cols="12" sm="6">
-                <VTextField
-                  v-model="notificationInfo.config.TELEGRAM_TOKEN"
-                  type="password"
-                  :label="t('notification.telegram.token')"
-                  :hint="t('notification.telegram.tokenHint')"
-                  prepend-inner-icon="mdi-key"
-                />
-              </VCol>
-              <VCol cols="12" sm="6">
-                <VTextField
-                  v-model="notificationInfo.config.TELEGRAM_CHAT_ID"
-                  :label="t('notification.telegram.chatId')"
-                  :hint="t('notification.telegram.chatIdHint')"
-                  prepend-inner-icon="mdi-chat"
-                />
-              </VCol>
-              <VCol cols="12" sm="6">
-                <VTextField
-                  v-model="notificationInfo.config.TELEGRAM_USERS"
-                  :label="t('notification.telegram.users')"
-                  :placeholder="t('notification.telegram.usersPlaceholder')"
-                  :hint="t('notification.telegram.usersHint')"
-                  prepend-inner-icon="mdi-account-group"
-                />
-              </VCol>
-              <VCol cols="12" sm="6">
-                <VTextField
-                  v-model="notificationInfo.config.TELEGRAM_ADMINS"
-                  :label="t('notification.telegram.admins')"
-                  :placeholder="t('notification.telegram.adminsPlaceholder')"
-                  prepend-inner-icon="mdi-account-supervisor"
-                />
-              </VCol>
-              <VCol cols="12" sm="6">
-                <VTextField
-                  v-model="notificationInfo.config.API_URL"
-                  :label="t('notification.telegram.apiUrl')"
-                  :placeholder="t('notification.telegram.apiUrlPlaceholder')"
-                  prepend-inner-icon="mdi-web"
-                />
-              </VCol>
-            </VRow>
-          </section>
+          <template v-else-if="notificationInfo.type == 'telegram'">
+            <section class="mp-form-section">
+              <div class="mp-well mp-channel-toggle-well">
+                <div class="mp-setting-row" :title="t('notification.telegram.richMessageHint')">
+                  <VSwitch
+                    v-model="isTelegramRichMessage"
+                    :label="t('notification.telegram.richMessage')"
+                    hide-details
+                    color="primary"
+                    inset
+                    density="compact"
+                  />
+                </div>
+                <p class="mp-toggle-hint">{{ t('notification.telegram.richMessageHint') }}</p>
+              </div>
+            </section>
+
+            <section class="mp-form-section">
+              <VRow class="mp-form-grid">
+                <VCol cols="12" sm="6">
+                  <VTextField
+                    v-model="notificationInfo.name"
+                    :label="t('notification.name')"
+                    prepend-inner-icon="mdi-label"
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <VTextField
+                    v-model="notificationInfo.config.TELEGRAM_TOKEN"
+                    type="password"
+                    :label="t('notification.telegram.token')"
+                    :hint="t('notification.telegram.tokenHint')"
+                    prepend-inner-icon="mdi-key"
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <VTextField
+                    v-model="notificationInfo.config.TELEGRAM_CHAT_ID"
+                    :label="t('notification.telegram.chatId')"
+                    :hint="t('notification.telegram.chatIdHint')"
+                    prepend-inner-icon="mdi-chat"
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <VTextField
+                    v-model="notificationInfo.config.TELEGRAM_USERS"
+                    :label="t('notification.telegram.users')"
+                    :placeholder="t('notification.telegram.usersPlaceholder')"
+                    :hint="t('notification.telegram.usersHint')"
+                    prepend-inner-icon="mdi-account-group"
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <VTextField
+                    v-model="notificationInfo.config.TELEGRAM_ADMINS"
+                    :label="t('notification.telegram.admins')"
+                    :placeholder="t('notification.telegram.adminsPlaceholder')"
+                    prepend-inner-icon="mdi-account-supervisor"
+                  />
+                </VCol>
+                <VCol cols="12" sm="6">
+                  <VTextField
+                    v-model="notificationInfo.config.API_URL"
+                    :label="t('notification.telegram.apiUrl')"
+                    :placeholder="t('notification.telegram.apiUrlPlaceholder')"
+                    prepend-inner-icon="mdi-web"
+                  />
+                </VCol>
+              </VRow>
+            </section>
+          </template>
 
           <section v-else-if="notificationInfo.type == 'apppush'" class="mp-form-section">
             <VRow class="mp-form-grid">
@@ -478,11 +543,19 @@ onMounted(() => {
           {{ t('setting.notification.sendTest') }}
         </VBtn>
         <VSpacer />
-        <VBtn color="default" variant="text" size="small" @click="notificationInfoDialog = false">
+        <VBtn color="default" variant="text" size="small" :disabled="saving" @click="notificationInfoDialog = false">
           {{ t('common.cancel') }}
         </VBtn>
-        <VBtn color="primary" variant="flat" size="small" class="px-4" @click="saveNotificationInfo">
-          {{ t('common.confirm') }}
+        <VBtn
+          color="primary"
+          variant="flat"
+          size="small"
+          class="px-4"
+          :loading="saving"
+          :disabled="saving"
+          @click="saveNotificationInfo"
+        >
+          {{ t('common.save') }}
         </VBtn>
       </VCardActions>
     </VCard>
@@ -523,6 +596,13 @@ onMounted(() => {
 
 .mp-channel-toggle-well {
   padding: 10px 14px;
+}
+
+.mp-toggle-hint {
+  margin: 4px 0 0;
+  color: rgba(var(--v-theme-on-surface), 0.62);
+  font-size: 0.78rem;
+  line-height: 1.45;
 }
 
 .mp-expansion-panel {

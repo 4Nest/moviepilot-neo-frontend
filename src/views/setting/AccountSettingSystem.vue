@@ -1,5 +1,6 @@
 <!-- eslint-disable sonarjs/no-duplicate-string -->
 <script lang="ts" setup>
+import { cloneDeep } from 'lodash-es'
 import { useToast } from 'vue-toastification'
 import api, { getApiErrorMessage } from '@/api'
 
@@ -12,6 +13,7 @@ import { downloaderOptions, mediaServerOptions } from '@/api/constants'
 import { useGlobalSettingsStore } from '@/stores'
 import { useDisplay } from 'vuetify'
 
+import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { syncStableList } from '@/utils/stableListSync'
 
@@ -28,8 +30,10 @@ const props = defineProps({
   },
 })
 
-// 下载器/媒体服务器排序按需加载，降低系统设置页入口解析量。
+// 下载器/媒体服务器排序与新建弹窗按需加载，降低系统设置页入口解析量。
 const Draggable = defineAsyncComponent(() => import('vuedraggable').then(module => module.default))
+const DownloaderInfoDialog = defineAsyncComponent(() => import('@/components/dialog/DownloaderInfoDialog.vue'))
+const MediaServerInfoDialog = defineAsyncComponent(() => import('@/components/dialog/MediaServerInfoDialog.vue'))
 
 // 系统设置项
 const SystemSettings = ref<any>({
@@ -165,8 +169,9 @@ const scrapingPolicyOptions = computed(() => [
 // 是否发送请求的总开关
 const isRequest = ref(true)
 
-// 选中的媒体服务器
+// 选中的媒体服务器与已落库基线（用于删除/排序失败回滚）
 const mediaServers = ref<MediaServerConf[]>([])
+const committedMediaServers = ref<MediaServerConf[]>([])
 
 // 为媒体服务器和下载器提供不随改名漂移的稳定渲染键，弹窗保存替换对象时继承键以防组件卸载重挂载
 const mediaServerKeys = new WeakMap<MediaServerConf, string>()
@@ -183,8 +188,9 @@ function getMediaServerKey(server: MediaServerConf): string {
 // 旧版全局媒体服务器同步间隔，仅用于未单独设置时的默认值提示
 const legacyMediaServerSyncInterval = ref<number | null>(null)
 
-// 下载器
+// 下载器与已落库基线（用于删除/排序失败回滚）
 const downloaders = ref<DownloaderConf[]>([])
+const committedDownloaders = ref<DownloaderConf[]>([])
 
 const downloaderKeys = new WeakMap<DownloaderConf, string>()
 let downloaderKeySeed = 0
@@ -376,57 +382,87 @@ async function loadDownloaderSetting() {
       keyMap: downloaderKeys,
       getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
     })
+    committedDownloaders.value = cloneDeep(downloaders.value)
   } catch (error) {
     console.log(error)
   }
 }
 
-// 调用API保存下载器设置
-async function saveDownloaderSetting() {
-  if (savingDownloaders.value) return
+// 持久化下载器列表（新增/编辑/删除/拖拽排序均直接落库，不再需要点击外层二次保存）
+async function persistDownloaders(
+  nextList: DownloaderConf[],
+  options: { targetIndex?: number; changed?: DownloaderConf } = {},
+): Promise<boolean> {
+  if (savingDownloaders.value) return false
   savingDownloaders.value = true
   try {
-    // 提取启用的下载器
-    const enabledDownloaders = downloaders.value.filter(item => item.enabled)
-    // 有启动的下载器时
-    if (enabledDownloaders.length > 0) {
-      downloaders.value = handleDefaultDownloaders(enabledDownloaders, downloaders.value)
+    let normalizedList = nextList.map(item => {
+      const prevKey = getDownloaderKey(item)
+      const cloned = cloneDeep(item)
+      downloaderKeys.set(cloned, prevKey)
+      return cloned
+    })
+    let replacedDefault = false
+    let replacedBtDefault = false
+    if (options.changed && options.targetIndex !== undefined) {
+      if (options.changed.default) {
+        normalizedList = normalizedList.map((item, idx) => {
+          if (idx !== options.targetIndex && item.default) {
+            replacedDefault = true
+            const prevKey = getDownloaderKey(item)
+            const updated = { ...item, default: false }
+            downloaderKeys.set(updated, prevKey)
+            return updated
+          }
+          return item
+        })
+      }
+      if (options.changed.bt_default) {
+        normalizedList = normalizedList.map((item, idx) => {
+          if (idx !== options.targetIndex && item.bt_default) {
+            replacedBtDefault = true
+            const prevKey = getDownloaderKey(item)
+            const updated = { ...item, bt_default: false }
+            downloaderKeys.set(updated, prevKey)
+            return updated
+          }
+          return item
+        })
+      }
     }
-    const result: { [key: string]: any } = await api.post('system/setting/Downloaders', downloaders.value)
+    const enabledDownloaders = normalizedList.filter(item => item.enabled)
+    let autoPromotedName = ''
+    if (enabledDownloaders.length > 0 && !enabledDownloaders.some(item => item.default)) {
+      normalizedList = normalizedList.map(item => {
+        const prevKey = getDownloaderKey(item)
+        const isFirstEnabled = item === enabledDownloaders[0]
+        if (isFirstEnabled) autoPromotedName = item.name
+        const updated = { ...item, default: isFirstEnabled }
+        downloaderKeys.set(updated, prevKey)
+        return updated
+      })
+    }
+
+    const result: { [key: string]: any } = await api.post('system/setting/Downloaders', normalizedList)
     if (result?.success) {
+      if (replacedDefault) $toast.info(t('downloader.defaultChanged'))
+      if (replacedBtDefault) $toast.info(t('downloader.btDefaultChanged'))
+      if (autoPromotedName) $toast.info(t('setting.system.defaultDownloaderNotice', { name: autoPromotedName }))
       $toast.success(t('setting.system.downloaderSaveSuccess'))
+      downloaders.value = normalizedList
       await loadDownloaderSetting()
       markSystemClean()
-    } else {
-      $toast.error(result?.message || t('setting.system.downloaderSaveFailed'))
+      return true
     }
+    $toast.error(result?.message || t('setting.system.downloaderSaveFailed'))
+    return false
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.system.downloaderSaveFailed'))
+    return false
   } finally {
     savingDownloaders.value = false
   }
-}
-
-// 处理默认下载器状态
-function handleDefaultDownloaders(enabledDownloaders: any[], list: any[]) {
-  const enabledDefaultDownloader = enabledDownloaders.find(item => item.default)
-  if (enabledDownloaders.length > 0 && !enabledDefaultDownloader) {
-    list = list.map(item => {
-      const prevKey = getDownloaderKey(item)
-      if (item === enabledDownloaders[0]) {
-        $toast.info(t('setting.system.defaultDownloaderNotice', { name: item.name }))
-        const nextItem = { ...item, default: true }
-        downloaderKeys.set(nextItem, prevKey)
-        return nextItem
-      }
-      // 清除其他下载器的默认下载器状态
-      const nextItem = { ...item, default: false }
-      downloaderKeys.set(nextItem, prevKey)
-      return nextItem
-    })
-  }
-  return list
 }
 
 // 调用API查询媒体服务器设置
@@ -437,27 +473,31 @@ async function loadMediaServerSetting() {
       keyMap: mediaServerKeys,
       getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
     })
+    committedMediaServers.value = cloneDeep(mediaServers.value)
   } catch (error) {
     console.log(error)
   }
 }
 
-// 调用API保存媒体服务器设置
-async function saveMediaServerSetting() {
-  if (savingMediaServers.value) return
+// 持久化媒体服务器列表（新增/编辑/删除/拖拽排序均直接落库，不再需要点击外层二次保存）
+async function persistMediaServers(nextList: MediaServerConf[]): Promise<boolean> {
+  if (savingMediaServers.value) return false
   savingMediaServers.value = true
   try {
-    const result: { [key: string]: any } = await api.post('system/setting/MediaServers', mediaServers.value)
+    const result: { [key: string]: any } = await api.post('system/setting/MediaServers', nextList)
     if (result?.success) {
       $toast.success(t('setting.system.mediaServerSaveSuccess'))
+      mediaServers.value = nextList
       await loadMediaServerSetting()
       markSystemClean()
-    } else {
-      $toast.error(result?.message || t('setting.system.mediaServerSaveFailed'))
+      return true
     }
+    $toast.error(result?.message || t('setting.system.mediaServerSaveFailed'))
+    return false
   } catch (error) {
     console.log(error)
     $toast.error(getApiErrorMessage(error) || t('setting.system.mediaServerSaveFailed'))
+    return false
   } finally {
     savingMediaServers.value = false
   }
@@ -642,64 +682,159 @@ function createRandomString() {
   SystemSettings.value.Basic.API_TOKEN = Array.from(array, byte => charset[byte % charset.length]).join('')
 }
 
-// 添加下载器
+// 添加下载器：直接打开新建配置弹窗，保存即落库，取消不留空壳
 function addDownloader(downloader: string) {
   let name = `下载器${downloaders.value.length + 1}`
   while (downloaders.value.some(item => item.name === name)) {
     name = `下载器${parseInt(name.split('下载器')[1]) + 1}`
   }
-  downloaders.value.push({
-    name: name,
+  const draft: DownloaderConf = {
+    name,
     type: downloader,
     default: false,
-    enabled: false,
+    bt_default: false,
+    bt_save_path: '',
+    enabled: true,
     config: {},
-  })
+    path_mapping: [],
+  }
+  openSharedDialog(
+    DownloaderInfoDialog,
+    {
+      downloader: draft,
+      downloaders: downloaders.value,
+      persist: handleCreateDownloader,
+    },
+    {},
+    { closeOn: ['close', 'update:modelValue'] },
+  )
 }
 
-// 删除下载器
-function removeDownloader(ele: DownloaderConf) {
-  const index = downloaders.value.indexOf(ele)
-  if (index !== -1) downloaders.value.splice(index, 1)
+// 新建下载器直存
+async function handleCreateDownloader(created: DownloaderConf): Promise<boolean> {
+  const nextList = [...downloaders.value, created]
+  return persistDownloaders(nextList, { targetIndex: nextList.length - 1, changed: created })
 }
 
-// 下载器变化（继承原对象的 WeakMap 键，防止改名后组件卸载重挂载）
-function onDownloaderChange(downloader: DownloaderConf, name: string) {
+// 编辑下载器直存（继承原对象的 WeakMap 键，防止改名后组件卸载重挂载）
+async function handleUpdateDownloader(downloader: DownloaderConf, name: string): Promise<boolean> {
   const index = downloaders.value.findIndex(item => item.name === name)
-  if (index !== -1) {
-    const prevKey = getDownloaderKey(downloaders.value[index])
-    downloaderKeys.set(downloader, prevKey)
-    downloaders.value[index] = downloader
+  if (index === -1) return false
+  const nextList = [...downloaders.value]
+  const prevKey = getDownloaderKey(nextList[index])
+  downloaderKeys.set(downloader, prevKey)
+  nextList[index] = downloader
+  return persistDownloaders(nextList, { targetIndex: index, changed: downloader })
+}
+
+// 删除下载器并立即保存，失败自动回滚
+async function removeDownloader(ele: DownloaderConf) {
+  if (savingDownloaders.value) return
+  const index = downloaders.value.indexOf(ele)
+  if (index === -1) return
+  const snapshot = cloneDeep(downloaders.value)
+  const nextList = downloaders.value.filter((_, idx) => idx !== index)
+  downloaders.value = nextList
+  const ok = await persistDownloaders(nextList)
+  if (!ok) {
+    syncStableList(downloaders, snapshot, {
+      keyMap: downloaderKeys,
+      getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
+    })
   }
 }
 
-// 添加媒体服务器
+// 拖拽排序下载器直接落库，顺序未变不请求，失败自动回滚
+async function handleDownloaderReorder(evt?: { oldIndex?: number; newIndex?: number }) {
+  if (evt && typeof evt.oldIndex === 'number' && typeof evt.newIndex === 'number' && evt.oldIndex === evt.newIndex) {
+    return
+  }
+  const currentOrder = downloaders.value.map(item => `${item.type}:${item.name}`).join('\0')
+  const committedOrder = committedDownloaders.value.map(item => `${item.type}:${item.name}`).join('\0')
+  if (currentOrder === committedOrder) return
+  const ok = await persistDownloaders([...downloaders.value])
+  if (!ok) {
+    syncStableList(downloaders, cloneDeep(committedDownloaders.value), {
+      keyMap: downloaderKeys,
+      getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
+    })
+  }
+}
+
+// 添加媒体服务器：直接打开新建配置弹窗，保存即落库，取消不留空壳
 function addMediaServer(mediaserver: string) {
   let name = `服务器${mediaServers.value.length + 1}`
   while (mediaServers.value.some(item => item.name === name)) {
     name = `服务器${parseInt(name.split('服务器')[1]) + 1}`
   }
-  mediaServers.value.push({
-    name: name,
+  const draft: MediaServerConf = {
+    name,
     type: mediaserver,
-    enabled: false,
+    enabled: true,
     config: {},
-  })
+    sync_libraries: ['all'],
+  }
+  openSharedDialog(
+    MediaServerInfoDialog,
+    {
+      mediaserver: draft,
+      mediaservers: mediaServers.value,
+      defaultSyncInterval: legacyMediaServerSyncInterval.value ?? undefined,
+      isNew: true,
+      persist: handleCreateMediaServer,
+    },
+    {},
+    { closeOn: ['close', 'update:modelValue'] },
+  )
 }
 
-// 删除媒体服务器
-function removeMediaServer(ele: MediaServerConf) {
-  const index = mediaServers.value.indexOf(ele)
-  if (index !== -1) mediaServers.value.splice(index, 1)
+// 新建媒体服务器直存
+async function handleCreateMediaServer(created: MediaServerConf): Promise<boolean> {
+  return persistMediaServers([...mediaServers.value, created])
 }
 
-// 变更媒体服务器（继承原对象的 WeakMap 键，防止改名后组件卸载重挂载）
-function onMediaServerChange(mediaserver: MediaServerConf, name: string) {
+// 编辑媒体服务器直存（继承原对象的 WeakMap 键，防止改名后组件卸载重挂载）
+async function handleUpdateMediaServer(mediaserver: MediaServerConf, name: string): Promise<boolean> {
   const index = mediaServers.value.findIndex(item => item.name === name)
-  if (index !== -1) {
-    const prevKey = getMediaServerKey(mediaServers.value[index])
-    mediaServerKeys.set(mediaserver, prevKey)
-    mediaServers.value[index] = mediaserver
+  if (index === -1) return false
+  const nextList = [...mediaServers.value]
+  const prevKey = getMediaServerKey(nextList[index])
+  mediaServerKeys.set(mediaserver, prevKey)
+  nextList[index] = mediaserver
+  return persistMediaServers(nextList)
+}
+
+// 删除媒体服务器并立即保存，失败自动回滚
+async function removeMediaServer(ele: MediaServerConf) {
+  if (savingMediaServers.value) return
+  const index = mediaServers.value.indexOf(ele)
+  if (index === -1) return
+  const snapshot = cloneDeep(mediaServers.value)
+  const nextList = mediaServers.value.filter((_, idx) => idx !== index)
+  mediaServers.value = nextList
+  const ok = await persistMediaServers(nextList)
+  if (!ok) {
+    syncStableList(mediaServers, snapshot, {
+      keyMap: mediaServerKeys,
+      getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
+    })
+  }
+}
+
+// 拖拽排序媒体服务器直接落库，顺序未变不请求，失败自动回滚
+async function handleMediaServerReorder(evt?: { oldIndex?: number; newIndex?: number }) {
+  if (evt && typeof evt.oldIndex === 'number' && typeof evt.newIndex === 'number' && evt.oldIndex === evt.newIndex) {
+    return
+  }
+  const currentOrder = mediaServers.value.map(item => `${item.type}:${item.name}`).join('\0')
+  const committedOrder = committedMediaServers.value.map(item => `${item.type}:${item.name}`).join('\0')
+  if (currentOrder === committedOrder) return
+  const ok = await persistMediaServers([...mediaServers.value])
+  if (!ok) {
+    syncStableList(mediaServers, cloneDeep(committedMediaServers.value), {
+      keyMap: mediaServerKeys,
+      getStableId: item => `${item.type ?? ''}:${item.name ?? ''}`,
+    })
   }
 }
 
@@ -811,21 +946,37 @@ defineExpose({
         <VCardTitle>{{ t('setting.system.basicSettings') }}</VCardTitle>
         <VCardSubtitle>{{ t('setting.system.basicSettingsDesc') }}</VCardSubtitle>
         <template #append>
-          <VBtn
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-tune-variant"
-            class="text-no-wrap"
-            @click="openAdvancedTab('system')"
-          >
-            {{ t('setting.system.advancedSettings') }}
-          </VBtn>
+          <div class="d-flex flex-wrap align-center gap-2">
+            <VBtn
+              size="small"
+              color="primary"
+              variant="tonal"
+              rounded="lg"
+              prepend-icon="mdi-tune-variant"
+              class="text-no-wrap"
+              @click="openAdvancedTab('system')"
+            >
+              {{ t('setting.system.advancedSettings') }}
+            </VBtn>
+            <VBtn
+              type="button"
+              size="small"
+              color="primary"
+              variant="flat"
+              rounded="lg"
+              prepend-icon="mdi-content-save-outline"
+              :loading="savingBasic"
+              :disabled="savingBasic"
+              class="px-4 text-no-wrap"
+              @click="saveBasicSettings"
+            >
+              {{ t('common.save') }}
+            </VBtn>
+          </div>
         </template>
       </VCardItem>
       <VCardText>
-        <VForm ref="basicFormRef" @submit.prevent="() => {}">
+        <VForm ref="basicFormRef" @submit.prevent="saveBasicSettings">
           <VRow>
             <VCol cols="12" md="6">
               <VTextField
@@ -863,23 +1014,6 @@ defineExpose({
               />
             </VCol>
           </VRow>
-
-          <div class="mp-card-footer">
-            <VBtn
-              type="submit"
-              size="small"
-              color="primary"
-              variant="flat"
-              rounded="lg"
-              prepend-icon="mdi-content-save-outline"
-              :loading="savingBasic"
-              :disabled="savingBasic"
-              class="px-4 text-no-wrap"
-              @click="saveBasicSettings"
-            >
-              {{ t('common.save') }}
-            </VBtn>
-          </div>
         </VForm>
       </VCardText>
     </VCard>
@@ -920,13 +1054,14 @@ defineExpose({
           :item-key="getDownloaderKey"
           tag="div"
           :component-data="{ 'class': 'grid gap-3 grid-app-card' }"
+          @end="handleDownloaderReorder"
         >
           <template #item="{ element }">
             <DownloaderCard
               :downloader="element"
               :downloaders="downloaders"
+              :persist="handleUpdateDownloader"
               @close="removeDownloader(element)"
-              @change="onDownloaderChange"
               :allow-refresh="isRequest"
             />
           </template>
@@ -935,23 +1070,6 @@ defineExpose({
           <VIcon icon="mdi-download-outline" size="16" class="mp-empty-hint__icon" />
           <span>暂未添加下载器，可点击右上角「添加下载器」新增配置</span>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingDownloaders"
-            :disabled="savingDownloaders"
-            class="px-4"
-            @click="saveDownloaderSetting"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
 
@@ -991,14 +1109,15 @@ defineExpose({
           :item-key="getMediaServerKey"
           tag="div"
           :component-data="{ 'class': 'grid gap-3 grid-app-card' }"
+          @end="handleMediaServerReorder"
         >
           <template #item="{ element }">
             <MediaServerCard
               :mediaserver="element"
               :mediaservers="mediaServers"
               :default-sync-interval="legacyMediaServerSyncInterval ?? undefined"
+              :persist="handleUpdateMediaServer"
               @close="removeMediaServer(element)"
-              @change="onMediaServerChange"
             />
           </template>
         </Draggable>
@@ -1006,23 +1125,6 @@ defineExpose({
           <VIcon icon="mdi-server-outline" size="16" class="mp-empty-hint__icon" />
           <span>暂未添加媒体服务器，可点击右上角「添加媒体服务器」新增配置</span>
         </div>
-
-        <VForm class="mp-card-footer" @submit.prevent="() => {}">
-          <VBtn
-            type="submit"
-            size="small"
-            color="primary"
-            variant="tonal"
-            rounded="lg"
-            prepend-icon="mdi-content-save-outline"
-            :loading="savingMediaServers"
-            :disabled="savingMediaServers"
-            class="px-4"
-            @click="saveMediaServerSetting"
-          >
-            {{ t('common.save') }}
-          </VBtn>
-        </VForm>
       </VCardText>
     </VCard>
   </div>
@@ -2315,6 +2417,19 @@ defineExpose({
   .setting-group-card,
   .scraping-section__grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setting-row:not(.setting-row--block) {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 2px;
+    gap: 12px;
+  }
+
+  .setting-row:not(.setting-row--block) + .setting-row:not(.setting-row--block) {
+    border-block-start: 1px solid var(--mp-hairline);
+    padding-block-start: 10px;
   }
 
   .setting-fields-card {
