@@ -324,7 +324,6 @@ function addVersion() {
             rounded="lg"
             @click="selectVersion(rule)"
           >
-            <VTooltip activator="parent" location="top">{{ t('dialog.subscribeVersions.editVersionHint') }}</VTooltip>
             <template #prepend>
               <VIcon
                 :icon="versionIcon(rule).icon"
@@ -332,64 +331,67 @@ function addVersion() {
                 :data-version-state-icon="versionIcon(rule).icon"
               />
             </template>
-            <VListItemTitle class="subscribe-version-title">
-              <span class="subscribe-version-name" :title="rule.name">{{ rule.name }}</span>
-              <VChip
-                v-if="isBestVersionRule(rule)"
-                size="x-small"
-                variant="tonal"
-                color="primary"
-                prepend-icon="mdi-shimmer"
-                class="ms-2 flex-shrink-0"
-              >
-                {{
-                  isBestVersionFullRule(rule)
-                    ? t('dialog.subscribeVersions.bestVersionFull')
-                    : t('dialog.subscribeVersions.bestVersion')
-                }}
-              </VChip>
-              <VChip
-                v-if="versionSubtitle(rule)"
-                size="x-small"
-                variant="tonal"
-                :color="isCompleted(rule) ? 'success' : 'secondary'"
-                class="ms-2 flex-shrink-0"
-              >
-                {{ versionSubtitle(rule) }}
-              </VChip>
-            </VListItemTitle>
-            <VListItemSubtitle class="subscribe-version-group">
-              <VIcon icon="mdi-account-group-outline" size="14" />
-              <span :class="{ 'subscribe-version-group--empty': !rule.release_group }">
-                {{ rule.release_group || t('dialog.subscribeVersions.releaseGroupEmpty') }}
-              </span>
-            </VListItemSubtitle>
-            <VListItemSubtitle v-if="versionProgress(rule) && versionTotal(rule)" class="subscribe-version-progress">
-              <span class="text-caption text-medium-emphasis">{{ progressText(rule) }}</span>
-              <VProgressLinear
-                v-if="isTvBestVersionRule(rule) && downloadedPercent(rule) > 0"
-                :model-value="progressPercent(rule)"
-                :buffer-value="downloadedPercent(rule)"
-                :color="progressColor(rule)"
-                :buffer-color="progressColor(rule)"
-                bg-opacity="0.18"
-                buffer-opacity="0.45"
-                height="3"
-                rounded
-              />
-              <VProgressLinear
-                v-else
-                :model-value="progressPercent(rule)"
-                :color="progressColor(rule)"
-                bg-opacity="0.18"
-                height="3"
-                rounded
-              />
-            </VListItemSubtitle>
-            <VListItemSubtitle v-if="decisionText(rule)" class="subscribe-version-decision">
-              <VIcon icon="mdi-filter-check-outline" size="14" />
-              <span>{{ decisionText(rule) }}</span>
-            </VListItemSubtitle>
+            <div class="subscribe-version-main">
+              <VTooltip activator="parent" location="top">{{ t('dialog.subscribeVersions.editVersionHint') }}</VTooltip>
+              <VListItemTitle class="subscribe-version-title">
+                <span class="subscribe-version-name">{{ rule.name }}</span>
+                <VChip
+                  v-if="isBestVersionRule(rule)"
+                  size="x-small"
+                  variant="tonal"
+                  color="primary"
+                  prepend-icon="mdi-shimmer"
+                  class="ms-2 flex-shrink-0"
+                >
+                  {{
+                    isBestVersionFullRule(rule)
+                      ? t('dialog.subscribeVersions.bestVersionFull')
+                      : t('dialog.subscribeVersions.bestVersion')
+                  }}
+                </VChip>
+                <VChip
+                  v-if="versionSubtitle(rule)"
+                  size="x-small"
+                  variant="tonal"
+                  :color="isCompleted(rule) ? 'success' : 'secondary'"
+                  class="ms-2 flex-shrink-0"
+                >
+                  {{ versionSubtitle(rule) }}
+                </VChip>
+              </VListItemTitle>
+              <VListItemSubtitle class="subscribe-version-group">
+                <VIcon icon="mdi-account-group-outline" size="14" />
+                <span :class="{ 'subscribe-version-group--empty': !rule.release_group }">
+                  {{ rule.release_group || t('dialog.subscribeVersions.releaseGroupEmpty') }}
+                </span>
+              </VListItemSubtitle>
+              <VListItemSubtitle v-if="versionProgress(rule) && versionTotal(rule)" class="subscribe-version-progress">
+                <span class="text-caption text-medium-emphasis">{{ progressText(rule) }}</span>
+                <VProgressLinear
+                  v-if="isTvBestVersionRule(rule) && downloadedPercent(rule) > 0"
+                  :model-value="progressPercent(rule)"
+                  :buffer-value="downloadedPercent(rule)"
+                  :color="progressColor(rule)"
+                  :buffer-color="progressColor(rule)"
+                  bg-opacity="0.18"
+                  buffer-opacity="0.45"
+                  height="3"
+                  rounded
+                />
+                <VProgressLinear
+                  v-else
+                  :model-value="progressPercent(rule)"
+                  :color="progressColor(rule)"
+                  bg-opacity="0.18"
+                  height="3"
+                  rounded
+                />
+              </VListItemSubtitle>
+              <VListItemSubtitle v-if="decisionText(rule)" class="subscribe-version-decision">
+                <VIcon icon="mdi-filter-check-outline" size="14" />
+                <span>{{ decisionText(rule) }}</span>
+              </VListItemSubtitle>
+            </div>
             <template #append>
               <IconBtn
                 :size="actionBtnSize"
@@ -490,6 +492,12 @@ function addVersion() {
 // 未设字幕组的版本可匹配任意资源，用警告色提示这一风险
 .subscribe-version-group--empty {
   color: rgb(var(--v-theme-warning));
+}
+
+// 独立包裹主体信息区，隔离编辑提示与右侧 #append 操作按钮的 Tooltip
+.subscribe-version-main {
+  inline-size: 100%;
+  min-inline-size: 0;
 }
 
 // 版本名占满剩余宽度并截断，状态徽章固定不被挤压

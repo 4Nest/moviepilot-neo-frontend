@@ -119,9 +119,9 @@ describe('SubscribeVersionsDialog', () => {
       },
     )
 
-    // 第 1 行:版本名 + 状态 Chip(仅完成/停用展示)
+    // 第 1 行:版本名 + 状态 Chip(仅完成/停用展示)，版本名不挂冗余原生 title 避免与编辑提示双气泡
     const nameA = await screen.findByText('桜都')
-    expect(nameA).toHaveAttribute('title', '桜都')
+    expect(nameA).not.toHaveAttribute('title')
     expect(screen.getByText('已完成')).toBeTruthy()
     expect(screen.getByText('已停用')).toBeTruthy()
 
@@ -620,5 +620,20 @@ describe('SubscribeVersionsDialog', () => {
     resolveConfirm(true)
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('至少保留一个版本'))
     expect(updated).not.toHaveBeenCalled()
+  })
+
+  it('scopes the edit tooltip to the version main block so append action buttons do not nest tooltips', async () => {
+    await renderDialog([makeRule('v-a', '独立主区版本')])
+
+    const mainBlock = document.querySelector('.subscribe-version-main') as HTMLElement
+    const pauseBtn = await screen.findByRole('button', { name: '暂停' })
+    const deleteBtn = screen.getByRole('button', { name: '删除版本' })
+
+    expect(mainBlock).not.toBeNull()
+    expect(mainBlock.contains(pauseBtn)).toBe(false)
+    expect(mainBlock.contains(deleteBtn)).toBe(false)
+
+    await fireEvent.mouseEnter(mainBlock)
+    expect(await screen.findByText('编辑此版本')).toBeInTheDocument()
   })
 })

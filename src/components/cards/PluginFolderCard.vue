@@ -66,8 +66,73 @@ const backgroundImage = computed(() => {
   return props.folderConfig.background
 })
 
-// 是否显式配置了自定义背景图片或渐变
-const hasCustomAppearance = computed(() => Boolean(backgroundImage.value || props.folderConfig?.gradient))
+/** 解析单个字面量颜色的透明度与相对亮度，用于区分深色实渐变与浅色/透明柔光渐变。 */
+function parseLiteralColor(token: string): { alpha: number; luminance: number } | null {
+  const hexMatch = token.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i)
+  if (hexMatch) {
+    const hex = hexMatch[1]
+    if (hex.length === 3) {
+      const r = Number.parseInt(hex[0] + hex[0], 16)
+      const g = Number.parseInt(hex[1] + hex[1], 16)
+      const b = Number.parseInt(hex[2] + hex[2], 16)
+      return { alpha: 1, luminance: (0.299 * r + 0.587 * g + 0.114 * b) / 255 }
+    }
+    const r = Number.parseInt(hex.slice(0, 2), 16)
+    const g = Number.parseInt(hex.slice(2, 4), 16)
+    const b = Number.parseInt(hex.slice(4, 6), 16)
+    const alpha = hex.length === 8 ? Number.parseInt(hex.slice(6, 8), 16) / 255 : 1
+    return { alpha, luminance: (0.299 * r + 0.587 * g + 0.114 * b) / 255 }
+  }
+
+  const rgbMatch = token.match(/^rgba?\(([^)]+)\)$/i)
+  if (!rgbMatch) return null
+
+  const parts = rgbMatch[1]
+    .trim()
+    .split(/[\s,/]+/)
+    .filter(Boolean)
+  if (parts.length < 3 || parts.length > 4) return null
+
+  const channels = parts.slice(0, 3).map(part => Number.parseInt(part, 10))
+  if (channels.some(channel => !Number.isFinite(channel))) return null
+
+  const [r, g, b] = channels.map(channel => Math.max(0, Math.min(255, channel)))
+  const rawAlpha = parts[3]
+  const alpha =
+    rawAlpha === undefined
+      ? 1
+      : rawAlpha.endsWith('%')
+        ? Number.parseFloat(rawAlpha) / 100
+        : Number.parseFloat(rawAlpha)
+  if (!Number.isFinite(alpha)) return null
+
+  return {
+    alpha: Math.max(0, Math.min(1, alpha)),
+    luminance: (0.299 * r + 0.587 * g + 0.114 * b) / 255,
+  }
+}
+
+/** 仅将不透明（alpha >= 0.7）且整体偏深的实色渐变识别为深底，避免预设柔光渐变在浅色模式下触发白字。 */
+function isDarkSolidGradient(gradient?: string): boolean {
+  if (!gradient?.trim() || /var\s*\(/i.test(gradient)) return false
+
+  const colorTokens = gradient.match(/#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b|rgba?\([^)]+\)/gi)
+  if (!colorTokens?.length) return false
+
+  const parsedColors = colorTokens
+    .map(token => parseLiteralColor(token))
+    .filter((color): color is { alpha: number; luminance: number } => color !== null)
+
+  if (parsedColors.length === 0 || parsedColors.some(color => color.alpha < 0.7)) return false
+
+  const avgLuminance = parsedColors.reduce((sum, color) => sum + color.luminance, 0) / parsedColors.length
+  return avgLuminance <= 0.62
+}
+
+// 仅当存在背景图片（含深色遮罩）或明确深色实渐变时启用浅色前景，默认透明柔光渐变沿用主题 on-surface。
+const hasCustomAppearance = computed(() =>
+  Boolean(backgroundImage.value || isDarkSolidGradient(props.folderConfig?.gradient)),
+)
 
 // 计算背景渐变
 const backgroundGradient = computed(() => {
@@ -354,11 +419,13 @@ const dropdownItems = ref([
     z-index: 2;
     display: flex;
     flex-direction: column;
-    padding: 14px 16px;
     block-size: 100%;
+    padding-block: 14px;
+    padding-inline: 16px;
 
     .plugin-folder-card--mobile & {
-      padding: 12px 14px;
+      padding-block: 12px;
+      padding-inline: 14px;
     }
   }
 
@@ -368,19 +435,20 @@ const dropdownItems = ref([
     flex-direction: row;
     align-items: center;
     justify-content: flex-start;
-    gap: 13px;
     padding: 0;
+    gap: 13px;
 
     .plugin-folder-card--mobile & {
       gap: 11px;
     }
 
     &--no-icon {
+      flex-direction: column;
       align-items: flex-start;
       justify-content: center;
-      flex-direction: column;
-      padding: 4px 2px;
       gap: 0;
+      padding-block: 4px;
+      padding-inline: 2px;
     }
   }
 
@@ -396,8 +464,8 @@ const dropdownItems = ref([
     inline-size: 42px;
 
     .plugin-folder-card--custom & {
-      border-color: rgba(255, 255, 255, 0.18);
-      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 18%);
+      background: rgba(255, 255, 255, 14%);
     }
 
     .plugin-folder-card--mobile & {
@@ -482,11 +550,11 @@ const dropdownItems = ref([
   }
 
   &__menu-btn {
+    padding: 0 !important;
     border-radius: 6px !important;
     block-size: 26px !important;
     inline-size: 26px !important;
     min-inline-size: 26px !important;
-    padding: 0 !important;
   }
 }
 
@@ -495,7 +563,8 @@ const dropdownItems = ref([
     min-block-size: 6.25rem !important;
 
     &__content {
-      padding: 12px 13px;
+      padding-block: 12px;
+      padding-inline: 13px;
     }
 
     &__info {

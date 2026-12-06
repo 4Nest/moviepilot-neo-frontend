@@ -776,7 +776,6 @@ onUnmounted(() => {
       :min-item-width="shareGridMinItemWidth"
       :gap="shareGridGap"
       :estimated-item-height="168"
-      tabindex="0"
     >
       <template #default="{ item }">
         <SubscribeShareCard

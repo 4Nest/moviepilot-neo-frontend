@@ -117,22 +117,28 @@ function submitCustomCSS() {
 }
 
 .custom-css-editor-body {
+  display: flex;
+  overflow: hidden;
   flex: 1 1 auto;
-  min-block-size: 240px;
+  flex-direction: column;
+  min-block-size: 0;
 }
 
 .custom-css-editor {
   overflow: hidden;
+  flex: 1 1 auto;
   background: rgb(var(--v-theme-surface));
-  block-size: min(62vh, 34rem);
+  block-size: min(72dvh, 44rem);
   inline-size: 100%;
+  min-block-size: 0;
 }
 
 .custom-css-actions {
   flex: 0 0 auto;
   border-block-start: 1px solid var(--mp-border-subtle, rgba(var(--v-theme-on-surface), 0.08));
   gap: 8px;
-  padding: 10px 20px !important;
+  padding-block: 10px !important;
+  padding-inline: 20px !important;
 }
 
 @media (width <= 960px) {

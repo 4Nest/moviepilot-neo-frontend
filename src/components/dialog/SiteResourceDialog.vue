@@ -8,6 +8,7 @@ import ProgressiveCardGrid from '@/components/misc/ProgressiveCardGrid.vue'
 import { getTorrentPromotionKind } from '@/utils/torrent'
 import { useI18n } from '@/composables/useChineseText'
 import { openSafeExternalUrl } from '@/utils/safeUrl'
+import { bindOverflowTooltipActivator } from '@/utils/overflowTooltip'
 
 // 国际化
 const { t } = useI18n()
@@ -70,10 +71,10 @@ const resourceTotalItems = computed(() => resourceDataList.value.length)
 
 // 资源浏览表头
 const resourceHeaders = computed(() => [
-  { title: t('dialog.siteResource.titleColumn'), key: 'title', sortable: false, width: '72%' },
-  { title: '操作', key: 'quickActions', sortable: false, width: '9%' },
-  { title: t('dialog.siteResource.timeColumn'), key: 'pubdate', sortable: true, width: '9%' },
-  { title: '资源', key: 'stats', sortable: false, width: '10%' },
+  { title: t('dialog.siteResource.titleColumn'), key: 'title', sortable: false },
+  { title: '操作', key: 'quickActions', sortable: false, width: '96px' },
+  { title: t('dialog.siteResource.timeColumn'), key: 'pubdate', sortable: true, width: '132px' },
+  { title: '资源', key: 'stats', sortable: false, width: '148px' },
 ])
 
 // 结果统计文案
@@ -430,7 +431,12 @@ onMounted(() => {
             <div class="site-resource-title-cell text-start">
               <VTooltip :text="item.title" location="top" :max-width="480">
                 <template #activator="{ props: tooltipProps }">
-                  <div v-bind="tooltipProps" class="site-resource-title-cell__main">
+                  <div
+                    v-bind="
+                      bindOverflowTooltipActivator(tooltipProps, { targetSelector: '.site-resource-title-cell__text' })
+                    "
+                    class="site-resource-title-cell__main"
+                  >
                     <VIcon icon="mdi-movie-open-outline" size="18" class="site-resource-title-cell__icon" />
                     <span class="site-resource-title-cell__text">{{ item.title }}</span>
                   </div>
@@ -438,7 +444,10 @@ onMounted(() => {
               </VTooltip>
               <VTooltip v-if="item.description" :text="item.description" location="top" :max-width="480">
                 <template #activator="{ props: tooltipProps }">
-                  <div v-bind="tooltipProps" class="site-resource-title-cell__description">
+                  <div
+                    v-bind="bindOverflowTooltipActivator(tooltipProps)"
+                    class="site-resource-title-cell__description"
+                  >
                     {{ item.description }}
                   </div>
                 </template>
@@ -912,27 +921,31 @@ onMounted(() => {
 
 .site-resource-table :deep(th:first-child),
 .site-resource-table :deep(td:first-child) {
-  inline-size: 72%;
-  max-inline-size: 72%;
+  inline-size: auto;
 }
 
 .site-resource-table :deep(th:nth-child(2)),
 .site-resource-table :deep(td:nth-child(2)) {
-  inline-size: 9%;
-  max-inline-size: 9%;
-  padding-inline: 0.15rem;
+  inline-size: 96px;
+  min-inline-size: 96px;
+  max-inline-size: 96px;
+  padding-inline: 0.25rem;
 }
 
 .site-resource-table :deep(th:nth-child(3)),
 .site-resource-table :deep(td:nth-child(3)) {
-  inline-size: 9%;
-  max-inline-size: 9%;
+  inline-size: 132px;
+  min-inline-size: 132px;
+  max-inline-size: 132px;
+  padding-inline: 0.45rem;
 }
 
 .site-resource-table :deep(th:last-child),
 .site-resource-table :deep(td:last-child) {
-  inline-size: 10%;
-  max-inline-size: 10%;
+  inline-size: 148px;
+  min-inline-size: 148px;
+  max-inline-size: 148px;
+  padding-inline: 0.35rem 0.65rem;
 }
 
 .site-resource-table :deep(.v-table__wrapper),
@@ -1053,6 +1066,7 @@ onMounted(() => {
 .site-resource-date-cell {
   color: rgba(var(--v-theme-on-surface), 0.8);
   font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
 
@@ -1116,8 +1130,9 @@ onMounted(() => {
   max-inline-size: 100%;
   overflow: hidden;
   font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
   font-weight: 650;
-  gap: 0.22rem;
+  gap: 0.18rem;
   line-height: 1.1;
   white-space: nowrap;
 }
@@ -1144,7 +1159,7 @@ onMounted(() => {
   min-inline-size: 0;
   max-inline-size: 100%;
   overflow: hidden;
-  gap: 0.45rem;
+  gap: 0.35rem;
 }
 
 .site-resource-actions-cell {

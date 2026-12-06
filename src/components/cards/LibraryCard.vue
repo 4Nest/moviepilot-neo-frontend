@@ -248,8 +248,6 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-/* stylelint-disable selector-pseudo-class-no-unknown */
-
 .library-card-hover-area {
   block-size: 100%;
   inline-size: 100%;
@@ -262,10 +260,10 @@ onMounted(async () => {
 
 .library-card-shade {
   position: absolute;
-  inset: 0;
   background:
     linear-gradient(180deg, rgba(2, 6, 23, 0%) 0%, rgba(2, 6, 23, 2%) 56%, rgba(2, 6, 23, 28%) 100%),
     linear-gradient(90deg, rgba(2, 6, 23, 8%) 0%, rgba(2, 6, 23, 0%) 42%, rgba(2, 6, 23, 10%) 100%);
+  inset: 0;
   pointer-events: none;
 }
 
@@ -299,7 +297,7 @@ onMounted(async () => {
 .library-card-count-corner {
   position: absolute;
   block-size: 3.35rem;
-  color: #fff;
+  color: rgb(var(--v-theme-on-primary));
   inline-size: 3.35rem;
   inset-block-start: 0;
   inset-inline-end: 0;
@@ -308,38 +306,37 @@ onMounted(async () => {
 
 .library-card-count-corner::before {
   position: absolute;
-  background: rgba(8, 13, 22, 72%);
+  background: rgba(8, 13, 22, 82%);
   block-size: 100%;
   clip-path: polygon(100% 0, 100% 100%, 0 0);
   content: '';
+  inline-size: 100%;
   inset-block-start: 0;
   inset-inline-end: 0;
-  inline-size: 100%;
 }
 
 .library-card-count-corner::after {
   position: absolute;
-  background: rgba(var(--v-theme-primary), 62%);
+  background: rgba(var(--v-theme-primary), 75%);
   block-size: 100%;
   clip-path: polygon(100% 0, 100% 100%, 0 0);
   content: '';
+  inline-size: 100%;
   inset-block-start: 0;
   inset-inline-end: 0;
-  inline-size: 100%;
 }
 
 .library-card-count-corner span {
   position: absolute;
-  inset-block-start: 0.63rem;
-  inset-inline-end: 0.18rem;
+  z-index: 1;
   font-size: 0.625rem;
   font-weight: 800;
+  inset-block-start: 0.63rem;
+  inset-inline-end: 0.18rem;
   line-height: 1;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 44%);
   transform: rotate(45deg);
   transform-origin: center;
   white-space: nowrap;
-  z-index: 1;
 }
 
 .library-card-placeholder,

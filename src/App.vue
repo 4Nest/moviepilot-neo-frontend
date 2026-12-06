@@ -7,6 +7,7 @@ import { checkAndEmitUnreadMessages } from '@/utils/badge'
 import { globalLoadingStateManager } from '@/utils/loadingStateManager'
 import PWAInstallPrompt from '@/components/pwa/PWAInstallPrompt.vue'
 import SharedDialogHost from '@/components/dialog/SharedDialogHost.vue'
+import GlobalNativeTooltip from '@/components/misc/GlobalNativeTooltip.vue'
 import NativeNavigationHost from '@/components/native/NativeNavigationHost.vue'
 import { applyStoredThemeCustomizerAppearance, normalizeThemeCustomizerTheme } from '@/composables/useThemeCustomizer'
 import { completeLaunchLoading } from '@/composables/useLaunchLoading'
@@ -463,6 +464,8 @@ onUnmounted(() => {
       <RouterView />
       <!-- 全局共享弹窗入口，列表与卡片按需在这里挂载业务弹窗。 -->
       <SharedDialogHost />
+      <!-- 全站原生 title 统一接管为延时圆角 Tooltip，避免浏览器原生黑框并自动静默未截断文本。 -->
+      <GlobalNativeTooltip />
       <!-- iOS App 原生导航宿主：仅在 App 容器注入桥接时激活 -->
       <NativeNavigationHost v-if="nativeTransportAvailable" />
       <!-- PWA安装提示 -->

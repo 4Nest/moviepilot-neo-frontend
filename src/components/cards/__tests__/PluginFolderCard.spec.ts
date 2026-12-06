@@ -145,6 +145,54 @@ describe('PluginFolderCard', () => {
     const image = await renderFolder(false, { background: 'https://example.com/folder.jpg', showIcon: false })
     expect(image.container.querySelector('v-img-stub[src="https://example.com/folder.jpg"]')).toBeInTheDocument()
     expect(image.container.querySelector('.plugin-folder-card__icon-container')).not.toBeInTheDocument()
+    expect(image.container.querySelector('.plugin-folder-card--custom')).toBeInTheDocument()
+  })
+
+  it('keeps theme on-surface foreground for soft transparent and light gradients, using white foreground only for dark solid gradients or background images', async () => {
+    // 预设柔光渐变（基于主题变量）不触发白字样式，避免浅色模式下亮底白字
+    const softPreset = await renderFolder(false, {
+      gradient:
+        'linear-gradient(135deg, rgba(var(--v-theme-primary), 0.16) 0%, rgba(var(--v-theme-primary), 0.06) 100%)',
+    })
+    expect(softPreset.container.querySelector('.plugin-folder-card--custom')).not.toBeInTheDocument()
+    expect(softPreset.container.querySelector('v-icon-stub[icon="mdi-dots-vertical"]')).toHaveClass(
+      'text-medium-emphasis',
+    )
+    softPreset.unmount()
+
+    // 半透明字面柔光渐变与浅色实渐变同样沿用主题前景色
+    const translucent = await renderFolder(false, {
+      gradient: 'linear-gradient(135deg, rgba(110, 93, 207, 0.16), rgba(110, 93, 207, 0.06))',
+    })
+    expect(translucent.container.querySelector('.plugin-folder-card--custom')).not.toBeInTheDocument()
+    translucent.unmount()
+
+    const lightSolid = await renderFolder(false, {
+      gradient: 'linear-gradient(135deg, #f8fafc, #e2e8f0)',
+    })
+    expect(lightSolid.container.querySelector('.plugin-folder-card--custom')).not.toBeInTheDocument()
+    lightSolid.unmount()
+
+    // 无法解析的渐变字符串回退到主题前景色
+    const unknownGradient = await renderFolder(false, {
+      gradient: 'linear-gradient(to right, transparent, currentColor)',
+    })
+    expect(unknownGradient.container.querySelector('.plugin-folder-card--custom')).not.toBeInTheDocument()
+    unknownGradient.unmount()
+
+    // 深色实渐变（含 3 位/8 位 hex 与百分比 alpha 的 rgba）启用白字与白色菜单图标
+    const darkHex = await renderFolder(false, {
+      gradient: 'linear-gradient(135deg, #111, #1e293bff)',
+    })
+    expect(darkHex.container.querySelector('.plugin-folder-card--custom')).toBeInTheDocument()
+    expect(darkHex.container.querySelector('v-icon-stub[icon="mdi-dots-vertical"]')).toHaveClass('text-white')
+    darkHex.unmount()
+
+    const darkRgba = await renderFolder(false, {
+      gradient: 'linear-gradient(135deg, rgb(15, 23, 42), rgba(30, 41, 59, 90%))',
+    })
+    expect(darkRgba.container.querySelector('.plugin-folder-card--custom')).toBeInTheDocument()
+    darkRgba.unmount()
   })
 
   it('applies hover state and accepts the menu model update', async () => {

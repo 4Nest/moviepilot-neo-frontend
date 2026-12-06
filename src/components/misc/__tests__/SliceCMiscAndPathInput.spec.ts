@@ -41,6 +41,7 @@ describe('DashboardRetryButton, PathInput, and VersionHistory', () => {
     const button = screen.getByRole('button', { name: '刷新失败重试' })
     const hostCard = screen.getByTestId('host-card')
 
+    expect(button).not.toHaveAttribute('title')
     expect(button).toHaveClass('dashboard-retry-button--deferred')
     expect(button).not.toHaveClass('dashboard-retry-button--interactive')
 

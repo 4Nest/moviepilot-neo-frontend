@@ -91,13 +91,21 @@ let renderDetailSlots = false
 const TooltipStub = defineComponent({
   name: 'VTooltip',
   props: {
+    disabled: {
+      type: Boolean,
+      default: false,
+    },
     text: {
       type: String,
       default: '',
     },
   },
   setup(props, { slots }) {
-    return () => h('span', { 'data-tooltip-text': props.text }, [slots.activator?.({ props: {} }), slots.default?.()])
+    return () =>
+      h('span', { 'data-tooltip-disabled': String(props.disabled), 'data-tooltip-text': props.text }, [
+        slots.activator?.({ props: {} }),
+        slots.default?.(),
+      ])
   },
 })
 
@@ -1158,6 +1166,13 @@ describe('TransferHistoryView', () => {
         src_fileitem: { size: 2048 * 1024 * 1024 } as TransferHistory['src_fileitem'],
         status: false,
       }),
+      createHistory(3, '无错误文案失败项', {
+        date: '2025-11-18 20:00:00',
+        errmsg: '',
+        mode: 'copy',
+        src_fileitem: { size: 512 * 1024 * 1024 } as TransferHistory['src_fileitem'],
+        status: false,
+      }),
     ]
     mocks.apiGet.mockImplementation((path: string) =>
       Promise.resolve(path === 'system/setting/public/Storages' ? storageResponse() : historyResponse(histories)),
@@ -1183,10 +1198,15 @@ describe('TransferHistoryView', () => {
     expect(dateEl).toHaveAttribute('title', '2025-11-19 08:45:12')
     expect(dateEl?.textContent?.trim()).toBe('11-19 08:45')
 
-    // 失败项渲染失败徽标与 errmsg Tooltip
+    // 失败项渲染失败徽标与 errmsg Tooltip；无错误文案时禁用空 Tooltip
     const failedRow = container.querySelector('[data-history-id="2"]')!
     expect(failedRow.querySelector('.history-compact-meta__top')?.textContent).toContain('失败')
-    expect(failedRow.querySelector('[data-tooltip-text="目标目录无写入权限"]')).not.toBeNull()
+    const failedTooltip = failedRow.querySelector('[data-tooltip-text="目标目录无写入权限"]')
+    expect(failedTooltip).not.toBeNull()
+    expect(failedTooltip).toHaveAttribute('data-tooltip-disabled', 'false')
+
+    const emptyErrRow = container.querySelector('[data-history-id="3"]')!
+    expect(emptyErrRow.querySelector('[data-tooltip-disabled="true"]')).not.toBeNull()
   })
 
   it('uses compact group headers in grouped narrow desktop mode', async () => {

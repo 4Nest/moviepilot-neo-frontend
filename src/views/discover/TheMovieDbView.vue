@@ -473,7 +473,7 @@ onUnmounted(() => {
         @end="handleVoteAverageEnd"
         @keyup="handleSliderKeyup"
       />
-      <div class="discover-vote-count" :title="t('tmdb.minVoteCount')">
+      <div class="discover-vote-count">
         <span class="discover-vote-count__label" aria-hidden="true">
           <VIcon icon="mdi-account-check-outline" size="13" />
           <span>{{ t('tmdb.voteCountPrefix') }}</span>

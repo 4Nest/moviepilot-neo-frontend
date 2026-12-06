@@ -75,7 +75,6 @@ onBeforeUnmount(() => {
       'dashboard-retry-button--deferred': props.deferred,
       'dashboard-retry-button--interactive': isCardInteractive,
     }"
-    :title="props.label"
     :aria-label="props.label"
     @click="emit('retry')"
   >

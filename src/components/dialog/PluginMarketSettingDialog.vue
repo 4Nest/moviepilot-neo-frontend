@@ -556,7 +556,8 @@ onMounted(() => {
 
 .mp-dialog-footer {
   gap: 8px;
-  padding: 10px 20px !important;
+  padding-block: 10px !important;
+  padding-inline: 20px !important;
 }
 
 .plugin-market-title {
@@ -570,7 +571,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 0.875rem;
   min-block-size: 0;
-  padding: 18px 22px !important;
+  padding-block: 18px !important;
+  padding-inline: 22px !important;
 }
 
 .plugin-market-toolbar {
@@ -728,6 +730,7 @@ onMounted(() => {
 @media (width <= 600px) {
   .plugin-market-dialog-card {
     block-size: 100dvh;
+    max-block-size: none;
   }
 
   .plugin-market-card-item {

@@ -458,7 +458,6 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
             data-testid="site-test-btn"
             class="site-card__action-btn relative flex items-center justify-center"
             :disabled="testButtonDisable"
-            :title="testButtonText"
             :aria-label="testButtonText"
             @click.stop="testSite"
           >
@@ -479,7 +478,6 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
             icon
             variant="text"
             class="site-card__action-btn"
-            :title="t('site.viewUserData')"
             :aria-label="t('site.viewUserData')"
             @click.stop="handleSiteUserData"
           >
@@ -492,7 +490,6 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
             icon
             variant="text"
             class="site-card__action-btn"
-            :title="t('site.updateCookie')"
             :aria-label="t('site.updateCookie')"
             @click.stop="handleSiteUpdate"
           >
@@ -500,14 +497,7 @@ const siteMenuLocation = computed(() => (display.smAndDown.value ? 'bottom end' 
             <VTooltip activator="parent" location="top">{{ t('site.updateCookie') }}</VTooltip>
           </VBtn>
 
-          <VBtn
-            icon
-            variant="text"
-            class="site-card__action-btn"
-            :title="t('common.moreActions')"
-            :aria-label="t('common.moreActions')"
-            @click.stop
-          >
+          <VBtn icon variant="text" class="site-card__action-btn" :aria-label="t('common.moreActions')" @click.stop>
             <VIcon icon="mdi-dots-vertical" size="16" />
             <VTooltip activator="parent" location="top">{{ t('common.moreActions') }}</VTooltip>
             <VMenu :activator="'parent'" :close-on-content-click="true" :location="siteMenuLocation">

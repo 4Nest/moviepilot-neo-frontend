@@ -196,4 +196,39 @@ describe('资源缓存描述与分段切换', () => {
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('无权清空'))
     expect(mocks.toastSuccess).not.toHaveBeenCalledWith(expect.stringContaining('清空'))
   })
+
+  it('为海报与操作列预留足够固定宽度，并渲染单行省略站点名与三枚操作按钮', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440, writable: true })
+    window.dispatchEvent(new Event('resize'))
+    mocks.apiGet.mockResolvedValue({
+      data: {
+        count: 1,
+        sites: 1,
+        data: [
+          {
+            hash: 'wide-actions-hash',
+            title: '三按钮操作列资源',
+            description: '',
+            domain: 'example.test',
+            page_url: 'https://example.test/details/1',
+            site_name: 'UltraLongPrivateTrackerSiteNameWithoutSpaces',
+            size: 1024 * 1024 * 1024.5,
+          },
+        ],
+      },
+    })
+
+    const { container } = await renderWithProviders(CacheView)
+    expect(await screen.findByText('三按钮操作列资源')).toBeInTheDocument()
+
+    const headers = Array.from(container.querySelectorAll<HTMLTableCellElement>('thead th'))
+    expect(headers).toHaveLength(8)
+    expect(Number.parseInt(headers[1].style.width, 10)).toBeGreaterThanOrEqual(72)
+    expect(Number.parseInt(headers[7].style.width, 10)).toBeGreaterThanOrEqual(144)
+
+    const siteCell = container.querySelector('.cache-site-name')
+    expect(siteCell).toHaveTextContent('UltraLongPrivateTrackerSiteNameWithoutSpaces')
+    expect(container.querySelectorAll('.cache-row-actions .cache-icon-trigger')).toHaveLength(3)
+    expect(container.querySelector('.cache-tabular')).not.toBeNull()
+  })
 })

@@ -326,7 +326,7 @@ watch(
 
     <div class="slider-content-wrapper">
       <div class="slider-content-container">
-        <div ref="slideContentRef" class="slider-content" tabindex="0" @scroll="handleContentScroll">
+        <div ref="slideContentRef" class="slider-content" @scroll="handleContentScroll">
           <template v-if="loading">
             <div class="loading-track" :style="{ gap: `${itemGap}px` }">
               <slot name="loading" :item-width="resolvedItemWidth" />

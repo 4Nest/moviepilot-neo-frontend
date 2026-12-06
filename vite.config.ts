@@ -384,6 +384,7 @@ export default defineConfig(({ command, mode, isPreview }) => ({
         'src/views/discover/PersonCardSlideView.vue',
         'src/views/reorganize/TransferHistoryView.vue',
         'src/utils/mediaStatusCache.ts',
+        'src/utils/overflowTooltip.ts',
         'src/utils/searchStream.ts',
         'src/views/site/SiteCardListView.vue',
         'src/views/reorganize/DownloadingListView.vue',
@@ -819,6 +820,12 @@ export default defineConfig(({ command, mode, isPreview }) => ({
           statements: 80,
         },
         'src/utils/mediaStatusCache.ts': {
+          branches: 85,
+          functions: 90,
+          lines: 90,
+          statements: 90,
+        },
+        'src/utils/overflowTooltip.ts': {
           branches: 85,
           functions: 90,
           lines: 90,

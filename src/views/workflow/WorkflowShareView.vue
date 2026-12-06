@@ -598,7 +598,6 @@ onUnmounted(() => {
       :min-item-width="workflowShareGridMinItemWidth"
       :gap="workflowShareGridGap"
       :estimated-item-height="176"
-      tabindex="0"
     >
       <template #default="{ item }">
         <WorkflowShareCard

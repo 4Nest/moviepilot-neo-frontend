@@ -39,7 +39,6 @@ function handleShortDramaClick() {
       class="discover-toolbar-pill"
       :class="excludeShortDrama ? 'discover-toolbar-pill--active' : 'discover-toolbar-pill--inactive'"
       :aria-pressed="excludeShortDrama"
-      :title="t('discover.excludeShortDramaHint')"
       data-testid="short-drama-toggle"
       @click="handleShortDramaClick"
     >

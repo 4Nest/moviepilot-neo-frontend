@@ -530,4 +530,35 @@ describe('SiteResourceDialog', () => {
     await user.click(screen.getByRole('button', { name: '关闭' }))
     expect(close).toHaveBeenCalledOnce()
   })
+
+  it('reserves fixed desktop widths for quick actions, publish date, and 4-digit stats columns at 960px', async () => {
+    setViewport(960)
+    server.use(
+      siteCategoriesHandler(501, []),
+      siteResourcesHandler(501, [
+        createTorrentInfo({
+          page_url: 'https://tracker.example.com/details/960',
+          peers: 1234,
+          pubdate: '2026-12-06 18:30:00',
+          seeders: 5678,
+          size: 1024 ** 3 * 18.5,
+          title: '窄桌面视口资源测试',
+        }),
+      ]),
+    )
+
+    const { container } = await renderDialog()
+    expect(await screen.findByText('窄桌面视口资源测试', ignoreTooltipOverlay)).toBeInTheDocument()
+
+    const headers = Array.from(container.querySelectorAll<HTMLTableCellElement>('thead th'))
+    expect(headers).toHaveLength(4)
+    expect(headers[1].style.width).toBe('96px')
+    expect(headers[2].style.width).toBe('132px')
+    expect(headers[3].style.width).toBe('148px')
+
+    expect(screen.getByRole('button', { name: '添加下载' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看详情' })).toBeEnabled()
+    expect(container.querySelector('.site-resource-stats-cell__item--seeders')).toHaveTextContent('5678')
+    expect(container.querySelector('.site-resource-stats-cell__item--peers')).toHaveTextContent('1234')
+  })
 })

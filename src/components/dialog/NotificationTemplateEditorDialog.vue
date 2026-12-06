@@ -951,12 +951,12 @@ function submitTemplate() {
                 :key="action.id"
                 type="button"
                 class="template-format-btn"
-                :title="getActionTooltip(action)"
                 :aria-label="action.label"
                 @mousedown.prevent
                 @click="handleFormatAction(action.id)"
               >
                 <VIcon :icon="action.icon" size="16" />
+                <VTooltip activator="parent" location="top">{{ getActionTooltip(action) }}</VTooltip>
               </button>
             </div>
             <span class="template-format-divider" aria-hidden="true" />
@@ -966,12 +966,12 @@ function submitTemplate() {
                 :key="action.id"
                 type="button"
                 class="template-format-btn"
-                :title="getActionTooltip(action)"
                 :aria-label="action.label"
                 @mousedown.prevent
                 @click="handleFormatAction(action.id)"
               >
                 <VIcon :icon="action.icon" size="16" />
+                <VTooltip activator="parent" location="top">{{ getActionTooltip(action) }}</VTooltip>
               </button>
             </div>
           </template>
@@ -1170,13 +1170,15 @@ function submitTemplate() {
             <button
               type="button"
               class="template-format-btn"
-              :title="t('setting.notification.templatePreviewShuffleImage')"
               :aria-label="t('setting.notification.templatePreviewShuffleImage')"
               :disabled="shufflingImage"
               @click="validateTemplates({ randomizeImage: true })"
             >
               <VProgressCircular v-if="shufflingImage" indeterminate size="13" width="2" color="primary" />
               <VIcon v-else icon="mdi-image-refresh-outline" size="16" />
+              <VTooltip activator="parent" location="top">
+                {{ t('setting.notification.templatePreviewShuffleImage') }}
+              </VTooltip>
             </button>
           </div>
           <div v-if="currentTabHasErrors && hasPreviewContent" class="template-preview-stale-note">

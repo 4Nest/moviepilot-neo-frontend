@@ -7,6 +7,7 @@ import { formatDateDifference } from '@core/utils/formatters'
 import { useFallbackImage } from '@/composables/useFallbackImage'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
+import { nativeChromeActive } from '@/native/layout'
 import { useToast } from 'vue-toastification'
 
 const emit = defineEmits(['close'])
@@ -84,6 +85,12 @@ function getHistoryTitle(item: DownloadHistory) {
   return item.title || item.torrent_name || t('dialog.downloadHistory.unknownTitle')
 }
 
+// 桌面端维持 42rem；窄屏仅原生壳层交由全屏 Sheet 接管，移动 Web/PWA 浮动卡片赋予明确弹性高度防止列表坍塌。
+const dialogHeight = computed(() => {
+  if (display.mdAndUp.value) return '42rem'
+  return nativeChromeActive.value ? undefined : 'min(78dvh, 42rem)'
+})
+
 /** 合并下载历史的季号和集号。 */
 function getSeasonEpisode(item: DownloadHistory) {
   return `${item.seasons || ''}${item.episodes || ''}`
@@ -91,12 +98,7 @@ function getSeasonEpisode(item: DownloadHistory) {
 </script>
 
 <template>
-  <VDialog
-    scrollable
-    max-width="50rem"
-    :height="display.mdAndUp.value ? '42rem' : undefined"
-    :fullscreen="!display.mdAndUp.value"
-  >
+  <VDialog scrollable max-width="50rem" :height="dialogHeight" :fullscreen="!display.mdAndUp.value">
     <VCard class="download-history-dialog mx-auto d-flex flex-column" width="100%">
       <VCardItem class="flex-none">
         <VCardTitle>{{ t('dialog.downloadHistory.title') }}</VCardTitle>
@@ -208,12 +210,12 @@ function getSeasonEpisode(item: DownloadHistory) {
 
 <style scoped>
 .download-history-dialog {
-  block-size: 100%;
   overflow: hidden !important;
+  block-size: 100%;
 }
 
 .download-history-dialog__scroll {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -286,9 +288,19 @@ function getSeasonEpisode(item: DownloadHistory) {
 }
 
 .download-history-empty__description {
-  max-inline-size: 22rem;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 0.875rem;
+  max-inline-size: 22rem;
+}
+
+@media (width <= 959.98px) {
+  .download-history-dialog {
+    block-size: min(78dvh, 42rem);
+  }
+
+  :global(.v-dialog--fullscreen) .download-history-dialog {
+    block-size: 100%;
+  }
 }
 
 @media (width <= 600px) {

@@ -2536,19 +2536,22 @@ const isMacOS = computed(() => {
   align-items: flex-end;
   inset-block-start: 16px;
   inset-inline-end: 20px;
+  max-block-size: calc(100% - 36px);
   max-inline-size: min(370px, calc(100vw - 32px));
 }
 
 .workflow-node-policy-bar {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 10px;
   border: 1px solid rgba(var(--v-theme-primary), 0.25);
   border-radius: 999px;
   background-color: rgb(var(--v-theme-surface));
   box-shadow: 0 4px 16px rgba(0, 0, 0, 10%);
   gap: 10px;
+  padding-block: 6px;
+  padding-inline: 10px;
 }
 
 .workflow-node-policy-bar__info {
@@ -2585,6 +2588,12 @@ const isMacOS = computed(() => {
   gap: 12px;
   inline-size: min(370px, calc(100vw - 32px));
   overflow-y: auto;
+}
+
+.workflow-node-policy-panel {
+  flex: 1 1 auto;
+  max-block-size: calc(100% - 36px);
+  min-block-size: 0;
 }
 
 .workflow-simulation-panel {

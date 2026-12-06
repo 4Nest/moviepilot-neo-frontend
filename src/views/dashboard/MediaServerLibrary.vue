@@ -162,7 +162,6 @@ onActivated(() => {
         :get-item-key="item => `${item.dashboardServer}:${item.id ?? item.link ?? item.name}`"
         :min-item-width="240"
         :estimated-item-height="160"
-        tabindex="0"
       >
         <template #default="{ item }">
           <LibraryCard :media="item" height="10rem" />

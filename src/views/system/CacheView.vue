@@ -748,13 +748,13 @@ watch([titleFilter, siteFilter], () => {
             class="cache-desktop-table"
             :headers="[
               { title: '', key: 'data-table-select', sortable: false, width: '44px' },
-              { title: t('setting.cache.poster'), key: 'poster', sortable: false, width: '68px' },
+              { title: t('setting.cache.poster'), key: 'poster', sortable: false, width: '76px' },
               { title: t('setting.cache.torrentTitle'), key: 'title', sortable: true },
               { title: t('setting.cache.site'), key: 'site_name', sortable: true, width: '116px' },
-              { title: t('setting.cache.size'), key: 'size', sortable: true, width: '98px' },
+              { title: t('setting.cache.size'), key: 'size', sortable: true, width: '106px' },
               { title: t('setting.cache.publishTime'), key: 'pubdate', sortable: true, width: '132px' },
               { title: t('setting.cache.recognitionResult'), key: 'media_info', sortable: false, width: '196px' },
-              { title: t('setting.cache.actions'), key: 'actions', sortable: false, width: '124px' },
+              { title: t('setting.cache.actions'), key: 'actions', sortable: false, width: '148px' },
             ]"
             :items="filteredData"
             :loading="loading"
@@ -809,6 +809,11 @@ watch([titleFilter, siteFilter], () => {
                   {{ item.season_episode }} {{ item.resource_term }}
                 </div>
               </div>
+            </template>
+
+            <!-- 站点列 -->
+            <template #item.site_name="{ item }">
+              <span class="cache-site-name" :title="item.site_name || ''">{{ item.site_name }}</span>
             </template>
 
             <!-- 大小列 -->
@@ -1051,6 +1056,11 @@ watch([titleFilter, siteFilter], () => {
   min-inline-size: 1060px;
 }
 
+.cache-desktop-table :deep(th:last-child),
+.cache-desktop-table :deep(td:last-child) {
+  padding-inline: 12px;
+}
+
 .cache-desktop-page :deep(.v-data-table) {
   overflow: hidden;
   border: 0;
@@ -1114,9 +1124,18 @@ watch([titleFilter, siteFilter], () => {
   overflow-wrap: anywhere;
 }
 
+.cache-site-name {
+  display: block;
+  overflow: hidden;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cache-tabular {
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .cache-muted {

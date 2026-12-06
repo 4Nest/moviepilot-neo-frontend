@@ -349,4 +349,15 @@ describe('SiteCard interactions', () => {
     await waitFor(() => expect(getActiveRequestsCount()).toBe(0))
     await waitFor(() => expect(container.querySelector<HTMLImageElement>('img')?.src).toContain('/site.webp'))
   })
+
+  it('keeps aria-label on action buttons without duplicate native title attributes alongside VTooltip', async () => {
+    const { container } = await renderCard()
+    const actionButtons = Array.from(container.querySelectorAll<HTMLButtonElement>('.site-card__action-btn'))
+
+    expect(actionButtons).toHaveLength(4)
+    for (const button of actionButtons) {
+      expect(button.getAttribute('aria-label')).toBeTruthy()
+      expect(button).not.toHaveAttribute('title')
+    }
+  })
 })

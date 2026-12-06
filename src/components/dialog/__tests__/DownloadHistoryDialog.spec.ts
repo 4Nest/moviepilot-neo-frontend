@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { cwd } from 'node:process'
 import DialogCloseBtn from '@/@core/components/DialogCloseBtn.vue'
 import type { DownloadHistory } from '@/api/types'
 import DownloadHistoryDialog from '@/components/dialog/DownloadHistoryDialog.vue'
+import { NativeLayoutAdapter } from '@/native/layout'
 import { screen, waitFor, within } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
 import {
@@ -12,7 +16,7 @@ import { server } from '@tests/support/msw/server'
 import { renderWithProviders } from '@tests/support/render'
 import { HttpResponse, http } from 'msw'
 import { defineComponent, h, onMounted, ref, type PropType } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type InfiniteScrollStatus = 'empty' | 'error' | 'ok'
 
@@ -159,8 +163,20 @@ async function renderDialog() {
 }
 
 describe('DownloadHistoryDialog', () => {
+  let nativeAdapter: NativeLayoutAdapter
+
   beforeEach(() => {
+    nativeAdapter = new NativeLayoutAdapter(document, window)
+    nativeAdapter.setActive(false)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280, writable: true })
+    window.dispatchEvent(new Event('resize'))
     vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    nativeAdapter.setActive(false)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280, writable: true })
+    window.dispatchEvent(new Event('resize'))
   })
 
   it('loads and renders download history with page parameters', async () => {
@@ -274,5 +290,37 @@ describe('DownloadHistoryDialog', () => {
 
     expect(await screen.findByText('重试成功历史')).toBeInTheDocument()
     expect(requestCount).toBe(2)
+  })
+
+  it('assigns an explicit flexible height on narrow mobile web viewports while preserving native fullscreen sheets', async () => {
+    const item = createHistory({ title: '窄屏可见历史' })
+    server.use(downloadHistoryHandler([item]))
+
+    // 移动 Web / PWA 窄屏（<=960px 且非原生壳层）：AppDialog 降级为浮动卡片时保留明确高度，防止列表坍塌为 0px
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390, writable: true })
+    window.dispatchEvent(new Event('resize'))
+    const mobileWeb = await renderDialog()
+    expect(await screen.findByText('窄屏可见历史')).toBeInTheDocument()
+    expect(document.querySelector('.v-dialog--fullscreen')).toBeNull()
+    const mobileContent = document.querySelector<HTMLElement>('.v-dialog .v-overlay__content')
+    expect(mobileContent).not.toBeNull()
+    expect(mobileContent?.style.height).toBe('min(78dvh, 42rem)')
+    mobileWeb.unmount()
+
+    // 原生壳层窄屏：保留全屏 Sheet，不写死浮动卡片高度
+    nativeAdapter.setActive(true)
+    await renderDialog()
+    expect(await screen.findByText('窄屏可见历史')).toBeInTheDocument()
+    expect(document.querySelector('.v-dialog--fullscreen')).not.toBeNull()
+    const nativeContent = document.querySelector<HTMLElement>('.v-dialog--fullscreen .v-overlay__content')
+    expect(nativeContent).not.toBeNull()
+    expect(nativeContent?.style.height).toBe('')
+
+    // 样式层契约兜底：窄屏浮动态具备 block-size: min(78dvh, 42rem) 且列表使用 flex: 1 1 auto
+    const source = readFileSync(resolve(cwd(), 'src/components/dialog/DownloadHistoryDialog.vue'), 'utf8')
+    expect(source).toMatch(
+      /\.download-history-dialog__scroll\s*\{[\s\S]*?flex:\s*1 1 auto;[\s\S]*?min-block-size:\s*0;/,
+    )
+    expect(source).toMatch(/block-size:\s*min\(78dvh,\s*42rem\);/)
   })
 })

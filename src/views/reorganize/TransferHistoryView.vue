@@ -20,6 +20,7 @@ import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useRangeSelection } from '@/composables/useRangeSelection'
 import type { PropType } from 'vue'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
+import { bindOverflowTooltipActivator } from '@/utils/overflowTooltip'
 import noImage from '@images/no-image.jpeg'
 
 const TransferHistoryDeleteDialog = defineAsyncComponent(
@@ -1562,7 +1563,7 @@ onUnmounted(() => {
             </span>
             <VTooltip :text="item.cloud_path || ''" max-width="520">
               <template #activator="{ props }">
-                <span v-bind="props" class="history-paths__cloud" :title="item.cloud_path || ''">
+                <span v-bind="bindOverflowTooltipActivator(props)" class="history-paths__cloud">
                   <span class="history-paths__dir">{{ splitHistoryPath(item.cloud_path).dir }}</span
                   ><span class="history-paths__file history-paths__file--cloud">{{
                     splitHistoryPath(item.cloud_path).file
@@ -1592,7 +1593,7 @@ onUnmounted(() => {
             </span>
             <VTooltip :text="item.strm_path" max-width="520">
               <template #activator="{ props }">
-                <span v-bind="props" class="history-paths__strm" :title="item.strm_path">
+                <span v-bind="bindOverflowTooltipActivator(props)" class="history-paths__strm">
                   <span class="history-paths__dir">{{ splitHistoryPath(item.strm_path).dir }}</span
                   ><span class="history-paths__file history-paths__file--strm">{{
                     splitHistoryPath(item.strm_path).file
@@ -1618,7 +1619,7 @@ onUnmounted(() => {
             <VChip v-if="item?.status" variant="tonal" color="success" size="x-small" label class="history-pill">
               {{ t('transferHistory.status.success') }}
             </VChip>
-            <VTooltip v-else :text="item?.errmsg" max-width="360">
+            <VTooltip v-else :disabled="!item?.errmsg" :text="item?.errmsg" max-width="360">
               <template #activator="{ props }">
                 <VChip
                   v-bind="props"
@@ -2861,6 +2862,10 @@ onUnmounted(() => {
   inline-size: 100%;
   padding: 10px 12px;
   text-align: start;
+}
+
+.transfer-history-mobile-record__paths:focus-visible {
+  outline-offset: -2px;
 }
 
 .transfer-history-mobile-record__path-row {

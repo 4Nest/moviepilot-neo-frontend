@@ -594,6 +594,7 @@ onUnmounted(() => {
 
 .queue-overall {
   display: grid;
+  flex: 0 0 auto;
   align-items: center;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   gap: 1.25rem;
@@ -628,6 +629,7 @@ onUnmounted(() => {
   overflow: hidden;
   flex: 1 1 auto;
   grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   margin-block-start: 1.5rem;
   min-block-size: 0;
 }
@@ -647,7 +649,6 @@ onUnmounted(() => {
   position: relative;
   display: grid;
   align-items: center;
-  padding: 0.75rem 0.85rem;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -656,6 +657,8 @@ onUnmounted(() => {
   gap: 0.85rem;
   grid-template-columns: 4rem minmax(0, 1fr);
   inline-size: 100%;
+  padding-block: 0.75rem;
+  padding-inline: 0.85rem;
   text-align: start;
   transition:
     border-color 0.16s ease,
@@ -719,13 +722,17 @@ onUnmounted(() => {
 }
 
 .queue-detail {
+  display: flex;
   overflow: hidden;
+  flex-direction: column;
+  min-block-size: 0;
   min-inline-size: 0;
   padding-inline-start: 1.5rem;
 }
 
 .active-media {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   gap: 1rem;
@@ -766,6 +773,7 @@ onUnmounted(() => {
 }
 
 .queue-task-header {
+  flex: 0 0 auto;
   border-block-end: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   color: rgba(var(--v-theme-on-surface), 0.5);
   font-size: 0.75rem;
@@ -774,7 +782,8 @@ onUnmounted(() => {
 }
 
 .queue-task-list {
-  max-block-size: 23rem;
+  flex: 1 1 0;
+  min-block-size: 0;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -856,6 +865,8 @@ onUnmounted(() => {
 
 @media (width <= 959.98px) {
   .transfer-queue-content {
+    flex: 1 1 auto;
+    block-size: auto;
     min-block-size: 0;
     overflow-y: auto;
     padding-block: 0.75rem calc(0.75rem + env(safe-area-inset-bottom)) !important;
@@ -886,11 +897,11 @@ onUnmounted(() => {
   }
 
   .media-selector {
+    overflow: auto hidden;
     flex-direction: row;
     border-inline-end: 0;
     gap: 0.75rem;
     margin-inline: -1rem;
-    overflow: auto hidden;
     padding-block: 0.5rem 1rem;
     padding-inline: 1.25rem;
     scroll-snap-type: inline mandatory;
@@ -937,14 +948,9 @@ onUnmounted(() => {
   }
 
   .queue-detail {
+    display: block;
     overflow: visible;
     padding-inline-start: 0;
-  }
-
-  .transfer-queue-content {
-    flex: 1 1 auto;
-    block-size: auto;
-    min-block-size: 0;
   }
 
   .active-media {
@@ -968,6 +974,7 @@ onUnmounted(() => {
 
   .queue-task-list {
     overflow: visible;
+    flex: none;
     max-block-size: none;
   }
 

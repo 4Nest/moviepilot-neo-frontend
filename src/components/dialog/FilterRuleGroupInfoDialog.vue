@@ -360,7 +360,6 @@ onMounted(() => {
               variant="tonal"
               size="small"
               class="app-dialog-actions__icon-btn"
-              :title="t('filterRule.add')"
               :aria-label="t('filterRule.add')"
               @click="addFilterCard"
             >
@@ -376,7 +375,6 @@ onMounted(() => {
               variant="tonal"
               size="small"
               class="app-dialog-actions__icon-btn"
-              :title="t('filterRule.import')"
               :aria-label="t('filterRule.import')"
               @click="importRules('priority')"
             >
@@ -392,7 +390,6 @@ onMounted(() => {
               variant="tonal"
               size="small"
               class="app-dialog-actions__icon-btn"
-              :title="t('filterRule.share')"
               :aria-label="t('filterRule.share')"
               @click="shareRules"
             >

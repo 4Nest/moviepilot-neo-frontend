@@ -174,7 +174,6 @@ onUnmounted(() => {
       :gap="gridGap"
       :item-aspect-ratio="1.5"
       :get-item-key="getPersonIdentity"
-      tabindex="0"
     >
       <template #default="{ item }">
         <PersonCard :person="item" />

@@ -708,8 +708,9 @@ describe('SubscribeCard item operations', () => {
     expect(getDialogCall().props).toEqual({ subscribe: media })
 
     // 顶层 decision_summary 为空时从启用版本取最新 updated_at（v-2 而非已停用的 v-3）
-    const footLeft = container.querySelector('.subscribe-card-foot-left') as HTMLElement
-    await fireEvent.mouseEnter(footLeft)
+    const decisionTrigger = container.querySelector('[data-testid="subscribe-card-decision-trigger"]') as HTMLElement
+    expect(decisionTrigger).not.toBeNull()
+    await fireEvent.mouseEnter(decisionTrigger)
     expect(await screen.findByText('S01E02 · 搜索 8 · 匹配 1 · 下载 0 · 等待洗版')).toBeInTheDocument()
   })
 
@@ -830,5 +831,37 @@ describe('SubscribeCard item operations', () => {
     expect(mobileImg).not.toBeNull()
     await fireEvent.error(mobileImg as HTMLImageElement)
     expect(mobileView.container.querySelector('[data-subscribe-state-icon="mdi-shimmer"]')).not.toBeNull()
+  })
+
+  it('keeps progress and decision-summary tooltip activators as non-nested sibling nodes on desktop cards', async () => {
+    setViewport(1024)
+    const { container } = await renderCard({
+      decision_summary: {
+        downloaded: 1,
+        matched: 2,
+        reason: '等待洗版',
+        result: 'skipped',
+        searched: 6,
+        target: 'S01E09',
+        updated_at: '2026-07-18 12:00:00',
+      },
+      lack_episode: 4,
+      total_episode: 12,
+      type: '电视剧',
+    })
+
+    const progressTrigger = container.querySelector('[data-testid="subscribe-card-progress-trigger"]') as HTMLElement
+    const decisionTrigger = container.querySelector('[data-testid="subscribe-card-decision-trigger"]') as HTMLElement
+    expect(progressTrigger).not.toBeNull()
+    expect(decisionTrigger).not.toBeNull()
+    expect(progressTrigger.contains(decisionTrigger)).toBe(false)
+    expect(decisionTrigger.contains(progressTrigger)).toBe(false)
+
+    await fireEvent.mouseEnter(progressTrigger)
+    expect(await screen.findByText('已下载 8 · 共 12 集')).toBeInTheDocument()
+    await fireEvent.mouseLeave(progressTrigger)
+
+    await fireEvent.mouseEnter(decisionTrigger)
+    expect(await screen.findByText('S01E09 · 搜索 6 · 匹配 2 · 下载 1 · 等待洗版')).toBeInTheDocument()
   })
 })

@@ -258,5 +258,7 @@ describe('TheMovieDbView', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(mediaList.requests.length).toBe(countBeforeTyping + 1)
     expect(latestMediaListRequest(mediaList).params.vote_count).toBe('120')
+    expect(document.querySelector('.discover-vote-count')).not.toHaveAttribute('title')
+    expect(screen.getByTestId('short-drama-toggle')).not.toHaveAttribute('title')
   })
 })

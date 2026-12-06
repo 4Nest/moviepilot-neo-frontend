@@ -71,8 +71,10 @@ export default {
     },
   },
   VTooltip: {
-    // set v-tooltip default location to top
+    // 全局默认延迟显示，避免鼠标快速划过列表或图标栏时秒弹遮挡视线
     location: 'top',
+    openDelay: 420,
+    closeDelay: 60,
     transition: 'mp-popover-transition',
   },
   VCheckboxBtn: {

@@ -199,7 +199,6 @@ onActivated(() => {
           :get-item-key="item => item.id || item.link || item.title"
           :min-item-width="LATEST_CARD_MIN_WIDTH"
           :item-aspect-ratio="1.5"
-          tabindex="0"
         >
           <template #default="{ item }">
             <PosterCard :media="item" />

@@ -203,7 +203,6 @@ onActivated(() => {
           :get-item-key="item => `${item.dashboardServer}:${item.id || item.link || item.title}`"
           :min-item-width="PLAYING_CARD_MIN_WIDTH"
           :estimated-item-height="174"
-          tabindex="0"
         >
           <template #default="{ item }">
             <PlayingBackdropCard :media="item" height="10.875rem" />

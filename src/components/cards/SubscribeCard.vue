@@ -761,31 +761,42 @@ function handleCardClick() {
                 <VCardText class="subscribe-card-desktop-foot mt-auto">
                   <div class="subscribe-card-foot-left">
                     <!-- 守卫改用 safeTotalEpisode：防御负数/NaN/Infinity，同时兼容无 season 字段的电视剧订阅 -->
-                    <div v-if="safeTotalEpisode > 0" class="subscribe-card-stat">
+                    <div
+                      v-if="safeTotalEpisode > 0"
+                      class="subscribe-card-stat subscribe-card-stat--progress"
+                      data-testid="subscribe-card-progress-trigger"
+                    >
                       <VIcon icon="mdi-progress-download" size="14" color="white" class="flex-shrink-0" />
                       <span class="subscribe-card-metric text-white">{{ subscribeProgressText }}</span>
                       <VTooltip v-if="subscribeProgressTooltip" activator="parent" location="top">
                         {{ subscribeProgressTooltip }}
                       </VTooltip>
                     </div>
-                    <!-- 多版本提示套用进度项模式：图标 + 已完成版本数/总版本数（全停用时不展示无意义的 0 / 0） -->
-                    <div v-if="showMultiVersionBadge" class="subscribe-card-stat">
-                      <VIcon icon="mdi-layers-triple-outline" size="14" color="white" class="flex-shrink-0" />
-                      <span class="subscribe-card-metric text-white">
-                        {{ completedVersionCount }} / {{ versionCount }}
-                      </span>
-                    </div>
-                    <span
-                      v-if="isSuperUser && subscriberName"
-                      class="subscribe-card-owner"
-                      data-testid="subscribe-card-owner"
+                    <!-- 独立兄弟容器承载多版本、订阅者与决策摘要 Tooltip，杜绝与进度 Tooltip 父子嵌套重叠 -->
+                    <div
+                      v-if="showMultiVersionBadge || (isSuperUser && subscriberName) || decisionSummaryText"
+                      class="subscribe-card-foot-summary"
+                      data-testid="subscribe-card-decision-trigger"
                     >
-                      <VIcon icon="mdi-account-outline" size="11" class="flex-shrink-0" />
-                      <span class="subscribe-card-owner__name">{{ subscriberName }}</span>
-                    </span>
-                    <VTooltip v-if="decisionSummaryText" activator="parent" location="top">
-                      {{ decisionSummaryText }}
-                    </VTooltip>
+                      <!-- 多版本提示套用进度项模式：图标 + 已完成版本数/总版本数（全停用时不展示无意义的 0 / 0） -->
+                      <div v-if="showMultiVersionBadge" class="subscribe-card-stat">
+                        <VIcon icon="mdi-layers-triple-outline" size="14" color="white" class="flex-shrink-0" />
+                        <span class="subscribe-card-metric text-white">
+                          {{ completedVersionCount }} / {{ versionCount }}
+                        </span>
+                      </div>
+                      <span
+                        v-if="isSuperUser && subscriberName"
+                        class="subscribe-card-owner"
+                        data-testid="subscribe-card-owner"
+                      >
+                        <VIcon icon="mdi-account-outline" size="11" class="flex-shrink-0" />
+                        <span class="subscribe-card-owner__name">{{ subscriberName }}</span>
+                      </span>
+                      <VTooltip v-if="decisionSummaryText" activator="parent" location="top">
+                        {{ decisionSummaryText }}
+                      </VTooltip>
+                    </div>
                   </div>
                   <!-- 右下角元数据：与左侧指标同行弹性排布，避免多版本或长集数时重叠 -->
                   <div v-if="rightBottomStateDisplay" class="subscribe-card-corner-meta text-gray-300">
@@ -900,6 +911,16 @@ function handleCardClick() {
   flex: 1 1 auto;
   align-items: center;
   gap: 7px;
+  min-inline-size: 0;
+  overflow: hidden;
+}
+
+.subscribe-card-foot-summary {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-block-size: 19px;
   min-inline-size: 0;
   overflow: hidden;
 }

@@ -1522,7 +1522,7 @@ defineExpose({
                       <VExpansionPanelTitle class="setting-expansion__title">
                         <VIcon icon="mdi-checkbox-multiple-outline" size="18" class="me-2" />
                         <span>{{ t('setting.system.scrapingSwitchSettings') }}</span>
-                        <VTooltip location="bottom" open-delay="200">
+                        <VTooltip location="bottom">
                           <template #activator="{ props: tooltipProps }">
                             <VBtn
                               v-bind="tooltipProps"

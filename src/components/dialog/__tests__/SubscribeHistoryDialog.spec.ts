@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { cwd } from 'node:process'
 import DialogCloseBtn from '@/@core/components/DialogCloseBtn.vue'
 import { mediaTypeDict } from '@/api/constants'
 import type { Subscribe } from '@/api/types'
 import SubscribeHistoryDialog from '@/components/dialog/SubscribeHistoryDialog.vue'
+import { NativeLayoutAdapter } from '@/native/layout'
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
 import {
@@ -14,7 +18,7 @@ import { server } from '@tests/support/msw/server'
 import { renderWithProviders } from '@tests/support/render'
 import { HttpResponse, http, type JsonBodyType } from 'msw'
 import { defineComponent, h, onMounted, ref, type PropType } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
@@ -185,11 +189,23 @@ function historyRow(item: Subscribe) {
 }
 
 describe('SubscribeHistoryDialog', () => {
+  let nativeAdapter: NativeLayoutAdapter
+
   beforeEach(() => {
+    nativeAdapter = new NativeLayoutAdapter(document, window)
+    nativeAdapter.setActive(false)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280, writable: true })
+    window.dispatchEvent(new Event('resize'))
     mocks.confirm.mockReset().mockResolvedValue(true)
     mocks.toastError.mockReset()
     vi.spyOn(console, 'error').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    nativeAdapter.setActive(false)
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280, writable: true })
+    window.dispatchEvent(new Event('resize'))
   })
 
   it('loads movie history with the exact type, page and count request', async () => {
@@ -516,5 +532,37 @@ describe('SubscribeHistoryDialog', () => {
     await user.click(within(historyRow(target)).getByText('删除'))
     await waitFor(() => expect(deleteRequested).toHaveBeenCalledOnce())
     await waitFor(() => expect(screen.queryByText(target.name)).not.toBeInTheDocument())
+  })
+
+  it('assigns an explicit flexible height on narrow mobile web viewports while preserving native fullscreen sheets', async () => {
+    const movie = createHistory({ name: '窄屏可见订阅' })
+    server.use(subscribeHistoryHandler('电影', [movie]))
+
+    // 移动 Web / PWA 窄屏非全屏态保留明确弹性高度，防止列表坍塌为 0px
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390, writable: true })
+    window.dispatchEvent(new Event('resize'))
+    const mobileWeb = await renderDialog('电影')
+    expect(await screen.findByText('窄屏可见订阅')).toBeInTheDocument()
+    expect(document.querySelector('.v-dialog--fullscreen')).toBeNull()
+    const mobileContent = document.querySelector<HTMLElement>('.v-dialog .v-overlay__content')
+    expect(mobileContent).not.toBeNull()
+    expect(mobileContent?.style.height).toBe('min(78dvh, 42rem)')
+    mobileWeb.unmount()
+
+    // 原生壳层窄屏保持全屏 Sheet，不覆盖原生全屏高度
+    nativeAdapter.setActive(true)
+    await renderDialog('电影')
+    expect(await screen.findByText('窄屏可见订阅')).toBeInTheDocument()
+    expect(document.querySelector('.v-dialog--fullscreen')).not.toBeNull()
+    const nativeContent = document.querySelector<HTMLElement>('.v-dialog--fullscreen .v-overlay__content')
+    expect(nativeContent).not.toBeNull()
+    expect(nativeContent?.style.height).toBe('')
+
+    // 样式层契约兜底
+    const source = readFileSync(resolve(cwd(), 'src/components/dialog/SubscribeHistoryDialog.vue'), 'utf8')
+    expect(source).toMatch(
+      /\.subscribe-history-dialog__scroll\s*\{[\s\S]*?flex:\s*1 1 auto;[\s\S]*?min-block-size:\s*0;/,
+    )
+    expect(source).toMatch(/block-size:\s*min\(78dvh,\s*42rem\);/)
   })
 })

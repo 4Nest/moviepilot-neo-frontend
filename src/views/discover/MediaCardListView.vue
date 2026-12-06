@@ -191,7 +191,6 @@ onUnmounted(() => {
       :gap="gridGap"
       :item-aspect-ratio="1.5"
       :get-item-key="getMediaIdentity"
-      tabindex="0"
     >
       <template #default="{ item }">
         <MediaCard :media="item" />

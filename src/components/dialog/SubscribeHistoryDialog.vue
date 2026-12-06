@@ -11,6 +11,7 @@ import ProgressDialog from './ProgressDialog.vue'
 import { useI18n } from '@/composables/useChineseText'
 import { mediaTypeDict } from '@/api/constants'
 import { useConfirm } from '@/composables/useConfirm'
+import { nativeChromeActive } from '@/native/layout'
 import { useToast } from 'vue-toastification'
 
 // 国际化
@@ -206,6 +207,12 @@ function getMediaTypeText(type: string | undefined) {
 
 const { fallbackImage } = useFallbackImage()
 
+// 桌面端维持 42rem；窄屏仅原生壳层交由全屏 Sheet 接管，移动 Web/PWA 浮动卡片赋予明确弹性高度防止列表坍塌。
+const dialogHeight = computed(() => {
+  if (display.mdAndUp.value) return '42rem'
+  return nativeChromeActive.value ? undefined : 'min(78dvh, 42rem)'
+})
+
 // 获取订阅历史海报地址，缺失时回退默认占位图
 function getHistoryPoster(item: Subscribe) {
   if (!item.poster) return fallbackImage.value
@@ -214,12 +221,7 @@ function getHistoryPoster(item: Subscribe) {
 </script>
 
 <template>
-  <VDialog
-    scrollable
-    max-width="50rem"
-    :height="display.mdAndUp.value ? '42rem' : undefined"
-    :fullscreen="!display.mdAndUp.value"
-  >
+  <VDialog scrollable max-width="50rem" :height="dialogHeight" :fullscreen="!display.mdAndUp.value">
     <VCard class="subscribe-history-dialog mx-auto d-flex flex-column" width="100%">
       <VCardItem class="flex-none">
         <VCardTitle>{{ t('dialog.subscribeHistory.title', { type: getMediaTypeText(props.type) }) }}</VCardTitle>
@@ -328,7 +330,7 @@ function getHistoryPoster(item: Subscribe) {
 }
 
 .subscribe-history-dialog__scroll {
-  flex: 1 1 0;
+  flex: 1 1 auto;
   min-block-size: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -371,5 +373,15 @@ function getHistoryPoster(item: Subscribe) {
   font-size: 0.875rem;
   line-height: 1.6;
   max-inline-size: 22rem;
+}
+
+@media (width <= 959.98px) {
+  .subscribe-history-dialog {
+    block-size: min(78dvh, 42rem);
+  }
+
+  :global(.v-dialog--fullscreen) .subscribe-history-dialog {
+    block-size: 100%;
+  }
 }
 </style>

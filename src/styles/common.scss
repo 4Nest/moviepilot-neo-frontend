@@ -88,9 +88,50 @@ textarea,
   caret-color: rgb(var(--v-theme-primary));
 }
 
-:is(a, button, summary, [tabindex]):focus-visible {
+// 仅对原生可聚焦控件与非负 tabindex 生效，排除自带圆角焦点环的 Vuetify 控件、画布节点/连线、滚动条滑块及浮层/滚动大容器，
+// 避免给弹窗（.v-overlay__content[tabindex="-1"]）、菜单列表、VueFlow 节点或卡片网格外圈画直角焦点框。
+:where(
+  a:not(.v-btn, .v-list-item, .v-tab, .v-chip),
+  button:not(.v-btn, .v-tab, .v-expansion-panel-title),
+  summary,
+  [tabindex]:not(
+    [tabindex^='-'],
+    .v-overlay__content,
+    .v-list,
+    .v-list-item,
+    .v-slide-group,
+    .v-chip,
+    .v-slider-thumb,
+    .vue-flow__node,
+    .vue-flow__edge,
+    .ps__thumb-x,
+    .ps__thumb-y,
+    .progressive-card-grid,
+    .slider-content
+  )
+):focus-visible {
   outline: 2px solid rgba(var(--v-theme-primary), 0.62);
   outline-offset: 2px;
+}
+
+// 折叠面板标题采用贴合自身圆角的内缩焦点环，避免外扩直角轮廓被面板 overflow: hidden 裁切。
+.v-expansion-panel-title:focus-visible {
+  outline: 2px solid rgba(var(--v-theme-primary), 0.62);
+  outline-offset: -2px;
+}
+
+// 显式兜底：浮层、程序化聚焦容器、画布节点/连线、滚动条滑块与大型卡片滚动容器不显示外圈直角焦点框。
+.v-overlay__content:focus,
+.v-overlay__content:focus-visible,
+.v-list:focus-visible,
+.v-slide-group:focus-visible,
+.vue-flow__node:focus-visible,
+.vue-flow__edge:focus-visible,
+.ps__thumb-x:focus-visible,
+.ps__thumb-y:focus-visible,
+.progressive-card-grid:focus-visible,
+.slider-content:focus-visible {
+  outline: none;
 }
 
 // 全局外观 token：Quiet Workbench 四层实色色阶、克制物理景深、1px 细描边与居中工作台宽度。
@@ -845,6 +886,16 @@ input.mp-search-field {
 .v-menu > .v-overlay__content,
 .v-tooltip > .v-overlay__content {
   transform-origin: top center;
+}
+
+// 统一高对比度 Tooltip 表面：独立于可自定义主色（避免浅色主色下 on-primary 变黑导致暗底黑字）。
+.v-tooltip > .v-overlay__content {
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: #1c1f29;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+  color: #f4f6fb;
+  line-height: 1.45;
 }
 
 .v-overlay__scrim,
@@ -1746,7 +1797,7 @@ input.mp-search-field {
   }
 
   .v-selection-control--dirty .v-switch__track {
-    border-color: transparent;
+    border-color: rgba(var(--v-theme-on-surface), 0.16);
     opacity: 1 !important;
 
     &:not([class*='bg-']) {
@@ -1775,18 +1826,42 @@ input.mp-search-field {
 
   .v-switch__thumb {
     border-radius: 50% !important;
-    background-color: #ffffff !important;
+    background-color: #fff !important;
     block-size: 12px !important;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22) !important;
-    color: #ffffff !important;
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 24%),
+      inset 0 0 0 0.5px rgba(15, 23, 42, 12%) !important;
+    color: #fff !important;
     inline-size: 12px !important;
     transform: none !important;
   }
 
+  // 开启态滑块跟随主色前景色，避免白色/浅色主色下出现白底白滑块；语义色轨道维持高对比纯白滑块。
+  .v-selection-control--dirty .v-switch__thumb {
+    background-color: rgb(var(--v-theme-on-primary)) !important;
+    color: rgb(var(--v-theme-on-primary)) !important;
+  }
+
+  .v-selection-control--dirty:has(.v-switch__track:is(.bg-success, .bg-error, .bg-info)) .v-switch__thumb {
+    background-color: #fff !important;
+    color: #fff !important;
+  }
+
+  // 未开启态白色滑块内使用深中性加载环；开启态加载环跟随轨道主色，与 on-primary 滑块形成高对比反差。
   .v-switch__loader .v-progress-circular {
     block-size: 10px !important;
-    color: rgb(var(--v-theme-primary)) !important;
+    color: #363b4c !important;
     inline-size: 10px !important;
+  }
+
+  .v-selection-control--dirty .v-switch__loader .v-progress-circular {
+    color: rgb(var(--v-theme-primary)) !important;
+  }
+
+  .v-selection-control--dirty:has(.v-switch__track:is(.bg-success, .bg-error, .bg-info))
+    .v-switch__loader
+    .v-progress-circular {
+    color: #363b4c !important;
   }
 
   .v-label {
@@ -2864,7 +2939,7 @@ input.mp-search-field {
     border-radius: 8px !important;
     block-size: 32px !important;
     color: rgba(var(--v-theme-on-surface), 0.62) !important;
-    font-size: 0.84375rem;
+    font-size: 0.8438rem;
     font-weight: 500;
     letter-spacing: 0.01em;
     min-block-size: 32px !important;
@@ -2961,32 +3036,41 @@ input.mp-search-field {
 
 .mp-tabbed-dialog__body {
   flex: 1 1 auto;
+  min-block-size: 0;
   overflow-y: auto;
-  padding: 20px 26px !important;
+  padding-block: 20px !important;
+  padding-inline: 26px !important;
 }
 
-@media (min-width: 600px) {
+@media (width >= 600px) {
   .mp-tabbed-dialog__body {
-    flex: 0 0 auto;
-    block-size: min(460px, 64vh) !important;
-    max-block-size: min(460px, 64vh) !important;
+    flex: 1 1 auto;
+    block-size: clamp(22rem, 58dvh, 40rem);
+    max-block-size: min(72dvh, 42rem);
+    min-block-size: 0;
   }
 
   .mp-tabbed-dialog__body--tall {
-    block-size: min(560px, 70vh) !important;
-    max-block-size: min(560px, 70vh) !important;
+    block-size: clamp(26rem, 68dvh, 48rem);
+    max-block-size: min(78dvh, 50rem);
   }
 
-  // 插件 Vuetify Schema 弹窗包含水平 Tabs 时，自动锁定滚动区高度防止切换 Tab 抖动
-  .v-dialog .mp-dialog-body:has(.v-tabs--horizontal) {
-    block-size: min(560px, 70vh) !important;
-    max-block-size: min(560px, 70vh) !important;
+  // 插件 Vuetify Schema 弹窗包含独立水平 Tabs 时，提供弹性滚动高度防止切换 Tab 抖动，
+  // 同时排除局部 .mp-segmented-tabs / .v-tabs-pill 避免误伤表单内嵌分段切换（如 SiteAddEditDialog）。
+  .v-dialog
+    .mp-dialog-body:not(.mp-tabbed-dialog__body):has(.v-tabs--horizontal:not(.v-tabs-pill, .mp-segmented-tabs)) {
+    flex: 1 1 auto;
+    block-size: clamp(26rem, 66dvh, 46rem);
+    max-block-size: min(76dvh, 48rem);
+    min-block-size: 0;
     overflow-y: auto;
   }
 
-  // 插件 Vue 联邦组件弹窗（如保种管家）包含水平 Tabs + VWindow 时，锁定窗口内容区高度防抖动
-  .v-dialog .plugin-vue-card:has(.v-tabs--horizontal) .v-window {
-    block-size: min(500px, 60vh);
+  // 插件 Vue 联邦组件弹窗（如保种管家）包含水平 Tabs + VWindow 时，提供弹性窗口内容区高度防抖动
+  .v-dialog .plugin-vue-card:has(.v-tabs--horizontal:not(.v-tabs-pill, .mp-segmented-tabs)) .v-window {
+    block-size: clamp(24rem, 60dvh, 42rem);
+    max-block-size: min(68dvh, 44rem);
+    min-block-size: 0;
     overflow-y: auto;
     padding-inline-end: 4px;
   }
@@ -3839,13 +3923,13 @@ html[data-theme='dark'] .app-pull-indicator {
 
 @keyframes mp-setting-card-pulse {
   0% {
-    border-color: rgb(var(--v-theme-primary)) !important;
-    box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.22) !important;
+    border-color: rgb(var(--v-theme-primary));
+    box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), 0.22);
   }
 
   100% {
-    border-color: var(--mp-border-card) !important;
-    box-shadow: var(--app-surface-shadow) !important;
+    border-color: var(--mp-border-card);
+    box-shadow: var(--app-surface-shadow);
   }
 }
 

@@ -4,6 +4,7 @@ import type { ApiResponse, DownloadingInfo } from '@/api/types'
 import { formatFileSize } from '@/@core/utils/formatters'
 import { useI18n } from '@/composables/useChineseText'
 import { useConfirm } from '@/composables/useConfirm'
+import { bindOverflowTooltipActivator } from '@/utils/overflowTooltip'
 import { useToast } from 'vue-toastification'
 
 /** 卡片使用的下载任务信息，兼容接口已经返回但公共类型尚未声明的来源站点。 */
@@ -218,11 +219,11 @@ async function deleteDownload() {
                       </span>
                     </div>
 
-                    <VTooltip :disabled="!props.info?.title" :max-width="480" location="top" open-delay="200">
+                    <VTooltip :disabled="!props.info?.title" :max-width="480" location="top">
                       <template #activator="{ props: tooltipProps }">
-                        <!-- Tooltip 浮层不参与布局；有标题时允许键盘聚焦，以便读取被截断的完整种子名。 -->
+                        <!-- Tooltip 浮层不参与布局；有标题时允许键盘聚焦，仅在截断时展开完整种子名。 -->
                         <div
-                          v-bind="tooltipProps"
+                          v-bind="bindOverflowTooltipActivator(tooltipProps)"
                           class="downloading-card__torrent-title"
                           :class="{ 'downloading-card__torrent-title--focusable': props.info?.title }"
                           :tabindex="props.info?.title ? 0 : undefined"
@@ -246,9 +247,13 @@ async function deleteDownload() {
                     </VChip>
                   </div>
 
-                  <VTooltip v-if="savePathText" :max-width="480" location="top" open-delay="200">
+                  <VTooltip v-if="savePathText" :max-width="480" location="top">
                     <template #activator="{ props: tooltipProps }">
-                      <div v-bind="tooltipProps" class="downloading-card__save-path" tabindex="0">
+                      <div
+                        v-bind="bindOverflowTooltipActivator(tooltipProps, { targetSelector: 'span' })"
+                        class="downloading-card__save-path"
+                        tabindex="0"
+                      >
                         <VIcon icon="mdi-folder-outline" size="13" />
                         <span>{{ savePathText }}</span>
                       </div>
