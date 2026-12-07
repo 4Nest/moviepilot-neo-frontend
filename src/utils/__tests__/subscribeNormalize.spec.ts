@@ -23,11 +23,13 @@ import {
   normalizeSubscribeSiteId,
   normalizeSubscribeSiteIds,
   normalizeSubscribeStringList,
+  normalizeSubscribeVariantTypes,
   resolveEffectiveDecisionSummary,
   resolveSubscribeDownloadedEpisode,
   resolveSubscribeEffectiveLackEpisode,
   resolveSubscribeListStatus,
   resolveSubscribeWashedEpisode,
+  toBinaryFlag,
   toBooleanFlag,
 } from '@/utils/subscribeNormalize'
 
@@ -41,10 +43,17 @@ describe('subscribeNormalize', () => {
     expect(toBooleanFlag('0')).toBe(false)
     expect(toBooleanFlag('')).toBe(false)
     expect(toBooleanFlag(undefined)).toBe(false)
+    expect(toBinaryFlag(true)).toBe(1)
+    expect(toBinaryFlag(1)).toBe(1)
+    expect(toBinaryFlag('1')).toBe(1)
+    expect(toBinaryFlag(false)).toBe(0)
+    expect(toBinaryFlag(0)).toBe(0)
+    expect(toBinaryFlag(undefined)).toBe(0)
 
     const record = createSubscribe({
       best_version: '1',
       best_version_full: 1,
+      include_variants: '1',
       search_imdbid: '0',
       skip_library_check: '1',
       show_edit_dialog: true,
@@ -69,6 +78,7 @@ describe('subscribeNormalize', () => {
     expect(record.best_version_full).toBe(true)
     expect(record.search_imdbid).toBe(false)
     expect(record.skip_library_check).toBe(true)
+    expect(record.include_variants).toBe(1)
     expect(record.version_rules?.[0].settings.best_version).toBe(true)
     expect(record.version_rules?.[0].settings.best_version_full).toBe(false)
     expect(record.version_rules?.[0].settings.manual_total_episode).toBe(true)
@@ -147,6 +157,8 @@ describe('subscribeNormalize', () => {
       best_version_full: 0,
       search_imdbid: 1,
       skip_library_check: true,
+      include_variants: true,
+      include_variant_types: ['Plus', ' Special ', 'plus', 'SPECIAL', 'myTag', 'MYTAG', ''],
       show_edit_dialog: '1',
       include: 'CHS',
       exclude: undefined,
@@ -165,6 +177,8 @@ describe('subscribeNormalize', () => {
       best_version_full: false,
       search_imdbid: true,
       skip_library_check: true,
+      include_variants: 1,
+      include_variant_types: ['Plus', 'Special', 'myTag'],
       show_edit_dialog: true,
       include: 'CHS',
       exclude: '',
@@ -174,8 +188,11 @@ describe('subscribeNormalize', () => {
     expect(payload.sites).not.toBe(sites)
     expect(payload.filter_groups).not.toBe(filterGroups)
 
-    // 纯空白 save_path 归一化为 null
-    expect(buildDefaultSubscribeConfigPayload({ save_path: '   ' }).save_path).toBeNull()
+    // 纯空白 save_path 归一化为 null，未设置 include_variants 默认归 0，include_variant_types 默认 []
+    const emptyDefault = buildDefaultSubscribeConfigPayload({ save_path: '   ' })
+    expect(emptyDefault.save_path).toBeNull()
+    expect(emptyDefault.include_variants).toBe(0)
+    expect(emptyDefault.include_variant_types).toEqual([])
 
     // 电影默认规则与未开启洗版时强制 best_version_full=false，并清洗 sites / filter_groups 与枚举空格
     const moviePayload = buildDefaultSubscribeConfigPayload(
@@ -208,6 +225,9 @@ describe('subscribeNormalize', () => {
     expect(normalizeSubscribeSiteId(null)).toBeNull()
     expect(normalizeSubscribeSiteIds(['3', 3, null, '', -1, 7])).toEqual([3, 7])
     expect(normalizeSubscribeStringList([' A ', '', null, 'A', 'B'])).toEqual(['A', 'B'])
+    expect(
+      normalizeSubscribeVariantTypes([' Plus ', 'plus', 'Special', 'SPECIAL', 'myTag', 'MYTAG', '', null]),
+    ).toEqual(['Plus', 'Special', 'myTag'])
   })
 
   it('formats decision summary and falls back to the latest enabled version summary', () => {

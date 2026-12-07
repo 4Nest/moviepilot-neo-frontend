@@ -5,9 +5,9 @@ import { VAceEditor } from 'vue3-ace-editor'
 import { useI18n } from '@/composables/useChineseText'
 import { useDisplay } from 'vuetify'
 import {
-  evalExpr,
   exprBody,
   parseFormat,
+  renderFormatPreview,
   replaceTokenField,
   serializeTokens,
   setTokenExpr,
@@ -32,11 +32,8 @@ const editorMaxLines = computed(() => (display.smAndDown.value ? 14 : 20))
 
 // ===== 模式 =====
 type EditorMode = 'simple' | 'advanced'
-const mode = ref<EditorMode>((localStorage.getItem('MP_RENAME_FORMAT_MODE') as EditorMode) || 'simple')
-
-watch(mode, value => {
-  localStorage.setItem('MP_RENAME_FORMAT_MODE', value)
-})
+const savedMode = localStorage.getItem('MP_RENAME_FORMAT_MODE')
+const mode = ref<EditorMode>(savedMode === 'advanced' ? 'advanced' : 'simple')
 
 const format = computed({
   get: () => props.modelValue,
@@ -47,6 +44,7 @@ const format = computed({
 interface FieldDef {
   key: string
   label: string
+  desc?: string
 }
 
 interface FormatPreset {
@@ -56,11 +54,11 @@ interface FormatPreset {
   value: string
 }
 
-// 默认格式（与后端 settings 默认值一致）
+// 默认格式（与后端 settings 默认值一致：最简全媒体库兼容版）
 const DEFAULT_FORMATS: Record<string, string> = {
   movie:
-    '{{title}}{% if year %} ({{year}}){% endif %}/{{title}}{% if year %} ({{year}}){% endif %}{% if part %}-{{part}}{% endif %}{% if videoFormat %} - {{videoFormat}}{% endif %}{{fileExt}}',
-  tv: '{{title}}{% if year %} ({{year}}){% endif %}/Season {{season}}/{{title}} - {{season_episode}}{% if part %}-{{part}}{% endif %}{% if episode %} - 第 {{episode}} 集{% endif %}{{fileExt}}',
+    '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}/{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}{% if videoFormat %} - {{videoFormat}}{% endif %}{% if part %}-{{part}}{% endif %}{{fileExt}}',
+  tv: '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}/Season {{(season|string).zfill(2)}}/{{title}} - {{season_episode}}{% if videoFormat %} - {{videoFormat}}{% endif %}{% if variant %} [{{variant}}]{% endif %}{% if part %}-{{part}}{% endif %}{{fileExt}}',
 }
 
 const presets = computed<FormatPreset[]>(() =>
@@ -77,14 +75,14 @@ const presets = computed<FormatPreset[]>(() =>
           title: t('renameFormat.presetLibrary'),
           desc: t('renameFormat.presetLibraryDesc'),
           value:
-            '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdbid={{tmdbid}}}{% endif %}/Season {{season}}/{{title}}.{{season_episode}}{% if part %}.{{part}}{% endif %}{% if videoFormat %}.{{videoFormat}}{% endif %}{% if videoCodec %}.{{videoCodec}}{% endif %}{% if releaseGroup %}-{{releaseGroup}}{% endif %}{{fileExt}}',
+            '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}/Season {{(season|string).zfill(2)}}/{{title}} - {{season_episode}}{% if videoFormat %} - [{{videoFormat}}]{% endif %}{% if variant %} [{{variant}}]{% endif %}{% if part %}-{{part}}{% endif %}{{fileExt}}',
         },
         {
           id: 'collector',
           title: t('renameFormat.presetCollector'),
           desc: t('renameFormat.presetCollectorDesc'),
           value:
-            '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdbid={{tmdbid}}}{% endif %}/Season {{season}}/{{title}}{% if en_title %}.{{en_title}}{% endif %}.{{season_episode}}{% if part %}.{{part}}{% endif %}{% if webSource %}.{{webSource}}{% endif %}{% if edition %}.{{edition}}{% endif %}{% if videoFormat %}.{{videoFormat}}{% endif %}{% if effect %}.{{effect}}{% endif %}{% if videoCodec %}.{{videoCodec}}{% endif %}{% if audioCodec %}.{{audioCodec}}{% endif %}{% if customization %}-{{customization}}{% endif %}{% if releaseGroup %}-{{releaseGroup}}{% endif %}{{fileExt}}',
+            '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}/Season {{(season|string).zfill(2)}}/{{title}} - {{season_episode}}{% if videoFormat or variant or webSource or resourceType or videoCodec or videoBit or effect or audioCodec or customization or releaseGroup %} - {% endif %}{% if videoFormat %}[{{videoFormat}}]{% endif %}{% if videoFormat and variant %} {% endif %}{% if variant %}[{{variant}}]{% endif %}{% if webSource %}.{{webSource|replace(" ", ".")}}{% endif %}{% if resourceType %}.{{resourceType|replace(" ", ".")}}{% endif %}{% if videoCodec %}.{{videoCodec|replace(" ", ".")}}{% endif %}{% if videoBit %}.{{videoBit}}{% endif %}{% if effect %}.{{effect|replace(" ", ".")}}{% endif %}{% if audioCodec %}.{{audioCodec|replace(" ", ".")}}{% endif %}{% if customization %}.{{customization}}{% endif %}{% if releaseGroup %}-{{releaseGroup}}{% endif %}{% if part %}-{{part}}{% endif %}{{fileExt}}',
         },
       ]
     : [
@@ -99,14 +97,14 @@ const presets = computed<FormatPreset[]>(() =>
           title: t('renameFormat.presetLibrary'),
           desc: t('renameFormat.presetLibraryDesc'),
           value:
-            '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdbid={{tmdbid}}}{% endif %}/{{title}}{% if year %}.{{year}}{% endif %}{% if part %}.{{part}}{% endif %}{% if videoFormat %}.{{videoFormat}}{% endif %}{% if videoCodec %}.{{videoCodec}}{% endif %}{% if releaseGroup %}-{{releaseGroup}}{% endif %}{{fileExt}}',
+            '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}/{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}{% if videoFormat %} - [{{videoFormat}}]{% endif %}{% if part %}-{{part}}{% endif %}{{fileExt}}',
         },
         {
           id: 'collector',
           title: t('renameFormat.presetCollector'),
           desc: t('renameFormat.presetCollectorDesc'),
           value:
-            '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdbid={{tmdbid}}}{% endif %}/{{title}}{% if en_title %}.{{en_title}}{% endif %}{% if year %}.{{year}}{% endif %}{% if webSource %}.{{webSource}}{% endif %}{% if edition %}.{{edition}}{% endif %}{% if part %}.{{part}}{% endif %}{% if videoFormat %}.{{videoFormat}}{% endif %}{% if effect %}.{{effect}}{% endif %}{% if videoCodec %}.{{videoCodec}}{% endif %}{% if audioCodec %}.{{audioCodec}}{% endif %}{% if customization %}-{{customization}}{% endif %}{% if releaseGroup %}-{{releaseGroup}}{% endif %}{{fileExt}}',
+            '{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}/{{title}}{% if year %} ({{year}}){% endif %}{% if tmdbid %} {tmdb-{{tmdbid}}}{% endif %}{% if videoFormat or webSource or resourceType or videoCodec or videoBit or effect or audioCodec or customization or releaseGroup %} - {% endif %}{% if videoFormat %}[{{videoFormat}}]{% endif %}{% if webSource %}.{{webSource|replace(" ", ".")}}{% endif %}{% if resourceType %}.{{resourceType|replace(" ", ".")}}{% endif %}{% if videoCodec %}.{{videoCodec|replace(" ", ".")}}{% endif %}{% if videoBit %}.{{videoBit}}{% endif %}{% if effect %}.{{effect|replace(" ", ".")}}{% endif %}{% if audioCodec %}.{{audioCodec|replace(" ", ".")}}{% endif %}{% if customization %}.{{customization}}{% endif %}{% if releaseGroup %}-{{releaseGroup}}{% endif %}{% if part %}-{{part}}{% endif %}{{fileExt}}',
         },
       ],
 )
@@ -151,11 +149,16 @@ const fieldLabelMap = computed<Record<string, string>>(() => ({
   bangumiid: 'Bangumi ID',
   anilistid: 'AniList ID',
   fileExt: t('renameFormat.fieldFileExt'),
+  variant: t('renameFormat.fieldVariant'),
   customization: t('renameFormat.fieldCustomization'),
   webSource: t('renameFormat.fieldWebSource'),
 }))
 
-const fieldGroups = computed(() => [
+const fieldDescMap = computed<Record<string, string>>(() => ({
+  variant: t('renameFormat.fieldVariantDesc'),
+}))
+
+const fieldGroups = computed<Array<{ name: string; fields: FieldDef[] }>>(() => [
   {
     name: t('renameFormat.groupBasic'),
     fields: [
@@ -165,42 +168,68 @@ const fieldGroups = computed(() => [
       'year',
       'title_year',
       ...(props.mediaType === 'tv'
-        ? ['season', 'season_fmt', 'season_year', 'episode', 'season_episode', 'episode_title']
+        ? ['season', 'season_fmt', 'season_year', 'episode', 'season_episode', 'episode_title', 'episode_date']
         : []),
       'part',
-    ].map(key => ({ key, label: fieldLabelMap.value[key] }) as FieldDef),
+    ].map(key => ({ key, label: fieldLabelMap.value[key], desc: fieldDescMap.value[key] })),
   },
   {
     name: t('renameFormat.groupTech'),
-    fields: ['videoFormat', 'effect', 'videoCodec', 'audioCodec', 'edition', 'releaseGroup', 'resourceType', 'fps'].map(
-      key => ({
-        key,
-        label: fieldLabelMap.value[key],
-      }),
-    ),
+    fields: [
+      'videoFormat',
+      'effect',
+      'videoCodec',
+      'videoBit',
+      'audioCodec',
+      'edition',
+      'releaseGroup',
+      'resourceType',
+      'fps',
+    ].map(key => ({
+      key,
+      label: fieldLabelMap.value[key],
+      desc: fieldDescMap.value[key],
+    })),
   },
   {
     name: t('renameFormat.groupId'),
     fields: ['tmdbid', 'imdbid', 'doubanid', ...(props.mediaType === 'tv' ? ['bangumiid', 'anilistid'] : [])].map(
-      key => ({ key, label: fieldLabelMap.value[key] }),
+      key => ({ key, label: fieldLabelMap.value[key], desc: fieldDescMap.value[key] }),
     ),
   },
   {
     name: t('renameFormat.groupOther'),
-    fields: ['fileExt', 'customization', 'webSource', 'original_name'].map(key => ({
+    fields: ['fileExt', 'variant', 'customization', 'webSource', 'original_name'].map(key => ({
       key,
       label: fieldLabelMap.value[key],
+      desc: fieldDescMap.value[key],
     })),
   },
 ])
 
 // ===== Token 模型 =====
-const tokens = ref<RenameToken[]>(parseFormat(props.modelValue))
+const tokens = ref<RenameToken[]>(mode.value === 'simple' ? parseFormat(props.modelValue) : [])
+let lastSyncedSerialized = mode.value === 'simple' ? serializeTokens(tokens.value) : props.modelValue
+
+function syncTokensFromModel(value: string) {
+  const parsed = parseFormat(value)
+  lastSyncedSerialized = serializeTokens(parsed)
+  tokens.value = parsed
+}
+
+// ===== 简易模式操作 =====
+const draggingIndex = ref<number | null>(null)
+const editingIndex = ref<number | null>(null)
+const insertAsOptional = ref(false)
 
 watch(
   tokens,
   value => {
+    // 进阶模式下绝不将 token 序列化结果倒灌覆盖 Ace 编辑器源码
+    if (mode.value !== 'simple') return
     const serialized = serializeTokens(value)
+    if (serialized === lastSyncedSerialized) return
+    lastSyncedSerialized = serialized
     if (serialized !== props.modelValue) emit('update:modelValue', serialized)
   },
   { deep: true },
@@ -209,14 +238,27 @@ watch(
 watch(
   () => props.modelValue,
   value => {
-    if (serializeTokens(tokens.value) !== value) tokens.value = parseFormat(value)
+    if (mode.value !== 'simple') return
+    if (serializeTokens(tokens.value) !== value) syncTokensFromModel(value)
   },
 )
 
-// ===== 简易模式操作 =====
-const draggingIndex = ref<number | null>(null)
-const editingIndex = ref<number | null>(null)
-const insertAsOptional = ref(false)
+watch(mode, value => {
+  localStorage.setItem('MP_RENAME_FORMAT_MODE', value)
+  editingIndex.value = null
+  draggingIndex.value = null
+  if (value === 'simple') {
+    syncTokensFromModel(props.modelValue)
+  }
+})
+
+watch(
+  () => props.mediaType,
+  () => {
+    editingIndex.value = null
+    draggingIndex.value = null
+  },
+)
 
 function appendField(key: string) {
   tokens.value.push({
@@ -237,8 +279,14 @@ function appendText() {
   customText.value = ''
 }
 
-/** token 显示文本：字段用中文标签（表达式加 * 标记），文本用符号化显示 */
+/** token 显示文本：字段用中文标签（表达式加 * 标记），文本用符号化显示，复杂块给简洁标记 */
 function tokenLabel(token: RenameToken): string {
+  if (token.type === 'raw') {
+    const trimmed = token.value.trim()
+    if (trimmed.startsWith('{#')) return '注释'
+    if (/^\{%-?\s*if\b/.test(trimmed)) return '条件块*'
+    return '语句*'
+  }
   if (token.type !== 'field') return displayText(token.value)
   const label = fieldLabelMap.value[token.value] || token.value
   return token.expr ? `${label}*` : label
@@ -249,9 +297,35 @@ function displayText(value: string): string {
   return value.replace(/ /g, '␣').replace(/\t/g, '→').replace(/\n/g, '↵')
 }
 
+/** 获取 tokens[index] 所在连续条件块的起止下标 [start, end]；无条件返回 [index, index]。 */
+function getCondGroupRange(list: RenameToken[], index: number): [number, number] {
+  const cond = list[index]?.cond
+  if (!cond) return [index, index]
+  let start = index
+  let end = index
+  while (start > 0 && list[start - 1].cond === cond) start--
+  while (end < list.length - 1 && list[end + 1].cond === cond) end++
+  return [start, end]
+}
+
 function removeToken(index: number) {
+  const list = tokens.value
+  const target = list[index]
+  if (!target) return
   if (editingIndex.value === index) editingIndex.value = null
-  tokens.value.splice(index, 1)
+  if (target.cond && target.type === 'field') {
+    const [gStart, gEnd] = getCondGroupRange(list, index)
+    const remainingFields = list
+      .slice(gStart, gEnd + 1)
+      .filter((item, offset) => gStart + offset !== index && item.type === 'field')
+    // 删除条件块内最后一个字段时，一并清理仅剩孤立分隔符/标点的条件残块
+    if (remainingFields.length === 0) {
+      editingIndex.value = null
+      list.splice(gStart, gEnd - gStart + 1)
+      return
+    }
+  }
+  list.splice(index, 1)
 }
 
 // ===== 标签编辑（点击标签弹出） =====
@@ -267,6 +341,14 @@ const condOptions = computed(() => [
   })),
 ])
 
+function tokenCondOptions(token: RenameToken) {
+  const currentCond = token.cond ?? ''
+  if (!currentCond || condOptions.value.some(option => option.value === currentCond)) {
+    return condOptions.value
+  }
+  return [...condOptions.value, { title: condLabel(currentCond), value: currentCond }]
+}
+
 function setTokenCond(token: RenameToken, cond: string) {
   token.cond = cond || undefined
 }
@@ -275,9 +357,60 @@ function onTokenDrop(targetIndex: number) {
   const from = draggingIndex.value
   draggingIndex.value = null
   if (from === null || from === targetIndex) return
+  const list = tokens.value
+  if (from < 0 || from >= list.length || targetIndex < 0 || targetIndex >= list.length) return
   editingIndex.value = null
-  const [moved] = tokens.value.splice(from, 1)
-  tokens.value.splice(targetIndex, 0, moved)
+
+  const [sStart, sEnd] = getCondGroupRange(list, from)
+  const [tStart, tEnd] = getCondGroupRange(list, targetIndex)
+  const sourceToken = list[from]
+  const sameCondGroup = Boolean(sourceToken.cond) && sStart === tStart && sEnd === tEnd
+
+  // 同条件块内部微调顺序
+  if (sameCondGroup) {
+    const [moved] = list.splice(from, 1)
+    list.splice(targetIndex, 0, moved)
+    return
+  }
+
+  // 跨块拖拽条件块内字段时整组协同移动，防止遗留孤立标点残块（如 {% if videoBit %}.{% endif %}）
+  let moveStart = from
+  let moveEnd = from
+  if (sourceToken.cond) {
+    const groupSlice = list.slice(sStart, sEnd + 1)
+    const fieldCount = groupSlice.filter(item => item.type === 'field').length
+    const shouldMoveWholeGroup =
+      sourceToken.type === 'field' && (fieldCount <= 1 || sourceToken.value === sourceToken.cond)
+    if (shouldMoveWholeGroup) {
+      moveStart = sStart
+      moveEnd = sEnd
+    }
+  }
+
+  const moveCount = moveEnd - moveStart + 1
+  const targetCond = list[targetIndex].cond
+  const insertAfterTargetGroup = Boolean(targetCond) && moveEnd < tStart
+  const insertBeforeTargetGroup = Boolean(targetCond) && moveStart > tEnd
+  const movingDown = moveEnd < targetIndex
+
+  let insertAt: number
+  if (insertAfterTargetGroup) {
+    insertAt = tEnd + 1 - moveCount
+  } else if (insertBeforeTargetGroup) {
+    insertAt = tStart
+  } else if (movingDown) {
+    insertAt = targetIndex + 1 - moveCount
+  } else {
+    insertAt = targetIndex
+  }
+
+  const moved = list.splice(moveStart, moveCount)
+  // 若仅从多元素条件块中拖出单个非主元素，剥离原 cond 避免跨位置裂开条件块
+  if (sourceToken.cond && moveCount === 1 && sEnd > sStart) {
+    moved[0].cond = undefined
+  }
+  const safeInsertAt = Math.max(0, Math.min(insertAt, list.length))
+  list.splice(safeInsertAt, 0, ...moved)
 }
 
 function onFieldDrop() {
@@ -350,7 +483,25 @@ function pathLevelLabel(level: PathLevel, totalDirs: number): string {
 }
 
 function condLabel(cond: string): string {
-  return t('renameFormat.condShort', { field: fieldLabelMap.value[cond] || cond })
+  if (/^\w+$/.test(cond)) {
+    return t('renameFormat.condShort', { field: fieldLabelMap.value[cond] || cond })
+  }
+  const words = cond.trim().split(/\s+/)
+  if (words.length >= 3 && words.length % 2 === 1) {
+    const operands = words.filter((_, idx) => idx % 2 === 0)
+    const operators = words.filter((_, idx) => idx % 2 === 1)
+    if (operands.every(part => /^\w+$/.test(part))) {
+      if (operators.every(op => op === 'and') && operands.length === 2) {
+        return `有${fieldLabelMap.value[operands[0]] || operands[0]}且有${fieldLabelMap.value[operands[1]] || operands[1]}时`
+      }
+      if (operators.every(op => op === 'or')) {
+        return operands.length <= 2
+          ? `有${fieldLabelMap.value[operands[0]] || operands[0]}或${fieldLabelMap.value[operands[1]] || operands[1]}时`
+          : '有规格项时'
+      }
+    }
+  }
+  return '条件满足时'
 }
 
 // ===== 实时预览 =====
@@ -386,6 +537,7 @@ const sampleData: ComputedRef<Record<string, string>> = computed(() =>
         bangumiid: '275806',
         anilistid: '108632',
         fileExt: '.mkv',
+        variant: '',
         customization: '',
         webSource: 'iQIYI',
       } as Record<string, string>)
@@ -410,44 +562,15 @@ const sampleData: ComputedRef<Record<string, string>> = computed(() =>
         imdbid: 'tt7605074',
         doubanid: '26266893',
         fileExt: '.mkv',
+        variant: '',
         customization: '',
         webSource: '',
       } as Record<string, string>),
 )
 
 const preview = computed(() => {
-  const data = sampleData.value
-  const parts: string[] = []
-  let i = 0
-  const list = tokens.value
-  while (i < list.length) {
-    const token = list[i]
-    if (token.cond) {
-      const group: RenameToken[] = []
-      while (i < list.length && list[i].cond === token.cond) {
-        group.push(list[i])
-        i++
-      }
-      if (data[token.cond]) {
-        parts.push(
-          group
-            .map(item =>
-              item.type === 'field' ? (item.expr ? evalExpr(item.expr, data) : (data[item.value] ?? '')) : item.value,
-            )
-            .join(''),
-        )
-      }
-    } else {
-      parts.push(
-        token.type === 'field' ? (token.expr ? evalExpr(token.expr, data) : (data[token.value] ?? '')) : token.value,
-      )
-      i++
-    }
-  }
-  return parts
-    .join('')
-    .replace(/\s{2,}/g, ' ')
-    .trim()
+  const source = mode.value === 'advanced' ? props.modelValue : serializeTokens(tokens.value)
+  return renderFormatPreview(source, sampleData.value).trim()
 })
 
 const previewSegments = computed(() =>
@@ -617,9 +740,11 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                       :class="{
                         'rename-format-editor__token--field': token.type === 'field',
                         'rename-format-editor__token--text': token.type === 'text' && !isPathSeparator(token),
+                        'rename-format-editor__token--raw': token.type === 'raw',
                         'rename-format-editor__token--separator': isPathSeparator(token),
                         'is-editing': editingIndex === index,
                       }"
+                      :title="token.type === 'raw' ? token.value : undefined"
                       draggable="true"
                       @dragstart="draggingIndex = index"
                       @drop.stop="onTokenDrop(index)"
@@ -665,6 +790,17 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                               />
                             </template>
                             <VTextField
+                              v-else-if="token.type === 'raw'"
+                              v-model="token.value"
+                              :label="t('renameFormat.editExpr')"
+                              density="compact"
+                              variant="solo-filled"
+                              flat
+                              class="rename-format-editor__token-editor-mono"
+                              hide-details
+                              autofocus
+                            />
+                            <VTextField
                               v-else
                               v-model="token.value"
                               :label="t('renameFormat.editText')"
@@ -676,8 +812,9 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                               autofocus
                             />
                             <VSelect
+                              v-if="token.type !== 'raw'"
                               :model-value="token.cond ?? ''"
-                              :items="condOptions"
+                              :items="tokenCondOptions(token)"
                               :label="t('renameFormat.editCond')"
                               density="compact"
                               variant="solo-filled"
@@ -782,9 +919,11 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
                           :key="field.key"
                           type="button"
                           class="rename-format-editor__field-chip"
+                          :aria-description="field.desc || undefined"
                           @click="appendField(field.key)"
                         >
                           <span>{{ field.label }}</span>
+                          <VTooltip v-if="field.desc" activator="parent" location="top">{{ field.desc }}</VTooltip>
                         </button>
                       </div>
                     </div>
@@ -848,7 +987,13 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
           @init="onAceInit"
         />
         <div class="rename-format-editor__advanced-foot">
-          {{ t('setting.directory.movieRenameFormatHint') }}
+          {{
+            t(
+              props.mediaType === 'tv'
+                ? 'setting.directory.tvRenameFormatHint'
+                : 'setting.directory.movieRenameFormatHint',
+            )
+          }}
         </div>
       </template>
     </div>
@@ -997,6 +1142,7 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   gap: 5px;
   max-inline-size: 100%;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
   word-break: break-word;
 }
 
@@ -1152,6 +1298,12 @@ function onAceInit(editor: { renderer: { setPadding: (n: number) => void } }) {
   color: rgba(var(--v-theme-on-surface), 0.82);
   font-family: 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace;
   padding-inline: 6px;
+}
+
+.rename-format-editor__token--raw {
+  background: rgba(var(--v-theme-warning), 0.14);
+  color: rgb(var(--v-theme-warning));
+  font-weight: 500;
 }
 
 .rename-format-editor__token--separator {

@@ -3,7 +3,7 @@ import { closeSharedDialog } from '@/composables/useSharedDialog'
 import UserProfileView from '@/views/user/UserProfileView.vue'
 import { fireEvent, screen, waitFor, within } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
-import { defineComponent } from 'vue'
+import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -163,5 +163,49 @@ describe('UserProfileView', () => {
     const secondDialog = await screen.findByRole('dialog')
     const secondInput = within(secondDialog).getByLabelText('密码') as HTMLInputElement
     expect(secondInput.value).toBe('')
+  })
+
+  it('keeps same-origin and default avatars uncached and falls back when a saved avatar fails to load', async () => {
+    const ImageStub = defineComponent({
+      name: 'VImg',
+      props: { src: { type: String, default: '' } },
+      emits: ['error'],
+      setup(props, { emit }) {
+        return () => h('img', { src: props.src, onError: () => emit('error') })
+      },
+    })
+    const legacySameOrigin = `${window.location.origin}/assets/avatar-1-old.png`
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'user/current') {
+        return Promise.resolve({
+          id: 1,
+          name: 'admin',
+          email: 'admin@example.com',
+          avatar: legacySameOrigin,
+          is_otp: false,
+          settings: { nickname: 'NeoAdmin' },
+        })
+      }
+      if (url === 'mfa/passkey/list') return Promise.resolve({ success: true, data: [] })
+      return Promise.resolve({})
+    })
+
+    const { container } = await renderWithProviders(UserProfileView, {
+      initialState: { globalSettings: { data: { GLOBAL_IMAGE_CACHE: true } } },
+      global: { stubs: { VImg: ImageStub } },
+    })
+
+    await waitFor(() => {
+      const img = container.querySelector('.profile-avatar img')
+      expect(img?.getAttribute('src')).toBe(legacySameOrigin)
+    })
+    const img = container.querySelector('.profile-avatar img')!
+    expect(img.getAttribute('src')).not.toContain('system/cache/image')
+
+    await fireEvent.error(img)
+    await waitFor(() => {
+      const fallbackImg = container.querySelector('.profile-avatar img')!
+      expect(fallbackImg.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/)
+    })
   })
 })

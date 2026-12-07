@@ -7,6 +7,7 @@ export const NOTIFICATION_TEMPLATE_VARIABLES: Record<NotificationTemplateKey, st
     'season_fmt',
     'season_episode',
     'download_episodes',
+    'variant',
     'site_name',
     'resource_term',
     'size',
@@ -23,6 +24,7 @@ export const NOTIFICATION_TEMPLATE_VARIABLES: Record<NotificationTemplateKey, st
   organizeSuccess: [
     'title_year',
     'season_episode',
+    'variant',
     'vote_average',
     'type',
     'category',
@@ -66,6 +68,7 @@ export const NOTIFICATION_TEMPLATE_VARIABLE_LABELS: Record<string, string> = {
   season_fmt: '季号',
   season_episode: '季集编号',
   download_episodes: '下载集数',
+  variant: '内容变体',
   site_name: '站点名称',
   resource_term: '质量规格',
   size: '资源大小',

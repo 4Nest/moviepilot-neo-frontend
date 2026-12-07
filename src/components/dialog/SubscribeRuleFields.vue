@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import type { Subscribe } from '@/api/types'
-import { effectOptions, qualityOptions, resolutionOptions } from '@/api/constants'
+import { contentVariantTypeOptions, effectOptions, qualityOptions, resolutionOptions } from '@/api/constants'
 import { useI18n } from '@/composables/useChineseText'
 import type { SubscribeSiteOption } from '@/composables/useSubscribeFormOptions'
 import {
@@ -14,6 +14,8 @@ import {
   createOptionalRegexValidator,
   normalizeSubscribeSiteIds,
   normalizeSubscribeStringList,
+  normalizeSubscribeVariantTypes,
+  toBooleanFlag,
 } from '@/utils/subscribeNormalize'
 
 interface SelectOption<T = string> {
@@ -31,6 +33,7 @@ const props = defineProps<{
   form: Subscribe
   isDefault?: boolean
   isTv?: boolean
+  tvRenameMissingVariant?: boolean
   showVersionReleaseGroup?: boolean
   showSkipLibraryCheck?: boolean
   siteOptions: SubscribeSiteOption[]
@@ -46,6 +49,7 @@ const releaseGroup = defineModel<string | undefined>('releaseGroup')
 
 const emit = defineEmits<{
   updateField: [field: keyof Subscribe, value: unknown]
+  openRenameSetting: []
 }>()
 
 const { t } = useI18n()
@@ -123,6 +127,67 @@ const bestVersionModel = bindField('best_version')
 const bestVersionFullModel = bindField('best_version_full')
 const searchImdbidModel = bindField('search_imdbid')
 const skipLibraryCheckModel = bindField('skip_library_check')
+const includeVariantsModel = computed<boolean>({
+  get: () => toBooleanFlag(props.form.include_variants),
+  set: value => emit('updateField', 'include_variants', value ? 1 : 0),
+})
+const includeVariantTypesModel = computed<string[]>({
+  get: () => normalizeSubscribeVariantTypes(props.form.include_variant_types),
+  set: value => {
+    const rawItems = Array.isArray(value) ? value : []
+    const extracted = rawItems.map(item => {
+      if (item && typeof item === 'object' && 'value' in item) {
+        return String((item as { value: unknown }).value ?? '')
+      }
+      return String(item ?? '')
+    })
+    const current = includeVariantTypesModel.value
+    const currentByLower = new Map(current.map(item => [item.toLowerCase(), item]))
+    const normalized = normalizeSubscribeVariantTypes(extracted).map(
+      item => currentByLower.get(item.toLowerCase()) ?? item,
+    )
+    // Vuetify VCombobox 重复回车已选项时会先移出旧位置再插到末尾；集合未增减时维持原顺序与首次录入形式
+    if (normalized.length === current.length && normalized.every(item => currentByLower.has(item.toLowerCase()))) {
+      return
+    }
+    emit('updateField', 'include_variant_types', normalized)
+  },
+})
+
+function isSameVariantType(a: unknown, b: unknown): boolean {
+  if (typeof a === 'string' && typeof b === 'string') {
+    return a.trim().toLowerCase() === b.trim().toLowerCase()
+  }
+  return a === b
+}
+
+function isVariantTypeSelected(value: unknown): boolean {
+  const target = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  if (!target) return false
+  return includeVariantTypesModel.value.some(item => item.toLowerCase() === target)
+}
+
+/**
+ * 剥离 VCombobox 注入的 value，避免 VListItem 向 VList useNested 注册固定 ID；
+ * 根治 Vuetify 3.7.3 VVirtualScroll 在过滤缩容/扩容复用节点时抛出 Multiple nodes with the same ID 警告。
+ */
+function toVirtualSafeListItemProps(itemProps: Record<string, unknown>): Record<string, unknown> {
+  const rest = { ...itemProps }
+  delete rest.value
+  return rest
+}
+
+const resolvedContentVariantTypeOptions = computed<SelectOption<string>[]>(() => {
+  const known = new Set(contentVariantTypeOptions.value.map(option => option.value.toLowerCase()))
+  const extra: SelectOption<string>[] = []
+  for (const selected of includeVariantTypesModel.value) {
+    const key = selected.toLowerCase()
+    if (known.has(key)) continue
+    known.add(key)
+    extra.push({ title: selected, value: selected })
+  }
+  return [...contentVariantTypeOptions.value, ...extra]
+})
 const showEditDialogModel = bindField('show_edit_dialog')
 const includeModel = bindField('include')
 const excludeModel = bindField('exclude')
@@ -420,7 +485,13 @@ defineExpose({ validate })
                   prepend-inner-icon="mdi-folder"
                 >
                   <template #item="{ props: itemProps, item }">
-                    <VListItem v-bind="itemProps" :title="item.raw.label" role="option" />
+                    <VListItem
+                      v-bind="toVirtualSafeListItemProps(itemProps)"
+                      link
+                      :active="Boolean(itemProps.active) || savePathModel === item.value"
+                      :title="item.raw.label"
+                      role="option"
+                    />
                   </template>
                 </VCombobox>
               </VCol>
@@ -561,6 +632,76 @@ defineExpose({ validate })
                   prepend-inner-icon="mdi-filter"
                 />
               </VCol>
+              <VCol v-if="props.isTv" cols="12">
+                <div class="mp-settings-card">
+                  <div class="mp-setting-row mp-setting-row--full">
+                    <VSwitch
+                      v-model="includeVariantsModel"
+                      :label="t('dialog.subscribeEdit.includeVariants')"
+                      hide-details
+                      color="primary"
+                      inset
+                      density="compact"
+                    />
+                    <span class="mp-setting-row__hint">{{ t('dialog.subscribeEdit.includeVariantsHint') }}</span>
+                  </div>
+                </div>
+                <VCombobox
+                  v-if="includeVariantsModel"
+                  v-model="includeVariantTypesModel"
+                  name="mp-subscribe-include-variant-types"
+                  autocomplete="off"
+                  data-1p-ignore
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-form-type="other"
+                  data-testid="include-variant-types-select"
+                  class="mt-3"
+                  :items="resolvedContentVariantTypeOptions"
+                  item-title="title"
+                  item-value="value"
+                  :value-comparator="isSameVariantType"
+                  :return-object="false"
+                  chips
+                  closable-chips
+                  multiple
+                  clearable
+                  :label="t('dialog.subscribeEdit.includeVariantTypes')"
+                  :placeholder="t('dialog.subscribeEdit.includeVariantTypesPlaceholder')"
+                  :hint="t('dialog.subscribeEdit.includeVariantTypesHint')"
+                  persistent-hint
+                  prepend-inner-icon="mdi-tag-multiple-outline"
+                >
+                  <template #item="{ props: itemProps, item }">
+                    <VListItem
+                      v-bind="toVirtualSafeListItemProps(itemProps)"
+                      link
+                      :active="Boolean(itemProps.active) || isVariantTypeSelected(item.value)"
+                      :title="item.title"
+                      role="option"
+                      :aria-selected="isVariantTypeSelected(item.value)"
+                    >
+                      <template #prepend>
+                        <VCheckboxBtn :model-value="isVariantTypeSelected(item.value)" :ripple="false" tabindex="-1" />
+                      </template>
+                    </VListItem>
+                  </template>
+                </VCombobox>
+                <div
+                  v-if="includeVariantsModel && props.tvRenameMissingVariant"
+                  role="status"
+                  class="mp-inline-note mp-inline-note--warning mp-variant-rename-tip mt-2"
+                  data-testid="include-variants-rename-tip"
+                >
+                  <VIcon icon="mdi-information-outline" size="16" class="flex-shrink-0" />
+                  <span class="mp-variant-rename-tip__text">
+                    {{ t('dialog.subscribeEdit.includeVariantsRenameTip') }}
+                  </span>
+                  <button type="button" class="mp-variant-rename-tip__action" @click="emit('openRenameSetting')">
+                    {{ t('dialog.subscribeEdit.goToRenameSetting') }}
+                  </button>
+                </div>
+              </VCol>
               <VCol v-if="!props.isDefault && props.form.type === '电视剧'" cols="12" sm="6">
                 <VAutocomplete
                   v-model="episodeGroupModel"
@@ -627,6 +768,48 @@ defineExpose({ validate })
 
 .mp-form-grid {
   row-gap: 6px;
+}
+
+.mp-setting-row--full {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  grid-column: 1 / -1;
+}
+
+.mp-setting-row__hint {
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.mp-variant-rename-tip {
+  align-items: center;
+  gap: 8px;
+}
+
+.mp-variant-rename-tip__text {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.mp-variant-rename-tip__action {
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 2px 6px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mp-variant-rename-tip__action:hover {
+  background-color: rgba(var(--v-theme-warning), 0.14);
 }
 
 // 窄屏（<600px）切换为单列全宽并允许长文本与 chip 折行，完整展示「（自定义）」「（已失效）」「#999」等关键后缀

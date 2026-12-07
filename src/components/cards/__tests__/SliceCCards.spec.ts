@@ -6,6 +6,7 @@ import PersonCard from '@/components/cards/PersonCard.vue'
 import PluginMixedSortCard from '@/components/cards/PluginMixedSortCard.vue'
 import StorageCard from '@/components/cards/StorageCard.vue'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
+import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@tests/support/render'
 import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -55,11 +56,26 @@ describe('Slice C card components', () => {
           name: '示例剧集',
           org_string: 'raw-title',
           apply_words: ['替换规则 A'],
+          content_variant: 'Plus',
         },
       } as Context,
     })
 
     expect(screen.getByText('识别词应用详情')).toBeInTheDocument()
+    expect(screen.getByTestId('media-info-content-variant')).toHaveTextContent('变体：Plus')
+
+    await rerender({
+      context: {
+        meta_info: {
+          name: '示例剧集',
+          org_string: 'raw-title',
+          apply_words: [] as string[],
+          content_variant: '',
+        },
+      } as Context,
+    })
+
+    expect(screen.queryByTestId('media-info-content-variant')).not.toBeInTheDocument()
   })
 
   it('FilterRuleCard binds rules via :model-value instead of mutating readonly props with v-model', async () => {
@@ -72,6 +88,52 @@ describe('Slice C card components', () => {
     })
     await fireEvent.click(screen.getByRole('button', { name: '删除' }))
     expect(emitted().close).toHaveLength(1)
+  })
+
+  it('FilterRuleCard merges include/exclude into single-row toggles and flips chip mode without overlap', async () => {
+    const { emitted, rerender } = await renderWithProviders(FilterRuleCard, {
+      props: {
+        pri: '1',
+        rules: [' DVP8 ', ' !DVP5 '],
+        custom_rules: [{ id: 'myCustom', name: '我的自定' } as never],
+      },
+    })
+
+    // 已选 chip 正确展示包含与排除标签
+    expect(screen.getByText('效果: 杜比视界 P8')).toBeInTheDocument()
+    expect(screen.getByText('排除: 杜比视界 P5')).toBeInTheDocument()
+
+    // 原地翻转第一个 chip（包含 -> 排除）
+    const flipButtons = screen.getAllByRole('button', { name: '点击切换包含/排除' })
+    await fireEvent.click(flipButtons[0])
+    expect(emitted().changed.at(-1)).toEqual(['1', [' !DVP8 ', ' !DVP5 ']])
+
+    // 同步新 props 后展开下拉菜单：每条规则仅占一行，不再拆分独立"排除: xxx"行
+    await rerender({
+      pri: '1',
+      rules: [' !DVP8 ', ' !DVP5 '],
+      custom_rules: [{ id: 'myCustom', name: '我的自定' } as never],
+    })
+    const user = userEvent.setup()
+    await user.click(screen.getByLabelText('规则'))
+
+    const options = await screen.findAllByRole('option')
+    // 25 条内置单行 + 1 条自定义规则 = 26 行（原拆行版为 45 行）
+    expect(options).toHaveLength(26)
+
+    // 点击「包含 效果: 杜比视界 P5」互斥切换为包含态
+    await user.click(screen.getByRole('button', { name: '包含 效果: 杜比视界 P5' }))
+    expect(emitted().changed.at(-1)).toEqual(['1', [' !DVP8 ', ' DVP5 ']])
+
+    // 点击「排除 我的自定」支持自定义规则直接排除
+    await user.click(screen.getByRole('button', { name: '排除 我的自定' }))
+    expect(emitted().changed.at(-1)).toEqual(['1', [' !DVP8 ', ' !DVP5 ', '!myCustom']])
+
+    // 搜索英文规则 ID "dvp5" 可精准过滤到对应单行
+    await user.type(screen.getByLabelText('规则'), 'dvp5')
+    const filteredOptions = await screen.findAllByRole('option')
+    expect(filteredOptions).toHaveLength(1)
+    expect(filteredOptions[0].textContent).toContain('效果: 杜比视界 P5')
   })
 
   it('PluginMixedSortCard exposes accessible remove-from-folder button with touch visibility and non-top-right placement', async () => {

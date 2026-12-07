@@ -161,12 +161,17 @@ async function importRules(ruleType: string) {
   )
 }
 
-/** 将单个导入规则 token 归一化：匹配内置规则时保留内置带空格值，否则保留原自定义规则 ID。 */
+/** 内置规则基础 ID 集合（含所有内置规则的包含与排除变体）。 */
+const builtinRuleBaseIds = new Set(innerFilterRules.map(opt => opt.value.trim().replace(/^!/, '')))
+
+/** 将单个导入规则 token 归一化：匹配内置规则（含取反）时保留标准单空格格式，否则保留原自定义规则 ID。 */
 function normalizeRuleToken(rawToken: string): string {
   const trimmed = rawToken.trim()
   if (!trimmed) return ''
   const innerMatch = innerFilterRules.find(opt => opt.value.trim() === trimmed)
-  return innerMatch ? innerMatch.value : trimmed
+  if (innerMatch) return innerMatch.value
+  const baseId = trimmed.replace(/^!/, '')
+  return builtinRuleBaseIds.has(baseId) ? ` ${trimmed} ` : trimmed
 }
 
 /** 保存导入的规则代码并覆盖当前规则卡片。 */

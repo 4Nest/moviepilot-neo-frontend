@@ -2,7 +2,7 @@ import UserProfile from '@/layouts/default/components/UserProfile.vue'
 import { useUserStore } from '@/stores'
 import { fireEvent, screen, waitFor } from '@testing-library/vue'
 import { renderWithProviders } from '@tests/support/render'
-import { ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -114,5 +114,55 @@ describe('UserProfile.vue custom CSS singleton & cleanup', () => {
     expect(document.getElementById('mp-user-custom-css')).toBeNull()
 
     view2.unmount()
+  })
+
+  it('keeps default and same-origin avatars uncached, caches remote avatars, and falls back on load error', async () => {
+    const ImageStub = defineComponent({
+      name: 'VImg',
+      props: { src: { type: String, default: '' } },
+      emits: ['error'],
+      setup(props, { emit }) {
+        return () => h('img', { src: props.src, onError: () => emit('error') })
+      },
+    })
+
+    const builtInSameOrigin = `${window.location.origin}/assets/avatar-1-legacy.png`
+    const remoteAvatar = 'https://images.example.com/custom-avatar.png'
+
+    const { container, pinia } = await renderWithProviders(UserProfile, {
+      global: { stubs: { VImg: ImageStub } },
+      initialState: {
+        globalSettings: { data: { GLOBAL_IMAGE_CACHE: true } },
+        user: { avatar: '', superUser: false },
+      },
+      stubActions: false,
+    })
+    const userStore = useUserStore(pinia)
+
+    // 空头像直接展示内置 SVG 默认头像，不走图片缓存代理
+    let img = container.querySelector('.user-profile-avatar img')!
+    expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/)
+    expect(img.getAttribute('src')).not.toContain('system/cache/image')
+
+    // 同源历史默认头像直出不走缓存代理，加载失败时回退内置默认头像
+    userStore.setAvatar(builtInSameOrigin)
+    await waitFor(() => {
+      img = container.querySelector('.user-profile-avatar img')!
+      expect(img.getAttribute('src')).toBe(builtInSameOrigin)
+    })
+    expect(img.getAttribute('src')).not.toContain('system/cache/image')
+
+    await fireEvent.error(img)
+    await waitFor(() => {
+      img = container.querySelector('.user-profile-avatar img')!
+      expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/)
+    })
+
+    // 切换为远程自定义头像时清除失败态并按全局开关走缓存代理
+    userStore.setAvatar(remoteAvatar)
+    await waitFor(() => {
+      img = container.querySelector('.user-profile-avatar img')!
+      expect(img.getAttribute('src')).toContain(`system/cache/image?url=${encodeURIComponent(remoteAvatar)}`)
+    })
   })
 })

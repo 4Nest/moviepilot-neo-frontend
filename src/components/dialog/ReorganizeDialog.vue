@@ -526,6 +526,7 @@ interface PreviewFileRow extends ManualTransferPreviewItem {
   sameName: boolean
   seasonNumber?: number
   episodeNumber?: number
+  contentVariant?: string
 }
 
 // 标准化路径
@@ -640,6 +641,7 @@ const previewDerived = computed(() => {
 
   const seasonSet = new Set<number>()
   const episodeKeys = new Set<string>()
+  const variantSet = new Set<string>()
   const groupedWordDetails = new Map<string, { sourceNames: Set<string>; orgString?: string; applyWords: string[] }>()
   const rows: PreviewFileRow[] = new Array(rawItems.length)
   let needsWideLayout = false
@@ -650,8 +652,10 @@ const previewDerived = computed(() => {
     const targetParts = splitPath(item.target)
     const seasonNumber = getPreviewSeasonNumber(item, isMovie)
     const episodeNumber = toPreviewNumber(item.episode)
+    const contentVariant = item.content_variant?.trim() || undefined
 
     if (seasonNumber !== undefined) seasonSet.add(seasonNumber)
+    if (contentVariant) variantSet.add(contentVariant)
     if (episodeNumber !== undefined) {
       const seasonKey = seasonNumber ?? 1
       const episodeEnd = toPreviewNumber(item.episode_end) ?? episodeNumber
@@ -688,6 +692,7 @@ const previewDerived = computed(() => {
       sameName: sourceParts.name === targetParts.name,
       seasonNumber,
       episodeNumber,
+      contentVariant,
     }
   }
 
@@ -733,6 +738,10 @@ const previewDerived = computed(() => {
     }
   })
 
+  const variants = [...variantSet]
+  const variantSummaryText =
+    variants.length === 0 ? '' : variants.length === 1 ? variants[0] : `${variants[0]} +${variants.length - 1}`
+
   return {
     rows,
     mediaInfo: {
@@ -742,6 +751,7 @@ const previewDerived = computed(() => {
     isMovie,
     seasonText,
     episodeCountText,
+    variantSummaryText,
     customWordDetails,
     needsWideLayout,
   }
@@ -788,6 +798,9 @@ const previewSeasonText = computed(() => previewDerived.value.seasonText)
 
 // 顶部总集数
 const previewEpisodeCountText = computed(() => previewDerived.value.episodeCountText)
+
+// 顶部内容变体汇总（正片为空时不展示）
+const previewVariantSummaryText = computed(() => previewDerived.value.variantSummaryText)
 
 // 手动整理识别词应用详情
 const previewCustomWordDetails = computed(() => previewDerived.value.customWordDetails)
@@ -1957,6 +1970,13 @@ onUnmounted(() => {
                               : `共 ${previewEpisodeCountText} 集`
                           }}
                         </span>
+                        <span
+                          v-if="previewVariantSummaryText"
+                          class="preview-meta-pill preview-meta-pill--variant"
+                          data-testid="preview-summary-variant"
+                        >
+                          {{ t('dialog.reorganize.previewVariantSummary', { variant: previewVariantSummaryText }) }}
+                        </span>
                       </div>
                     </div>
                     <div v-if="previewRecognitionDetails.length" class="preview-custom-words">
@@ -2018,12 +2038,22 @@ onUnmounted(() => {
                             新
                           </span>
                           <div class="preview-file-row__content">
-                            <span
-                              class="preview-file-row__name preview-file-row__name--target"
-                              :title="item.target || '-'"
-                            >
-                              {{ item.targetName }}
-                            </span>
+                            <div class="preview-file-row__name-line">
+                              <span
+                                class="preview-file-row__name preview-file-row__name--target"
+                                :title="item.target || '-'"
+                              >
+                                {{ item.targetName }}
+                              </span>
+                              <span
+                                v-if="item.contentVariant"
+                                class="preview-file-variant"
+                                :title="t('dialog.reorganize.previewContentVariant', { variant: item.contentVariant })"
+                                data-testid="preview-file-variant"
+                              >
+                                {{ item.contentVariant }}
+                              </span>
+                            </div>
                             <span v-if="item.targetDir" class="preview-file-row__dir" :title="item.targetDir">
                               {{ item.targetDir }}
                             </span>
@@ -2344,6 +2374,12 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
+.preview-meta-pill--variant {
+  border-color: transparent;
+  background: rgba(var(--v-theme-secondary), 0.12);
+  color: rgb(var(--v-theme-secondary));
+}
+
 .preview-custom-words {
   display: flex;
   flex-direction: column;
@@ -2533,6 +2569,29 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 0.125rem;
   min-inline-size: 0;
+}
+
+.preview-file-row__name-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.preview-file-variant {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-secondary), 0.12);
+  color: rgb(var(--v-theme-secondary));
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  padding-block: 0.1rem;
+  padding-inline: 0.375rem;
+  white-space: nowrap;
 }
 
 .preview-file-row__name {

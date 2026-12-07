@@ -8,6 +8,7 @@ const DEFAULT_AVATAR_DATA_URI =
   'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20128%20128%22%3E%3Crect%20width%3D%22128%22%20height%3D%22128%22%20fill%3D%22%23232A38%22%2F%3E%3Ccircle%20cx%3D%2264%22%20cy%3D%2264%22%20r%3D%2252%22%20fill%3D%22%232C3547%22%20stroke%3D%22%2394A3B8%22%20stroke-opacity%3D%220.18%22%20stroke-width%3D%221.5%22%2F%3E%3Ccircle%20cx%3D%2264%22%20cy%3D%2249%22%20r%3D%2215.5%22%20fill%3D%22%23CBD5E1%22%20fill-opacity%3D%220.9%22%2F%3E%3Cpath%20d%3D%22M37%20102c3.8-14.8%2014.4-23%2027-23s23.2%208.2%2027%2023%22%20fill%3D%22none%22%20stroke%3D%22%23CBD5E1%22%20stroke-opacity%3D%220.88%22%20stroke-width%3D%228%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { useAuthStore, useUserStore, useGlobalSettingsStore } from '@/stores'
+import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { useI18n } from '@/composables/useChineseText'
 import { useTheme } from 'vuetify'
 import { checkPrefersColorSchemeIsDark } from '@/@core/utils'
@@ -289,7 +290,16 @@ function siteAuthDone() {
 
 // 从用户 Store中获取信息
 const userName = computed(() => userStore.userName)
-const avatar = computed(() => userStore.avatar || DEFAULT_AVATAR_DATA_URI)
+const avatarLoadError = ref(false)
+const avatarSource = computed(() => userStore.avatar?.trim() || '')
+// 内置默认头像与同源静态资源直出跳过缓存代理，历史头像加载失败时回退默认头像。
+const avatar = computed(() => {
+  if (avatarLoadError.value || !avatarSource.value) return DEFAULT_AVATAR_DATA_URI
+  return getDisplayImageUrl(avatarSource.value, globalSettingsStore.globalSettings.GLOBAL_IMAGE_CACHE)
+})
+watch(avatarSource, () => {
+  avatarLoadError.value = false
+})
 const userLevel = computed(() => userStore.level)
 const nativeAvatar = ref<string>()
 // 仅 App 接管后准备原生头像；切换账号、头像或退出时作废迟到的缩略图。
@@ -621,7 +631,7 @@ onUnmounted(() => {
 
 <template>
   <VAvatar size="32" class="user-profile-avatar cursor-pointer">
-    <VImg :src="avatar" />
+    <VImg :key="avatar" :src="avatar" @error="avatarLoadError = true" />
 
     <VMenu
       v-model="showUserMenu"
@@ -638,7 +648,7 @@ onUnmounted(() => {
         <VListItem class="py-3">
           <template #prepend>
             <VAvatar size="42" class="user-profile-menu-avatar me-1">
-              <VImg :src="avatar" />
+              <VImg :key="avatar" :src="avatar" @error="avatarLoadError = true" />
             </VAvatar>
           </template>
           <div>

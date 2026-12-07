@@ -14,6 +14,7 @@ const props = defineProps({
 
 // 媒体类型主标签
 const mediaTypeLabel = computed(() => props.context?.media_info?.type || props.context?.meta_info?.type || '')
+const contentVariant = computed(() => props.context?.meta_info?.content_variant?.trim() || '')
 
 // 技术规格与分类等次要元信息（以中点纯文本呈现，避免芯片堆砌）
 const metaDetails = computed(() => {
@@ -88,11 +89,24 @@ function openTmdbPage(type: string, tmdbId: number) {
             {{ context?.media_info?.overview }}
           </VCardText>
 
-          <VCardItem v-if="mediaTypeLabel || context?.media_info?.tmdb_id || metaDetails.length" class="pt-1">
+          <VCardItem
+            v-if="mediaTypeLabel || contentVariant || context?.media_info?.tmdb_id || metaDetails.length"
+            class="pt-1"
+          >
             <div class="media-info-meta justify-center justify-md-start">
-              <!-- 关键状态柔和标签：仅保留类型与可跳转 TMDB ID -->
+              <!-- 关键状态柔和标签：仅保留类型、内容变体（衍生内容非空时）与可跳转 TMDB ID -->
               <VChip v-if="mediaTypeLabel" size="small" variant="tonal" color="primary" class="media-info-chip">
                 {{ mediaTypeLabel }}
+              </VChip>
+              <VChip
+                v-if="contentVariant"
+                size="small"
+                variant="tonal"
+                color="secondary"
+                class="media-info-chip"
+                data-testid="media-info-content-variant"
+              >
+                {{ t('nameTest.contentVariantLabel', { variant: contentVariant }) }}
               </VChip>
               <VChip
                 v-if="context?.media_info?.tmdb_id"

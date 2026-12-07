@@ -535,4 +535,134 @@ describe('NameTestView media identity', () => {
     expect(wrapper).not.toBeNull()
     expect(wrapper).not.toHaveClass('v-textarea--no-resize')
   })
+
+  it('displays content_variant badge and preview row when present, and hides them when empty', async () => {
+    mocks.apiGet
+      .mockResolvedValueOnce({
+        media_info: {
+          category: '综艺',
+          media_id: '90001',
+          source: 'themoviedb',
+          title: '你好星期六',
+          type: '电视剧',
+          year: '2026',
+        },
+        meta_info: {
+          apply_words: [],
+          content_variant: 'Plus',
+          name: '你好星期六',
+          org_string: 'Hello.Saturday.S01E12Plus.2026.2160p',
+          season_episode: 'S01E12',
+          title: 'Hello.Saturday.S01E12Plus.2026.2160p',
+        },
+        torrent_info: {},
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: {
+          category: '综艺',
+          content_variant: 'Plus',
+          target_dir: '你好星期六 (2026)',
+          file_name: '你好星期六 - S01E12 - Plus.mkv',
+          rename_path: '你好星期六 (2026)/Season 1/你好星期六 - S01E12 - Plus.mkv',
+          library_path: '/media/综艺',
+          full_path: '/media/综艺/你好星期六 (2026)/Season 1/你好星期六 - S01E12 - Plus.mkv',
+        },
+      })
+
+    await renderWithProviders(NameTestView, {
+      initialState: {
+        globalSettings: {
+          data: { RECOGNIZE_SOURCE: 'themoviedb' },
+        },
+      },
+    })
+    const user = userEvent.setup()
+
+    await user.type(screen.getByLabelText('标题'), 'Hello.Saturday.S01E12Plus.2026.2160p')
+    await user.click(screen.getByRole('button', { name: '识别' }))
+
+    expect(await screen.findByTestId('name-test-content-variant')).toHaveTextContent('变体：Plus')
+    const previewSection = await screen.findByTestId('transfer-preview')
+    expect(previewSection).toHaveTextContent('内容变体Plus')
+
+    // 正片（content_variant 为空）时不渲染冗余变体标签或预览行
+    mocks.apiGet
+      .mockResolvedValueOnce({
+        media_info: {
+          category: '综艺',
+          media_id: '90001',
+          source: 'themoviedb',
+          title: '你好星期六',
+          type: '电视剧',
+          year: '2026',
+        },
+        meta_info: {
+          apply_words: [],
+          content_variant: '',
+          name: '你好星期六',
+          org_string: 'Hello.Saturday.S01E12.2026.2160p',
+          season_episode: 'S01E12',
+          title: 'Hello.Saturday.S01E12.2026.2160p',
+        },
+        torrent_info: {},
+      })
+      .mockResolvedValueOnce({
+        success: true,
+        data: {
+          category: '综艺',
+          content_variant: null,
+          target_dir: '你好星期六 (2026)',
+          file_name: '你好星期六 - S01E12.mkv',
+          rename_path: '你好星期六 (2026)/Season 1/你好星期六 - S01E12.mkv',
+        },
+      })
+
+    await user.clear(screen.getByLabelText('标题'))
+    await user.type(screen.getByLabelText('标题'), 'Hello.Saturday.S01E12.2026.2160p')
+    await user.click(screen.getByRole('button', { name: '重新识别' }))
+
+    await screen.findByText('你好星期六 - S01E12.mkv')
+    expect(screen.queryByTestId('name-test-content-variant')).not.toBeInTheDocument()
+    expect(screen.getByTestId('transfer-preview')).not.toHaveTextContent('内容变体')
+  })
+
+  it('shows a soft meta-only notice when meta_info.name is parsed but media_info is null, and exposes full title tooltip on long variant chips', async () => {
+    const longVariant = 'SuperLongCustomContentVariantNameForTestingEllipsisOverflowProtection2026'
+    mocks.apiGet.mockResolvedValueOnce({
+      media_info: null,
+      meta_info: {
+        apply_words: [],
+        content_variant: longVariant,
+        name: '歌手2025',
+        org_string: 'Singer.2025.S10E05.Pure.2160p',
+        season_episode: 'S10E05',
+        title: 'Singer.2025.S10E05.Pure.2160p',
+        type: '电视剧',
+      },
+      torrent_info: {},
+    })
+
+    const { container } = await renderWithProviders(NameTestView, {
+      initialState: {
+        globalSettings: {
+          data: { RECOGNIZE_SOURCE: 'themoviedb' },
+        },
+      },
+    })
+    const user = userEvent.setup()
+
+    await user.type(screen.getByLabelText('标题'), 'Singer.2025.S10E05.Pure.2160p')
+    await user.click(screen.getByRole('button', { name: '识别' }))
+
+    const notice = await screen.findByTestId('name-test-meta-only-hint')
+    expect(notice).toHaveTextContent('仅解析文件名，未匹配媒体源')
+    expect(container.querySelector('.result-hero')).toHaveClass('result-hero--partial')
+    expect(container.querySelector('.result-hero')).not.toHaveClass('result-hero--failed')
+    expect(screen.queryByTestId('transfer-preview')).not.toBeInTheDocument()
+    expect(mocks.apiGet).toHaveBeenCalledTimes(1)
+
+    const variantChip = screen.getByTestId('name-test-content-variant')
+    expect(variantChip).toHaveAttribute('title', `变体：${longVariant}`)
+  })
 })

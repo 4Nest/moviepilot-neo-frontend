@@ -353,6 +353,7 @@ async function renderDialog({
 function previewResponse(
   items: Array<{
     apply_words?: string[]
+    content_variant?: string | null
     episode?: number
     episode_end?: number
     message?: string
@@ -1441,5 +1442,82 @@ describe('ReorganizeDialog preview', () => {
     // 再切回电视剧时，不应出现旧请求写入的「过期剧集组」
     await selectOption('类型', 2)
     expect(screen.queryByRole('option', { name: '过期剧集组' })).not.toBeInTheDocument()
+  })
+
+  it('displays content_variant badges and summary pill in manual transfer preview when present', async () => {
+    server.use(
+      http.post(new URL('transfer/manual', API_BASE_URL).href, () =>
+        HttpResponse.json(
+          previewResponse([
+            {
+              content_variant: 'Plus',
+              episode: 1,
+              season: 1,
+              source: '/downloads/Variety.S01E01Plus.mkv',
+              success: true,
+              target: '/library/Variety/Season 01/Variety - S01E01 - Plus.mkv',
+              title: '热门综艺',
+              type: '电视剧',
+            },
+            {
+              content_variant: 'Pure',
+              episode: 2,
+              season: 1,
+              source: '/downloads/Variety.S01E02Pure.mkv',
+              success: true,
+              target: '/library/Variety/Season 01/Variety - S01E02 - Pure.mkv',
+              title: '热门综艺',
+              type: '电视剧',
+            },
+            {
+              content_variant: null,
+              episode: 3,
+              season: 1,
+              source: '/downloads/Variety.S01E03.mkv',
+              success: true,
+              target: '/library/Variety/Season 01/Variety - S01E03.mkv',
+              title: '热门综艺',
+              type: '电视剧',
+            },
+          ]),
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    await renderDialog()
+
+    await user.click(screen.getByRole('button', { name: '预览' }))
+
+    expect(await screen.findByTestId('preview-summary-variant')).toHaveTextContent('变体 · Plus +1')
+    const badges = screen.getAllByTestId('preview-file-variant')
+    expect(badges.map(el => el.textContent?.trim())).toEqual(['Plus', 'Pure'])
+  })
+
+  it('shows single content_variant label cleanly and omits variant badges for regular episodes', async () => {
+    server.use(
+      http.post(new URL('transfer/manual', API_BASE_URL).href, () =>
+        HttpResponse.json(
+          previewResponse([
+            {
+              content_variant: '  House  ',
+              episode: 1,
+              season: 1,
+              source: '/downloads/Variety.S01E01House.mkv',
+              success: true,
+              target: '/library/Variety/Season 01/Variety - S01E01 - House.mkv',
+              title: '热门综艺',
+              type: '电视剧',
+            },
+          ]),
+        ),
+      ),
+    )
+    const user = userEvent.setup()
+    await renderDialog()
+
+    await user.click(screen.getByRole('button', { name: '预览' }))
+
+    expect(await screen.findByTestId('preview-summary-variant')).toHaveTextContent('变体 · House')
+    expect(screen.getByTestId('preview-file-variant')).toHaveTextContent('House')
   })
 })

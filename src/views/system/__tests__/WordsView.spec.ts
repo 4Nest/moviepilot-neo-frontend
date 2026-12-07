@@ -193,6 +193,51 @@ describe('WordsView editor preferences', () => {
     expect(screen.queryByTestId('words-ace-editor')).not.toBeInTheDocument()
     expect(mocks.apiPost).not.toHaveBeenCalled()
   })
+
+  it('loads, edits, resets, and saves ContentVariantRules under the content variants section', async () => {
+    mocks.apiGet.mockImplementation(async (endpoint: string) => {
+      if (endpoint === 'system/setting/ContentVariantRules') {
+        return { data: { value: ['万事屋 => House'] } }
+      }
+      if (endpoint === 'system/words/sync/status') return { data: { sources: [] } }
+      if (endpoint === 'system/words/synced') return { data: {} }
+      return { data: { value: [] } }
+    })
+    const user = userEvent.setup()
+    await renderWordsView()
+
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/ContentVariantRules'))
+
+    await user.click(screen.getAllByRole('button', { name: /内容变体识别词/ })[0])
+
+    const textarea = screen.getByPlaceholderText('每行一条，支持 正则 => 标签（如：万事屋 => House）')
+    expect(textarea).toHaveValue('万事屋 => House')
+    expect(screen.queryByTestId('words-ace-editor')).not.toBeInTheDocument()
+
+    await user.clear(textarea)
+    await user.type(textarea, '万事屋 => House{enter}加更特辑 => Plus')
+    expect(screen.getAllByText('有未保存修改').length).toBeGreaterThanOrEqual(1)
+
+    await user.click(screen.getByRole('button', { name: '重置' }))
+    expect(textarea).toHaveValue('万事屋 => House')
+
+    await user.type(textarea, '{enter}彩蛋花絮 => Extra')
+    await user.click(screen.getByRole('button', { name: '保存更改' }))
+
+    await waitFor(() =>
+      expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/ContentVariantRules', [
+        '万事屋 => House',
+        '彩蛋花絮 => Extra',
+      ]),
+    )
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('内容变体识别词保存成功')
+
+    // 保存失败时给出错误提示且不丢失用户输入
+    mocks.apiPost.mockResolvedValueOnce({ success: false })
+    await user.type(textarea, '{enter}未保存项 => Preview')
+    await user.click(screen.getByRole('button', { name: '保存更改' }))
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('内容变体识别词保存失败！'))
+  })
 })
 
 describe('WordsView remote source removal', () => {

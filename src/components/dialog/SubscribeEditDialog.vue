@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { useToast } from 'vue-toastification'
+import { useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import api, { getApiErrorMessage } from '@/api'
 import type { Subscribe, SubscribeVersionRule } from '@/api/types'
@@ -7,6 +8,7 @@ import SubscribeRuleFields from '@/components/dialog/SubscribeRuleFields.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { useI18n } from '@/composables/useChineseText'
 import { useSubscribeFormOptions } from '@/composables/useSubscribeFormOptions'
+import { useGlobalSettingsStore } from '@/stores'
 import {
   buildSingleSubscribeUpdatePayload,
   buildVersionedSubscribeUpdatePayload,
@@ -19,9 +21,11 @@ import {
 import { buildDefaultSubscribeConfigPayload, normalizeSubscribeFlags } from '@/utils/subscribeNormalize'
 
 const { t } = useI18n()
+const router = useRouter()
 const display = useDisplay()
 const createConfirm = useConfirm()
 const $toast = useToast()
+const globalSettingsStore = useGlobalSettingsStore()
 
 // 保持对外 Props 与 Emits 100% 向后兼容
 const props = defineProps({
@@ -98,7 +102,15 @@ const activeVersionReleaseGroup = computed({
 })
 
 const isTvSubscribe = computed(() => props.type === '电视剧' || subscribeForm.value.type === '电视剧')
+const tvRenameMissingVariant = computed(
+  () => isTvSubscribe.value && globalSettingsStore.globalSettings?.TV_RENAME_FORMAT_HAS_VARIANT === false,
+)
 const showSkipLibraryCheck = computed(() => (props.default || subscribeLoaded.value) && versionRules.value.length <= 1)
+
+function openRenameSetting() {
+  emit('close')
+  void router.push({ path: '/setting', query: { tab: 'directory' } })
+}
 
 // 版本名称就地编辑状态
 const editingVersionName = ref(false)
@@ -478,6 +490,7 @@ onMounted(() => {
           :form="subscribeForm"
           :is-default="Boolean(props.default)"
           :is-tv="isTvSubscribe"
+          :tv-rename-missing-variant="tvRenameMissingVariant"
           :show-version-release-group="!props.default"
           :show-skip-library-check="showSkipLibraryCheck"
           :site-options="selectSitesOptions"
@@ -487,6 +500,7 @@ onMounted(() => {
           :episode-group-options="episodeGroupOptions"
           :season-options="seasonItems"
           @update-field="handleFieldUpdate"
+          @open-rename-setting="openRenameSetting"
         />
       </VCardText>
       <hr class="mp-hairline" />

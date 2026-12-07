@@ -143,6 +143,10 @@ export interface Subscribe {
   search_imdbid?: boolean | number | string
   // 是否跳过媒体库存在检测
   skip_library_check?: boolean | number | string
+  // 是否包含衍生内容（0/关=仅追正片，1/开=包含加更/纯享等）
+  include_variants?: boolean | number | string
+  // 允许的衍生内容类型白名单（留空=全部衍生，如 ['Plus', 'Special']）
+  include_variant_types?: string[]
   // 当前优先级
   current_priority: number
   // 洗版时已下载剧集的优先级状态
@@ -1113,6 +1117,8 @@ export interface MetaInfo {
   edition: string
   // 流媒体平台
   web_source: string
+  // 内容变体（正片为空，综艺加更/纯享等衍生内容有值）
+  content_variant?: string | null
   // 应用的自定义识别词
   apply_words: string[]
 }
@@ -1855,6 +1861,8 @@ export interface ManualTransferPreviewItem {
   resource_team?: string
   // 自定义占位符
   customization?: string
+  // 内容变体
+  content_variant?: string | null
 }
 
 // 手动整理预览数据
@@ -2157,6 +2165,7 @@ export interface CategoryConfig {
 /** 识别测试场景下的整理名称与目标目录预览结果。 */
 export interface TransferNamePreview {
   category?: string | null
+  content_variant?: string | null
   target_dir?: string | null
   file_name?: string | null
   rename_path?: string | null

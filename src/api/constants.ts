@@ -147,6 +147,12 @@ export const innerFilterRules = [
   { title: translate('filterRules.notH264'), value: ' !H264 ' },
   { title: translate('filterRules.effectDolby'), value: ' DOLBY ' },
   { title: translate('filterRules.notDolby'), value: ' !DOLBY ' },
+  { title: translate('filterRules.effectDvP8'), value: ' DVP8 ' },
+  { title: translate('filterRules.notDvP8'), value: ' !DVP8 ' },
+  { title: translate('filterRules.effectDvP7'), value: ' DVP7 ' },
+  { title: translate('filterRules.notDvP7'), value: ' !DVP7 ' },
+  { title: translate('filterRules.effectDvP5'), value: ' DVP5 ' },
+  { title: translate('filterRules.notDvP5'), value: ' !DVP5 ' },
   { title: translate('filterRules.effectAtmos'), value: ' ATMOS ' },
   { title: translate('filterRules.notAtmos'), value: ' !ATMOS ' },
   { title: translate('filterRules.effectHdr'), value: ' HDR ' },
@@ -397,3 +403,23 @@ export const actionStepDict = actionStepOptions.reduce(
   },
   {} as Record<string, string>,
 )
+
+// 剧集/综艺衍生内容类型预设选项（支持订阅侧按类型白名单筛选）
+export const contentVariantTypeOptions = computed(() => [
+  { title: translate('dialog.subscribeEdit.variantTypes.plus'), value: 'Plus' },
+  { title: translate('dialog.subscribeEdit.variantTypes.pilot'), value: 'Pilot' },
+  { title: translate('dialog.subscribeEdit.variantTypes.special'), value: 'Special' },
+  { title: translate('dialog.subscribeEdit.variantTypes.egg'), value: 'Egg' },
+  { title: translate('dialog.subscribeEdit.variantTypes.sideStory'), value: 'SideStory' },
+  { title: translate('dialog.subscribeEdit.variantTypes.extra'), value: 'Extra' },
+  { title: translate('dialog.subscribeEdit.variantTypes.live'), value: 'Live' },
+  { title: translate('dialog.subscribeEdit.variantTypes.preview'), value: 'Preview' },
+  { title: translate('dialog.subscribeEdit.variantTypes.pure'), value: 'Pure' },
+  { title: translate('dialog.subscribeEdit.variantTypes.backstage'), value: 'Backstage' },
+  { title: translate('dialog.subscribeEdit.variantTypes.opening'), value: 'Opening' },
+  { title: translate('dialog.subscribeEdit.variantTypes.compilation'), value: 'Compilation' },
+  { title: translate('dialog.subscribeEdit.variantTypes.vip'), value: 'VIP' },
+  { title: translate('dialog.subscribeEdit.variantTypes.viewingRoom'), value: 'ViewingRoom' },
+  { title: translate('dialog.subscribeEdit.variantTypes.planning'), value: 'Planning' },
+  { title: translate('dialog.subscribeEdit.variantTypes.binge'), value: 'Binge' },
+])

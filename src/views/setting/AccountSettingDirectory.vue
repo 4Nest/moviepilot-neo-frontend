@@ -13,9 +13,35 @@ import { useSilentSettingRefresh } from '@/composables/useSilentSettingRefresh'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 import { syncStableList } from '@/utils/stableListSync'
 import RenameFormatEditor from '@/components/form/RenameFormatEditor.vue'
+import { useGlobalSettingsStore } from '@/stores'
 
 const { t } = useI18n()
 const { global: globalTheme } = useTheme()
+const globalSettingsStore = useGlobalSettingsStore()
+
+function hasVariantTemplateToken(template: string): boolean {
+  let cursor = 0
+  while (cursor < template.length) {
+    const start = template.indexOf('{{', cursor)
+    if (start === -1) return false
+    const end = template.indexOf('}}', start + 2)
+    if (end === -1) return false
+    if (/\bvariant\b/.test(template.slice(start + 2, end))) return true
+    cursor = end + 2
+  }
+  return false
+}
+
+function syncTvRenameVariantFlag(template: unknown) {
+  if (template === null || template === undefined) {
+    // 未自定义时后端使用含 {{variant}} 的 Neo 默认模板
+    globalSettingsStore.data.TV_RENAME_FORMAT_HAS_VARIANT = true
+    return
+  }
+  if (typeof template !== 'string') return
+  const trimmed = template.trim()
+  globalSettingsStore.data.TV_RENAME_FORMAT_HAS_VARIANT = trimmed ? hasVariantTemplateToken(trimmed) : true
+}
 
 const props = defineProps({
   active: {
@@ -213,6 +239,9 @@ async function loadSystemSettings() {
             section[key] = result.data?.[key]
           }
         })
+      }
+      if (Object.prototype.hasOwnProperty.call(result.data, 'TV_RENAME_FORMAT')) {
+        syncTvRenameVariantFlag(result.data.TV_RENAME_FORMAT)
       }
     }
   } catch (error) {
@@ -587,6 +616,9 @@ async function saveSystemSettings(value: Record<string, unknown>) {
       ) as unknown as Promise<ApiResponse>,
     ])
     if (envResult?.success && mountedDiskResult?.success) {
+      if (Object.prototype.hasOwnProperty.call(value, 'TV_RENAME_FORMAT')) {
+        syncTvRenameVariantFlag(value.TV_RENAME_FORMAT)
+      }
       savedOrganizeSnapshot.value = computeOrganizeSnapshot()
       $toast.success(t('setting.directory.organizeSaveSuccess'))
     } else $toast.error(t('setting.directory.organizeSaveFailed'))

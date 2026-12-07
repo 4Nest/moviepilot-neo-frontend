@@ -74,7 +74,7 @@ async function saveRuleInfo() {
     $toast.error(t('customRule.error.emptyIdName'))
     return
   }
-  if (innerFilterRules.find(option => option.value === ruleInfo.value.id)) {
+  if (innerFilterRules.find(option => option.value.trim().replace(/^!/, '') === ruleInfo.value.id)) {
     $toast.error(t('customRule.error.idOccupied'))
     return
   }

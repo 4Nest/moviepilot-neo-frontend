@@ -16,7 +16,7 @@ const { global: globalTheme } = useTheme()
 const WORDS_LINE_NUMBERS_STORAGE_KEY = 'MP_WORDS_SHOW_LINE_NUMBERS'
 const WORDS_SYNTAX_HIGHLIGHTING_STORAGE_KEY = 'MP_WORDS_SYNTAX_HIGHLIGHTING'
 
-type TextSectionKey = 'identifiers' | 'releaseGroups' | 'customization' | 'excludeWords'
+type TextSectionKey = 'identifiers' | 'releaseGroups' | 'customization' | 'contentVariants' | 'excludeWords'
 type WordSectionKey = TextSectionKey | 'sync'
 
 interface WordSectionDefinition {
@@ -37,6 +37,7 @@ interface TextSectionSetting {
 const customIdentifiers = ref('')
 const customReleaseGroups = ref('')
 const customization = ref('')
+const contentVariantRules = ref('')
 const transferExcludeWords = ref('')
 const activeSection = ref<WordSectionKey>('identifiers')
 const expandedHelp = ref<string | null>(null)
@@ -92,6 +93,7 @@ const savedTextValues = reactive<Record<TextSectionKey, string>>({
   identifiers: '',
   releaseGroups: '',
   customization: '',
+  contentVariants: '',
   excludeWords: '',
 })
 
@@ -99,6 +101,7 @@ const textSectionModels: Record<TextSectionKey, typeof customIdentifiers> = {
   identifiers: customIdentifiers,
   releaseGroups: customReleaseGroups,
   customization,
+  contentVariants: contentVariantRules,
   excludeWords: transferExcludeWords,
 }
 
@@ -117,6 +120,11 @@ const textSectionSettings = computed<Record<TextSectionKey, TextSectionSetting>>
     endpoint: 'system/setting/Customization',
     failedMessage: t('setting.words.customizationSaveFailed'),
     successMessage: t('setting.words.customizationSaveSuccess'),
+  },
+  contentVariants: {
+    endpoint: 'system/setting/ContentVariantRules',
+    failedMessage: t('setting.words.contentVariantsSaveFailed'),
+    successMessage: t('setting.words.contentVariantsSaveSuccess'),
   },
   excludeWords: {
     endpoint: 'system/setting/TransferExcludeWords',
@@ -149,6 +157,14 @@ const wordSections = computed<WordSectionDefinition[]>(() => [
     key: 'customization',
     shortTitle: t('setting.words.customizationShort'),
     title: t('setting.words.customization'),
+  },
+  {
+    color: 'info',
+    description: t('setting.words.contentVariantsDesc'),
+    icon: 'mdi-tag-multiple-outline',
+    key: 'contentVariants',
+    shortTitle: t('setting.words.contentVariantsShort'),
+    title: t('setting.words.contentVariants'),
   },
   {
     color: 'success',
@@ -189,6 +205,8 @@ const activeTextPlaceholder = computed(() => {
       return t('setting.words.releaseGroupsPlaceholder')
     case 'customization':
       return t('setting.words.customizationPlaceholder')
+    case 'contentVariants':
+      return t('setting.words.contentVariantsPlaceholder')
     case 'excludeWords':
       return t('setting.words.excludeWordsPlaceholder')
     default:
@@ -468,6 +486,7 @@ onMounted(() => {
     queryTextSection('identifiers'),
     queryTextSection('releaseGroups'),
     queryTextSection('customization'),
+    queryTextSection('contentVariants'),
     queryTextSection('excludeWords'),
     loadSyncSources(),
     loadSyncedWords(),

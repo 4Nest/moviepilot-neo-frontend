@@ -28,10 +28,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
+  routerPush: vi.fn(),
   toastError: vi.fn(),
   toastInfo: vi.fn(),
   toastSuccess: vi.fn(),
 }))
+
+vi.mock('vue-router', async importOriginal => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return {
+    ...actual,
+    useRouter: () => ({ push: mocks.routerPush }),
+  }
+})
 
 vi.mock('vue-toastification', () => ({
   useToast: () => ({ error: mocks.toastError, info: mocks.toastInfo, success: mocks.toastSuccess }),
@@ -49,7 +58,7 @@ interface DialogProps {
   addVersion?: boolean
 }
 
-async function renderDialog(props: DialogProps) {
+async function renderDialog(props: DialogProps, globalSettingsData: Record<string, unknown> = {}) {
   const events = {
     close: vi.fn(),
     remove: vi.fn(),
@@ -62,6 +71,12 @@ async function renderDialog(props: DialogProps) {
       onClose: events.close,
       onRemove: events.remove,
       onSave: events.save,
+    },
+    initialState: {
+      globalSettings: {
+        data: globalSettingsData,
+        initialized: true,
+      },
     },
     global: {
       components: {
@@ -1489,7 +1504,215 @@ describe('SubscribeEditDialog', () => {
       best_version: true,
       best_version_full: false,
       filter_groups: ['规则A'],
+      include_variants: 0,
       sites: [1],
     })
+  })
+
+  it('toggles include_variants (0/1) in single, multi-version, and default modes without generating version_rules', async () => {
+    const singleRecord = createSubscribe({
+      id: 940,
+      include_variants: 0,
+      name: '衍生开关单订阅',
+      season: 1,
+      tmdbid: 9400,
+      type: '电视剧',
+      version_rules: [],
+    })
+    const multiRecord = createSubscribe({
+      id: 941,
+      include_variants: 1,
+      name: '衍生开关多版本',
+      season: 1,
+      tmdbid: 9410,
+      type: '电视剧',
+      version_mode: 'all',
+      version_rules: [
+        {
+          id: 'v-a',
+          name: '版本A',
+          enabled: true,
+          release_group: 'GroupA',
+          settings: { filter_groups: [], sites: [] },
+        },
+        {
+          id: 'v-b',
+          name: '版本B',
+          enabled: true,
+          release_group: 'GroupB',
+          settings: { filter_groups: [], sites: [] },
+        },
+      ],
+    })
+    const updated = vi.fn()
+    const savedDefault = vi.fn()
+    server.use(
+      subscribeDetailsHandler(940, singleRecord),
+      subscribeDetailsHandler(941, multiRecord),
+      updateSubscribeHandler({ success: true }, 200, updated),
+      defaultSubscribeConfigHandler('电视剧', createSubscribe({ id: 0, include_variants: 0, type: '电视剧' })),
+      saveDefaultSubscribeConfigHandler('电视剧', { success: true }, 200, savedDefault),
+    )
+    useDialogOptions({ tmdbId: 9400 })
+    const user = userEvent.setup()
+
+    const { rerender } = await renderDialog({ subid: 940 })
+    await screen.findByText('衍生开关单订阅 S01')
+
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    const switchEl = screen.getByLabelText('包含衍生内容')
+    expect(switchEl).not.toBeChecked()
+    await user.click(switchEl)
+    expect(switchEl).toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updated).toHaveBeenCalledTimes(1))
+    const singlePayload = updated.mock.calls[0][0] as Subscribe
+    expect(singlePayload.include_variants).toBe(1)
+    expect(singlePayload.version_rules).toBeUndefined()
+    expect(singlePayload.version_mode).toBeUndefined()
+
+    // 切换至多版本订阅：加载父订阅 include_variants=1，关闭后仅写回顶层 0 且不污染 version_rules[].settings
+    await rerender({ modelValue: true, subid: 941, versionId: 'v-b', default: false, addVersion: false })
+    await screen.findByText('衍生开关多版本 S01')
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    const multiSwitch = screen.getByLabelText('包含衍生内容')
+    expect(multiSwitch).toBeChecked()
+    await user.click(multiSwitch)
+    expect(multiSwitch).not.toBeChecked()
+
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(updated).toHaveBeenCalledTimes(2))
+    const multiPayload = updated.mock.calls[1][0] as Subscribe
+    expect(multiPayload.include_variants).toBe(0)
+    expect(multiPayload.version_rules?.[0].settings).not.toHaveProperty('include_variants')
+    expect(multiPayload.version_rules?.[1].settings).not.toHaveProperty('include_variants')
+
+    // 切换至默认订阅规则：保存为 1
+    await rerender({ modelValue: true, subid: undefined, versionId: undefined, default: true, type: '电视剧' })
+    await screen.findByText('默认订阅规则')
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    const defaultSwitch = screen.getByLabelText('包含衍生内容')
+    expect(defaultSwitch).not.toBeChecked()
+    await user.click(defaultSwitch)
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(savedDefault).toHaveBeenCalledOnce())
+    expect(savedDefault.mock.calls[0][0]).toMatchObject({ include_variants: 1 })
+  })
+
+  it('shows inline rename tip only when TV subscribe enables include_variants and template lacks variant', async () => {
+    mocks.routerPush.mockReset()
+    const tvSub = createSubscribe({
+      id: 950,
+      name: '大侦探',
+      type: '电视剧',
+      tmdbid: 9500,
+      season: 10,
+      include_variants: 0,
+    })
+    const movieSub = createSubscribe({
+      id: 951,
+      name: '测试电影',
+      type: '电影',
+      tmdbid: 9501,
+      season: undefined,
+      include_variants: 1,
+    })
+    server.use(subscribeDetailsHandler(950, tvSub), subscribeDetailsHandler(951, movieSub))
+    useDialogOptions({ tmdbId: 9500 })
+    const user = userEvent.setup()
+
+    // 1. 剧集订阅 + 模板未含 variant：未开启不显示，开启后显示轻提示且点击「前往设置」直达目录设置并关闭弹窗
+    const { events, unmount } = await renderDialog({ subid: 950 }, { TV_RENAME_FORMAT_HAS_VARIANT: false })
+    await screen.findByText('大侦探 S10')
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    expect(screen.queryByTestId('include-variants-rename-tip')).not.toBeInTheDocument()
+
+    await user.click(screen.getByLabelText('包含衍生内容'))
+    expect(await screen.findByTestId('include-variants-rename-tip')).toHaveTextContent('{{variant}}')
+
+    await user.click(screen.getByRole('button', { name: '前往设置' }))
+    expect(events.close).toHaveBeenCalledOnce()
+    expect(mocks.routerPush).toHaveBeenCalledWith({ path: '/setting', query: { tab: 'directory' } })
+    unmount()
+
+    // 2. 模板已含 variant：开启也不显示提示
+    const { unmount: unmountHasVar } = await renderDialog({ subid: 950 }, { TV_RENAME_FORMAT_HAS_VARIANT: true })
+    await screen.findByText('大侦探 S10')
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    await user.click(screen.getByLabelText('包含衍生内容'))
+    expect(screen.queryByTestId('include-variants-rename-tip')).not.toBeInTheDocument()
+    unmountHasVar()
+
+    // 3. 电影订阅：隐藏整个剧集/综艺衍生区（开关、类型选择器与模板提示均不渲染）
+    const { unmount: unmountMovie } = await renderDialog({ subid: 951 }, { TV_RENAME_FORMAT_HAS_VARIANT: false })
+    await screen.findByText('测试电影')
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    expect(screen.queryByLabelText('包含衍生内容')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('include-variant-types-select')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('include-variants-rename-tip')).not.toBeInTheDocument()
+    unmountMovie()
+
+    // 4. 电影默认订阅规则：同样隐藏剧集/综艺衍生区
+    server.use(defaultSubscribeConfigHandler('电影', createSubscribe({ id: 0, type: '电影' })))
+    await renderDialog({ default: true, type: '电影' }, { TV_RENAME_FORMAT_HAS_VARIANT: false })
+    await screen.findByText('默认订阅规则')
+    await user.click(screen.getByRole('tab', { name: '进阶' }))
+    expect(screen.queryByLabelText('包含衍生内容')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('include-variant-types-select')).not.toBeInTheDocument()
+  })
+
+  it('reveals include_variant_types selector when include_variants is enabled, deduplicates case-insensitively without reordering, and emits zero Vuetify duplicate node warnings', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const updated = vi.fn()
+    const tvSub = createSubscribe({
+      id: 952,
+      name: '现在就出发',
+      type: '电视剧',
+      tmdbid: 231620,
+      season: 4,
+      include_variants: 0,
+      include_variant_types: [],
+    })
+    server.use(
+      subscribeDetailsHandler(952, tvSub),
+      http.put('/api/v1/subscribe/', async ({ request }) => {
+        updated(await request.json())
+        return HttpResponse.json({ success: true })
+      }),
+    )
+    useDialogOptions({ tmdbId: 231620 })
+    const user = userEvent.setup()
+
+    try {
+      await renderDialog({ subid: 952 }, { TV_RENAME_FORMAT_HAS_VARIANT: true })
+      await screen.findByText('现在就出发 S04')
+      await user.click(screen.getByRole('tab', { name: '进阶' }))
+
+      // 关闭状态隐藏衍生类型选择器
+      expect(screen.queryByTestId('include-variant-types-select')).not.toBeInTheDocument()
+
+      // 开启包含衍生内容后展示选择器，依次录入 Plus、Special、Airport，再重复输入 plus / Plus / AIRPORT
+      await user.click(screen.getByLabelText('包含衍生内容'))
+      const comboboxWrapper = await screen.findByTestId('include-variant-types-select')
+      const input = comboboxWrapper.querySelector('input') as HTMLInputElement
+      expect(input).toBeTruthy()
+      await user.click(input)
+      await user.type(input, 'Plus{Enter}Special{Enter}Airport{Enter}plus{Enter}Plus{Enter}AIRPORT{Enter}')
+
+      await user.click(screen.getByRole('button', { name: '保存' }))
+      await waitFor(() => expect(updated).toHaveBeenCalledTimes(1))
+      const payload = updated.mock.calls[0][0] as Subscribe
+      expect(payload.include_variants).toBe(1)
+      // 保留首次录入形式与原始顺序，既不并存 plus/Plus，也不将重复回车的 Plus 挪到末尾
+      expect(payload.include_variant_types).toEqual(['Plus', 'Special', 'Airport'])
+
+      const allWarnings = [...consoleWarn.mock.calls, ...consoleError.mock.calls].map(args => args.join(' '))
+      expect(allWarnings.filter(msg => msg.includes('Multiple nodes with the same ID'))).toEqual([])
+    } finally {
+      consoleWarn.mockRestore()
+      consoleError.mockRestore()
+    }
   })
 })

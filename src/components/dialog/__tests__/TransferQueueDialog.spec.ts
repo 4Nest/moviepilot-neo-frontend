@@ -35,7 +35,7 @@ vi.mock('vue-toastification', () => ({
   useToast: () => ({ error: mocks.toastError }),
 }))
 
-function createMetaInfo(): MetaInfo {
+function createMetaInfo(overrides: Partial<MetaInfo> = {}): MetaInfo {
   return {
     apply_words: [],
     audio_term: '',
@@ -59,6 +59,7 @@ function createMetaInfo(): MetaInfo {
     type: '电影',
     video_term: '',
     web_source: '',
+    ...overrides,
   }
 }
 
@@ -548,5 +549,33 @@ describe('TransferQueueDialog', () => {
     pendingDelete.resolve(undefined)
     await flushPromises()
     vi.useRealTimers()
+  })
+
+  it('shows content_variant pill on queue tasks only when non-empty', async () => {
+    const queue = createQueueItem({
+      id: 7501,
+      path: '/downloads/show-plus.mkv',
+      state: 'waiting',
+      title: '综艺变体队列',
+    })
+    queue.tasks[0].meta = createMetaInfo({ content_variant: 'Plus' })
+    queue.tasks.push({
+      fileitem: {
+        name: 'show-main.mkv',
+        path: '/downloads/show-main.mkv',
+        size: 1024,
+        storage: 'local',
+        type: 'file',
+      },
+      meta: createMetaInfo({ content_variant: '' }),
+      state: 'waiting',
+    })
+    mocks.apiGet.mockResolvedValue([queue])
+
+    await renderDialog()
+
+    const badges = await screen.findAllByTestId('queue-task-variant')
+    expect(badges).toHaveLength(1)
+    expect(badges[0]).toHaveTextContent('Plus')
   })
 })

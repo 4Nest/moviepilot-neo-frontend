@@ -211,6 +211,11 @@ function getTaskProgress(task: TransferTask) {
   return getFileProgress(task.fileitem.path).value
 }
 
+// 获取文件任务的内容变体标签（正片为空时不展示）。
+function getTaskContentVariant(task: TransferTask) {
+  return task.meta?.content_variant?.trim() || ''
+}
+
 // 正在移除中的队列任务路径集合，防止并发重复提交同一删除请求
 const removingTaskPaths = ref<Set<string>>(new Set())
 
@@ -528,7 +533,14 @@ onUnmounted(() => {
                 />
                 <div class="queue-task__content">
                   <div class="queue-task__name" :title="task.fileitem.name">
-                    {{ task.fileitem.name }}
+                    <span class="queue-task__name-text">{{ task.fileitem.name }}</span>
+                    <span
+                      v-if="getTaskContentVariant(task)"
+                      class="queue-task__variant"
+                      data-testid="queue-task-variant"
+                    >
+                      {{ getTaskContentVariant(task) }}
+                    </span>
                   </div>
                   <div class="queue-task__size">{{ formatFileSize(task.fileitem.size || 0) }}</div>
                   <div class="queue-task__status">
@@ -799,10 +811,32 @@ onUnmounted(() => {
 }
 
 .queue-task__name {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.queue-task__name-text {
   overflow: hidden;
   color: rgba(var(--v-theme-on-surface), 0.9);
   font-size: 0.8rem;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.queue-task__variant {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  border-radius: 4px;
+  background: rgba(var(--v-theme-secondary), 0.12);
+  color: rgb(var(--v-theme-secondary));
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.25;
+  padding-block: 0.1rem;
+  padding-inline: 0.375rem;
   white-space: nowrap;
 }
 

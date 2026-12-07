@@ -18,6 +18,8 @@ export const DEFAULT_SUBSCRIBE_CONFIG_FIELDS = [
   'best_version_full',
   'search_imdbid',
   'skip_library_check',
+  'include_variants',
+  'include_variant_types',
   'show_edit_dialog',
   'include',
   'exclude',
@@ -43,6 +45,11 @@ export function toBooleanFlag(value: unknown): boolean {
   return value === true || value === 1 || value === '1'
 }
 
+/** 统一二值整型开关归一化：开启为 1，其余为 0。 */
+export function toBinaryFlag(value: unknown): 0 | 1 {
+  return toBooleanFlag(value) ? 1 : 0
+}
+
 /** 归一化版本规则 settings 中的布尔/整型开关字段。 */
 export function normalizeVersionSettingsFlags(settings?: Record<string, unknown> | null): void {
   if (!settings || typeof settings !== 'object') return
@@ -63,6 +70,8 @@ export function normalizeSubscribeFlags(target?: object | null): void {
   const record = target as Record<string, unknown>
   normalizeVersionSettingsFlags(record)
   record.skip_library_check = toBooleanFlag(record.skip_library_check)
+  record.include_variants = toBinaryFlag(record.include_variants)
+  record.include_variant_types = normalizeSubscribeVariantTypes(record.include_variant_types)
   if ('show_edit_dialog' in record && record.show_edit_dialog !== undefined) {
     record.show_edit_dialog = toBooleanFlag(record.show_edit_dialog)
   }
@@ -141,6 +150,23 @@ export function normalizeSubscribeStringList(values: unknown): string[] {
   return result
 }
 
+/** 清洗衍生内容类型白名单：去首尾空白、过滤空值并大小写不敏感去重（保留首次录入形式与顺序）。 */
+export function normalizeSubscribeVariantTypes(values: unknown): string[] {
+  if (!Array.isArray(values)) return []
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of values) {
+    if (typeof raw !== 'string') continue
+    const trimmed = raw.trim()
+    if (!trimmed) continue
+    const key = trimmed.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push(trimmed)
+  }
+  return result
+}
+
 /** 校验可选非负整数输入，允许空值，拦截纯空格、小数、负数、超上限值与非数字文本。 */
 export function isValidOptionalEpisode(value: unknown): boolean {
   if (value === undefined || value === null || value === '') return true
@@ -197,7 +223,7 @@ export function createOptionalRegexValidator(errorMessage: string): (value: unkn
   return (value: unknown) => (isValidOptionalRegex(value) ? true : errorMessage)
 }
 
-/** 按 14 字段白名单构造默认订阅规则保存载荷，拒绝写入实体脏字段并清洗数组/枚举值。 */
+/** 按 16 字段白名单构造默认订阅规则保存载荷，拒绝写入实体脏字段并清洗数组/枚举值。 */
 export function buildDefaultSubscribeConfigPayload(
   form: Partial<Subscribe> & Record<string, unknown>,
   options?: { mediaType?: string },
@@ -209,6 +235,10 @@ export function buildDefaultSubscribeConfigPayload(
       payload.sites = normalizeSubscribeSiteIds(val)
     } else if (key === 'filter_groups') {
       payload.filter_groups = normalizeSubscribeStringList(val)
+    } else if (key === 'include_variant_types') {
+      payload.include_variant_types = normalizeSubscribeVariantTypes(val)
+    } else if (key === 'include_variants') {
+      payload.include_variants = toBinaryFlag(val)
     } else if (DEFAULT_CONFIG_BOOLEAN_FIELDS.has(key)) {
       payload[key] = toBooleanFlag(val)
     } else if (key === 'save_path') {

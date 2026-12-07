@@ -196,6 +196,46 @@ describe('mounted local disk empty directory cleanup setting', () => {
     })
   })
 
+  it('keeps TV_RENAME_FORMAT_HAS_VARIANT true when TV_RENAME_FORMAT is null or blank, and false only for explicit non-variant templates', async () => {
+    const { useGlobalSettingsStore } = await import('@/stores')
+
+    const setupEnv = (tvFormat: string | null) => {
+      mocks.apiGet.mockImplementation((endpoint: string) => {
+        if (endpoint === 'system/setting/public/Directories') return { data: { value: [] } }
+        if (endpoint === 'system/setting/Storages') return { data: { value: [] } }
+        if (endpoint === 'media/category') return {}
+        if (endpoint === 'system/env') return { data: { TV_RENAME_FORMAT: tvFormat }, success: true }
+        if (endpoint === 'system/setting/MountedLocalDiskDeleteEmptyDirs') {
+          return { data: { value: true }, success: true }
+        }
+        throw new Error(`Unexpected GET ${endpoint}`)
+      })
+      mocks.apiPost.mockResolvedValue({ success: true })
+    }
+
+    // 1. TV_RENAME_FORMAT 为 null（走后端 Neo 默认含 {{variant}} 模板）→ flag 必须保持 true
+    setupEnv(null)
+    const nullView = await renderDirectorySettings()
+    await screen.findByRole('button', { name: '重置默认' })
+    const storeNull = useGlobalSettingsStore()
+    expect(storeNull.data.TV_RENAME_FORMAT_HAS_VARIANT).toBe(true)
+    nullView.unmount()
+
+    // 2. TV_RENAME_FORMAT 为空串或空白 → flag 同样保持 true
+    setupEnv('   ')
+    const emptyView = await renderDirectorySettings()
+    await screen.findByRole('button', { name: '重置默认' })
+    expect(useGlobalSettingsStore().data.TV_RENAME_FORMAT_HAS_VARIANT).toBe(true)
+    emptyView.unmount()
+
+    // 3. 显式非空且不含 {{variant}} 的旧模板 → flag 置为 false
+    setupEnv('{{title}}/Season {{season}}/{{title}} - {{season_episode}}{{fileExt}}')
+    const legacyView = await renderDirectorySettings()
+    await screen.findByRole('button', { name: '重置默认' })
+    expect(useGlobalSettingsStore().data.TV_RENAME_FORMAT_HAS_VARIANT).toBe(false)
+    legacyView.unmount()
+  })
+
   it('shows .mp-empty-hint when storages/directories are empty and saves immediately when adding a predefined storage', async () => {
     mockSettings(true)
     const { container } = await renderDirectorySettings()

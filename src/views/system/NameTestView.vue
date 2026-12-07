@@ -84,6 +84,8 @@ let transferPreviewRequestSeq = 0
 const metaInfo = computed(() => nameTestResult.value?.meta_info)
 const mediaInfo = computed(() => nameTestResult.value?.media_info)
 const isRecognized = computed(() => Boolean(metaInfo.value?.name))
+const isMediaMatched = computed(() => Boolean(mediaInfo.value))
+const isMetaOnly = computed(() => isRecognized.value && !isMediaMatched.value)
 // 名称（年份）作为结果主标题
 const resultTitle = computed(() => {
   const name = mediaInfo.value?.title || metaInfo.value?.name || t('nameTest.unrecognized')
@@ -93,6 +95,7 @@ const resultTitle = computed(() => {
 const mediaClassification = computed(() => {
   return [mediaInfo.value?.type || metaInfo.value?.type, mediaInfo.value?.category].filter(Boolean).join(' · ') || ''
 })
+const contentVariant = computed(() => metaInfo.value?.content_variant?.trim() || '')
 const resourceChips = computed(() => {
   return [
     metaInfo.value?.web_source,
@@ -189,6 +192,15 @@ const transferPreviewItems = computed<TransferPreviewItem[]>(() => {
       value: preview.category || t('nameTest.transferPreview.noCategory'),
     },
   ]
+  const previewVariant = preview.content_variant?.trim()
+  if (previewVariant) {
+    items.push({
+      icon: 'mdi-tag-multiple-outline',
+      key: 'contentVariant',
+      label: t('nameTest.transferPreview.contentVariant'),
+      value: previewVariant,
+    })
+  }
   if (preview.target_dir) {
     items.push({
       icon: 'mdi-folder-star-outline',
@@ -238,7 +250,12 @@ const showTransferPreviewSection = computed(
 function hasTransferPreviewContent(preview?: TransferNamePreview | null): preview is TransferNamePreview {
   if (!preview || typeof preview !== 'object') return false
   return Boolean(
-    preview.category || preview.target_dir || preview.file_name || preview.rename_path || preview.full_path,
+    preview.category ||
+    preview.content_variant?.trim() ||
+    preview.target_dir ||
+    preview.file_name ||
+    preview.rename_path ||
+    preview.full_path,
   )
 }
 
@@ -504,7 +521,10 @@ async function saveCustomWords() {
 
     <section class="shortcut-panel shortcut-result-panel">
       <div v-if="showResult" class="result-stack">
-        <div class="result-hero mp-well" :class="{ 'result-hero--failed': !isRecognized }">
+        <div
+          class="result-hero mp-well"
+          :class="{ 'result-hero--failed': !isRecognized, 'result-hero--partial': isMetaOnly }"
+        >
           <div v-if="mediaInfo?.poster_path" class="hero-poster">
             <VImg :src="getPosterImage(mediaInfo.poster_path)" aspect-ratio="2/3" cover>
               <template #placeholder>
@@ -513,7 +533,16 @@ async function saveCustomWords() {
             </VImg>
           </div>
           <div v-else class="hero-poster hero-poster--empty">
-            <VIcon :icon="isRecognized ? 'mdi-movie-open-check' : 'mdi-movie-open-remove'" size="26" />
+            <VIcon
+              :icon="
+                isMediaMatched
+                  ? 'mdi-movie-open-check'
+                  : isMetaOnly
+                    ? 'mdi-file-document-alert-outline'
+                    : 'mdi-movie-open-remove'
+              "
+              size="26"
+            />
           </div>
 
           <div class="min-w-0 hero-body">
@@ -527,7 +556,25 @@ async function saveCustomWords() {
             <div v-if="mediaClassification" class="hero-classification">
               {{ mediaClassification }}
             </div>
-            <div v-if="resourceChips.length || canViewMediaDetail" class="hero-chips">
+            <div v-if="isMetaOnly" class="hero-meta-only-hint" role="status" data-testid="name-test-meta-only-hint">
+              <VIcon icon="mdi-information-outline" size="13" class="flex-shrink-0" />
+              <span>{{ t('nameTest.metaOnlyHint') }}</span>
+            </div>
+            <div v-if="contentVariant || resourceChips.length || canViewMediaDetail" class="hero-chips">
+              <VChip
+                v-if="contentVariant"
+                class="hero-chip hero-chip--variant"
+                color="secondary"
+                size="small"
+                variant="tonal"
+                :title="t('nameTest.contentVariantLabel', { variant: contentVariant })"
+                data-testid="name-test-content-variant"
+              >
+                <template #prepend>
+                  <VIcon icon="mdi-tag-multiple-outline" size="13" />
+                </template>
+                {{ t('nameTest.contentVariantLabel', { variant: contentVariant }) }}
+              </VChip>
               <VChip
                 v-for="chip in resourceChips"
                 :key="chip"
@@ -535,6 +582,7 @@ async function saveCustomWords() {
                 color="primary"
                 size="small"
                 variant="tonal"
+                :title="chip"
               >
                 {{ chip }}
               </VChip>
@@ -755,6 +803,10 @@ async function saveCustomWords() {
   background: rgba(var(--v-theme-error), 0.08);
 }
 
+.result-hero--partial {
+  background: rgba(var(--v-theme-warning), 0.08);
+}
+
 .hero-poster {
   overflow: hidden;
   border: none;
@@ -804,6 +856,16 @@ async function saveCustomWords() {
   margin-block-start: 3px;
 }
 
+.hero-meta-only-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-block-start: 4px;
+  color: rgb(var(--v-theme-warning));
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
 .hero-chips {
   display: flex;
   flex-wrap: wrap;
@@ -817,6 +879,15 @@ async function saveCustomWords() {
   block-size: 22px;
   font-size: 11.5px;
   max-inline-size: 100%;
+  max-width: 100%;
+}
+
+.hero-chip :deep(.v-chip__content) {
+  display: block;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 媒体 ID 标签：沿用资源标签样式，同时保留官方详情页链接。 */

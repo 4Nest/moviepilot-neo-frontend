@@ -293,4 +293,75 @@ describe('subscribeEditPayload', () => {
     expect(payload.sites).toEqual([3])
     expect(payload.filter_groups).toEqual(['主规则'])
   })
+
+  it('normalizes include_variants to 0/1 on top-level Subscribe and never leaks it into version_rules settings', () => {
+    const raw = createSubscribe({
+      id: 204,
+      include_variants: undefined,
+      name: '综艺单订阅',
+      season: 1,
+      type: '电视剧',
+      version_rules: [],
+    })
+    const singleSession = initSubscribeEditSession(raw, { newVersionName: '新版本' })
+    expect(singleSession.form.include_variants).toBe(0)
+
+    singleSession.form.include_variants = 1
+    singleSession.form.include_variant_types = ['Plus', 'plus', 'Special', 'SPECIAL']
+    const singlePayload = buildSingleSubscribeUpdatePayload(singleSession.form, {
+      releaseGroup: '',
+      originalSubscribe: raw,
+      initialTotalEpisode: singleSession.initialActiveVersionTotalEpisode,
+    })
+    expect(singlePayload.include_variants).toBe(1)
+    expect(singlePayload.include_variant_types).toEqual(['Plus', 'Special'])
+    expect(singlePayload.version_rules).toBeUndefined()
+    expect(singlePayload.version_mode).toBeUndefined()
+
+    // 指定字幕组升格为单版本时，include_variants / include_variant_types 留在顶层，绝不进入 version_rules[0].settings
+    const promotedPayload = buildSingleSubscribeUpdatePayload(singleSession.form, {
+      releaseGroup: 'ADWeb',
+      originalSubscribe: raw,
+      initialTotalEpisode: singleSession.initialActiveVersionTotalEpisode,
+    })
+    expect(promotedPayload.include_variants).toBe(1)
+    expect(promotedPayload.include_variant_types).toEqual(['Plus', 'Special'])
+    expect(promotedPayload.version_rules?.[0].settings).not.toHaveProperty('include_variants')
+    expect(promotedPayload.version_rules?.[0].settings).not.toHaveProperty('include_variant_types')
+
+    // 多版本解耦编辑时，同样仅回写顶层 include_variants / include_variant_types，且不写入任何 version_rules[].settings
+    const multiRaw = createSubscribe({
+      id: 205,
+      include_variants: 0,
+      include_variant_types: ['Pilot'],
+      name: '综艺多版本',
+      season: 1,
+      type: '电视剧',
+      version_mode: 'all',
+      version_rules: [
+        { id: 'v1', name: '版本一', enabled: true, settings: { filter_groups: [], sites: [] } },
+        { id: 'v2', name: '版本二', enabled: true, settings: { filter_groups: [], sites: [] } },
+      ],
+    })
+    const multiSession = initSubscribeEditSession(multiRaw, { newVersionName: '新版本', versionId: 'v2' })
+    expect(multiSession.form.include_variants).toBe(0)
+    expect(multiSession.form.include_variant_types).toEqual(['Pilot'])
+    multiSession.form.include_variants = 1
+    multiSession.form.include_variant_types = ['Plus', 'Pilot']
+
+    const multiPayload = buildVersionedSubscribeUpdatePayload({
+      activeVersionId: multiSession.activeVersionId,
+      form: multiSession.form,
+      initialActiveVersionTotalEpisode: multiSession.initialActiveVersionTotalEpisode,
+      originalSubscribe: multiRaw,
+      versionId: 'v2',
+      versionRules: multiSession.versionRules,
+    })
+    expect(multiPayload.include_variants).toBe(1)
+    expect(multiPayload.include_variant_types).toEqual(['Plus', 'Pilot'])
+    expect(multiPayload.version_rules?.[0].settings).not.toHaveProperty('include_variants')
+    expect(multiPayload.version_rules?.[0].settings).not.toHaveProperty('include_variant_types')
+    expect(multiPayload.version_rules?.[1].settings).not.toHaveProperty('include_variants')
+    expect(multiPayload.version_rules?.[1].settings).not.toHaveProperty('include_variant_types')
+  })
 })

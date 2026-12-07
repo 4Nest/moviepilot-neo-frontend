@@ -3,7 +3,8 @@ import { useToast } from 'vue-toastification'
 import { VForm } from 'vuetify/lib/components/index.mjs'
 import api, { getApiErrorMessage } from '@/api'
 import type { ApiResponse, User, PassKey } from '@/api/types'
-import { useUserStore } from '@/stores'
+import { useGlobalSettingsStore, useUserStore } from '@/stores'
+import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { useI18n } from '@/composables/useChineseText'
 import { openSharedDialog } from '@/composables/useSharedDialog'
 
@@ -25,6 +26,7 @@ const confirmPassword = ref('')
 
 // 用户 Store
 const userStore = useUserStore()
+const globalSettingsStore = useGlobalSettingsStore()
 
 // 提示框
 const $toast = useToast()
@@ -36,6 +38,16 @@ const isSaving = ref(false)
 
 // 当前头像缓存
 const currentAvatar = ref(DEFAULT_AVATAR_DATA_URI)
+const avatarLoadError = ref(false)
+// 内置默认头像与同源静态资源直出跳过缓存代理，加载失败时回退默认头像。
+const displayAvatar = computed(() => {
+  const source = currentAvatar.value?.trim() || ''
+  if (avatarLoadError.value || !source) return DEFAULT_AVATAR_DATA_URI
+  return getDisplayImageUrl(source, globalSettingsStore.globalSettings.GLOBAL_IMAGE_CACHE)
+})
+watch(currentAvatar, () => {
+  avatarLoadError.value = false
+})
 
 // 当前用户名
 const currentUserName = ref('')
@@ -385,7 +397,9 @@ watch(
           </VCardItem>
           <VCardText class="profile-overview-body">
             <!-- 👉 Avatar -->
-            <VAvatar rounded="lg" size="88" :image="currentAvatar" class="profile-avatar" />
+            <VAvatar rounded="lg" size="88" class="profile-avatar">
+              <VImg :key="displayAvatar" :src="displayAvatar" cover @error="avatarLoadError = true" />
+            </VAvatar>
 
             <!-- 👉 Username（只读） -->
             <VTextField

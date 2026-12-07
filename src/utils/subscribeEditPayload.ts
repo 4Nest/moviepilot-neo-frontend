@@ -7,6 +7,8 @@ import {
   normalizeSubscribeFlags,
   normalizeSubscribeSiteIds,
   normalizeSubscribeStringList,
+  normalizeSubscribeVariantTypes,
+  toBinaryFlag,
   toBooleanFlag,
 } from '@/utils/subscribeNormalize'
 
@@ -48,6 +50,8 @@ export function createInitialSubscribeForm(subid?: number): Subscribe {
     sites: [],
     best_version: undefined,
     best_version_full: undefined,
+    include_variants: 0,
+    include_variant_types: [],
     current_priority: 0,
     downloader: '',
     date: '',
@@ -92,6 +96,8 @@ function sanitizeSubscribeFormFields(target: Subscribe): void {
   if (target.type === '电影' || !toBooleanFlag(target.best_version)) {
     target.best_version_full = false
   }
+  target.include_variants = toBinaryFlag(target.include_variants)
+  target.include_variant_types = normalizeSubscribeVariantTypes(target.include_variant_types)
 }
 
 /** 从订阅表单中提取完整的版本 settings 快照（不包含任何运行进度事实）。 */
@@ -161,6 +167,9 @@ function applyVersionSettingsToForm(
   } else {
     form.skip_library_check = toBooleanFlag(parentSubscribe.skip_library_check)
   }
+  // include_variants / include_variant_types 为订阅顶层字段（不进入 SubscribeVersionSettings），始终跟随父订阅值
+  form.include_variants = toBinaryFlag(parentSubscribe.include_variants)
+  form.include_variant_types = normalizeSubscribeVariantTypes(parentSubscribe.include_variant_types)
 
   // 回填活动版本 settings 中明确存在的字段
   if (typeof rawSettings.filter === 'string') form.filter = rawSettings.filter
@@ -380,6 +389,8 @@ export function buildVersionedSubscribeUpdatePayload(params: {
   if (isDecoupledVersionEdit) {
     const baseParent = params.originalSubscribe ? cloneJson(params.originalSubscribe) : { ...params.form }
     baseParent.season = params.form.season
+    baseParent.include_variants = toBinaryFlag(params.form.include_variants)
+    baseParent.include_variant_types = normalizeSubscribeVariantTypes(params.form.include_variant_types)
     if (clonedVersionRules.length <= 1) {
       baseParent.skip_library_check = params.form.skip_library_check
     }

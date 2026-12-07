@@ -633,4 +633,13 @@ describe('NotificationTemplateEditorDialog', () => {
     await fireEvent.click(screen.getByRole('button', { name: '插入表格行' }))
     await waitFor(() => expect(richEditor.value).toContain('<td colspan="3">{{ torrent_title | e }}</td>'))
   })
+
+  it('在资源下载与资源入库场景变量列表中暴露内容变体 variant', async () => {
+    const { getNotificationTemplateVariables, getNotificationTemplateVariableLabel } =
+      await import('@/utils/notificationTemplatePresets')
+    expect(getNotificationTemplateVariables('downloadAdded')).toContain('variant')
+    expect(getNotificationTemplateVariables('organizeSuccess')).toContain('variant')
+    expect(getNotificationTemplateVariables('subscribeAdded')).not.toContain('variant')
+    expect(getNotificationTemplateVariableLabel('variant')).toBe('内容变体')
+  })
 })
