@@ -155,6 +155,7 @@ describe('VerticalNavLayout sidebar collapse (rail mode)', () => {
     window.dispatchEvent(
       new CustomEvent<ThemeCustomizerSettings>(THEME_CUSTOMIZER_CHANGE_EVENT, {
         detail: {
+          contentWidth: 'standard',
           layout: 'collapsed',
           primaryColor: '#8B7CF6',
           radius: 'default',
@@ -173,6 +174,7 @@ describe('VerticalNavLayout sidebar collapse (rail mode)', () => {
     window.dispatchEvent(
       new CustomEvent<ThemeCustomizerSettings>(THEME_CUSTOMIZER_CHANGE_EVENT, {
         detail: {
+          contentWidth: 'standard',
           layout: 'horizontal',
           primaryColor: '#8B7CF6',
           radius: 'default',
@@ -278,5 +280,20 @@ describe('VerticalNavLayout sidebar collapse (rail mode)', () => {
     await nextTick()
     expect(wideWrapper.find('.layout-wrapper').classes()).toContain('layout-content-wide')
     wideWrapper.unmount()
+  })
+
+  it('supports theme content width presets (1440px default, 1920px wide, full fluid) without transition jitter', () => {
+    const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+    const layoutSource = readFileSync(resolve(rootDir, 'src/@layouts/components/VerticalNavLayout.vue'), 'utf8')
+    const commonScss = readFileSync(resolve(rootDir, 'src/styles/common.scss'), 'utf8')
+
+    expect(commonScss).toContain('--mp-page-max-width-default: 1440px;')
+    expect(commonScss).toMatch(
+      /html\[data-theme-content-width='wide'\]\s*\{[\s\S]*?--mp-page-max-width-focused:\s*1920px;[\s\S]*?--mp-page-max-width-default:\s*1920px;[\s\S]*?--mp-page-max-width-wide:\s*1920px;/m,
+    )
+    expect(layoutSource).toMatch(
+      /html\[data-theme-content-width='full'\]\s+\.layout-wrapper\.layout-nav-type-vertical:not\(\.layout-app-mode\)[\s\S]*?max-inline-size:\s*none;/m,
+    )
+    expect(layoutSource).not.toMatch(/transition:[^;]*max-inline-size/)
   })
 })

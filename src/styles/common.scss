@@ -236,6 +236,13 @@ html {
   --mp-motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
 }
 
+// 宽屏模式（1920px 居中）：三档语义宽度同步抬升，保持全站切页零横向偏移。
+html[data-theme-content-width='wide'] {
+  --mp-page-max-width-focused: 1920px;
+  --mp-page-max-width-default: 1920px;
+  --mp-page-max-width-wide: 1920px;
+}
+
 html[data-theme='dark'],
 .v-theme--dark {
   --mp-shell-bg: #12141a;

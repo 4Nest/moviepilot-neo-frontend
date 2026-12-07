@@ -2,6 +2,7 @@
 import { useToast } from 'vue-toastification'
 import { VForm } from 'vuetify/lib/components/index.mjs'
 import api, { getApiErrorMessage } from '@/api'
+import { listMcpApiKeys, type McpApiKeyItem } from '@/api/mcpKeys'
 import type { ApiResponse, User, PassKey } from '@/api/types'
 import { useGlobalSettingsStore, useUserStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
@@ -14,6 +15,7 @@ const DEFAULT_AVATAR_DATA_URI =
 
 const OTPAuthDialog = defineAsyncComponent(() => import('@/components/dialog/OTPAuthDialog.vue'))
 const PasskeyDialog = defineAsyncComponent(() => import('@/components/dialog/PasskeyDialog.vue'))
+const McpApiKeyDialog = defineAsyncComponent(() => import('@/components/dialog/McpApiKeyDialog.vue'))
 const VerifyPasswordDialog = defineAsyncComponent(() => import('@/components/dialog/VerifyPasswordDialog.vue'))
 
 // 国际化
@@ -65,6 +67,9 @@ const accountInfo = ref<User>({
 // PassKey列表
 const passkeyList = ref<PassKey[]>([])
 
+// 个人 MCP API 密钥列表
+const mcpKeyList = ref<McpApiKeyItem[]>([])
+
 // 验证密码
 const verifyPassword = ref('')
 
@@ -79,6 +84,7 @@ const verifyText = ref('')
 
 let otpDialogController: ReturnType<typeof openSharedDialog> | null = null
 let passkeyDialogController: ReturnType<typeof openSharedDialog> | null = null
+let mcpKeyDialogController: ReturnType<typeof openSharedDialog> | null = null
 let verifyPasswordDialogController: ReturnType<typeof openSharedDialog> | null = null
 
 // 打开共享 OTP 管理弹窗，并把状态变更回写到用户资料。
@@ -116,6 +122,24 @@ function openPasskeyDialog() {
         passkeyList.value = value
       },
       verifyPassword: onVerifyPassword,
+    },
+    { closeOn: ['update:modelValue'] },
+  )
+}
+
+// 打开共享个人 MCP API 密钥管理弹窗，并同步最新密钥列表。
+function openMcpKeyDialog() {
+  mcpKeyDialogController?.close()
+  mcpKeyDialogController = openSharedDialog(
+    McpApiKeyDialog,
+    {},
+    {
+      'update:modelValue': (value: boolean) => {
+        if (!value) mcpKeyDialogController = null
+      },
+      'update:keyList': (value: McpApiKeyItem[]) => {
+        mcpKeyList.value = value
+      },
     },
     { closeOn: ['update:modelValue'] },
   )
@@ -226,8 +250,8 @@ async function fetchUserInfo() {
       accountInfo.value.nickname = accountInfo.value.settings?.nickname ?? ''
       currentUserName.value = accountInfo.value.name
       currentAvatar.value = accountInfo.value.avatar
-      // 同时加载PassKey列表
-      await fetchPassKeyList()
+      // 同时加载 PassKey 与个人 MCP API 密钥列表
+      await Promise.all([fetchPassKeyList(), fetchMcpKeyList()])
     }
   } catch (error) {
     console.log(error)
@@ -366,6 +390,15 @@ async function fetchPassKeyList() {
   }
 }
 
+// 获取个人 MCP API 密钥列表
+async function fetchMcpKeyList() {
+  try {
+    mcpKeyList.value = await listMcpApiKeys()
+  } catch (error) {
+    console.log(error)
+  }
+}
+
 // 加载当前用户数据
 onMounted(() => {
   fetchUserInfo()
@@ -497,6 +530,24 @@ watch(
                   <span class="mp-settings-row__control profile-security-control">
                     <VChip v-if="passkeyList.length > 0" color="success" variant="tonal" size="x-small">
                       {{ t('profile.keysCount', { count: passkeyList.length }) }}
+                    </VChip>
+                    <VIcon icon="mdi-chevron-right" size="16" class="profile-security-arrow" />
+                  </span>
+                </button>
+
+                <button type="button" class="mp-settings-row profile-security-row" @click="openMcpKeyDialog">
+                  <span class="mp-settings-row__meta profile-security-meta">
+                    <span class="profile-security-icon" aria-hidden="true">
+                      <VIcon icon="mdi-key-chain-variant" size="16" />
+                    </span>
+                    <span class="profile-security-copy">
+                      <span class="mp-settings-row__title">{{ t('profile.mcpKeyManagement') }}</span>
+                      <span class="mp-settings-row__desc">{{ t('profile.mcpKeyEntryDesc') }}</span>
+                    </span>
+                  </span>
+                  <span class="mp-settings-row__control profile-security-control">
+                    <VChip v-if="mcpKeyList.length > 0" color="success" variant="tonal" size="x-small">
+                      {{ t('profile.keysCount', { count: mcpKeyList.length }) }}
                     </VChip>
                     <VIcon icon="mdi-chevron-right" size="16" class="profile-security-arrow" />
                   </span>

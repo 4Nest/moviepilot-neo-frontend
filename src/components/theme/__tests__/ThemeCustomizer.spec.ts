@@ -55,6 +55,7 @@ describe('ThemeCustomizer', () => {
     if (hoisted.nativeChromeActiveRef) hoisted.nativeChromeActiveRef.value = false
     localStorage.clear()
     persistPartialThemeCustomizerSettings({
+      contentWidth: 'standard',
       layout: 'vertical',
       primaryColor: '#8B7CF6',
       radius: 'default',
@@ -71,6 +72,8 @@ describe('ThemeCustomizer', () => {
     expect(wrapper.findAll('[data-testid="theme-mode-option"]')).toHaveLength(3)
     expect(wrapper.find('[data-testid="primary-color-hex"]').text()).toBe('#8B7CF6')
     expect(wrapper.findAll('[data-testid="layout-option"]')).toHaveLength(3)
+    expect(wrapper.findAll('[data-testid="content-width-option"]')).toHaveLength(3)
+    expect(wrapper.find('[data-testid="content-width-badge"]').text()).toBe('1440px')
 
     expect(wrapper.find('.theme-customizer-shadow-slider').exists()).toBe(false)
     expect(wrapper.find('.theme-customizer-radius-scene').exists()).toBe(false)
@@ -95,9 +98,24 @@ describe('ThemeCustomizer', () => {
     await collapsedLayout.trigger('click')
     expect(collapsedLayout.classes()).toContain('is-active')
 
+    const wideOption = wrapper.find('[data-testid="content-width-option"][data-value="wide"]')
+    await wideOption.trigger('click')
+    expect(wideOption.classes()).toContain('is-active')
+    expect(wrapper.find('[data-testid="content-width-badge"]').text()).toBe('1920px')
+    expect(document.documentElement.dataset.themeContentWidth).toBe('wide')
+
+    const fullOption = wrapper.find('[data-testid="content-width-option"][data-value="full"]')
+    await fullOption.trigger('click')
+    expect(fullOption.classes()).toContain('is-active')
+    expect(wrapper.find('[data-testid="content-width-badge"]').text()).toBe('100%')
+    expect(document.documentElement.dataset.themeContentWidth).toBe('full')
+
     await wrapper.find('[data-testid="theme-customizer-reset"]').trigger('click')
     expect(wrapper.find('[data-testid="primary-color-hex"]').text()).toBe('#8B7CF6')
     expect(wrapper.find('[data-testid="layout-option"][data-value="vertical"]').classes()).toContain('is-active')
+    expect(wrapper.find('[data-testid="content-width-option"][data-value="standard"]').classes()).toContain('is-active')
+    expect(wrapper.find('[data-testid="content-width-badge"]').text()).toBe('1440px')
+    expect(document.documentElement.dataset.themeContentWidth).toBe('standard')
 
     wrapper.unmount()
   })
@@ -107,6 +125,7 @@ describe('ThemeCustomizer', () => {
     const wrapper = mountPanel()
 
     expect(wrapper.findAll('[data-testid="layout-option"]')).toHaveLength(0)
+    expect(wrapper.findAll('[data-testid="content-width-option"]')).toHaveLength(0)
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     expect(wrapper.emitted('close')).toHaveLength(1)

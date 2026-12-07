@@ -341,6 +341,30 @@ describe('SearchBarDialog media source selection', () => {
     expect(JSON.parse(localStorage.getItem('MP_RecentSearches') || '[]')).toEqual(['盗梦空间'])
   })
 
+  it('supports removing individual recent searches and clearing all recent searches', async () => {
+    localStorage.setItem('MP_RecentSearches', JSON.stringify(['盗梦空间', '星际穿越', '三体']))
+    const user = userEvent.setup()
+    await renderSearchBar()
+
+    expect(await screen.findByText('盗梦空间')).toBeInTheDocument()
+    expect(screen.getByText('星际穿越')).toBeInTheDocument()
+    expect(screen.getByText('三体')).toBeInTheDocument()
+
+    // 删除单条「星际穿越」，不误填输入框且立即同步 localStorage
+    await user.click(screen.getByRole('button', { name: '删除搜索记录 星际穿越' }))
+    expect(screen.queryByText('星际穿越')).not.toBeInTheDocument()
+    expect(screen.getByText('盗梦空间')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem('MP_RecentSearches') || '[]')).toEqual(['盗梦空间', '三体'])
+    expect(screen.getByPlaceholderText('搜索电影、剧集以及更多...')).toHaveValue('')
+
+    // 一键清空全部最近搜索，清理 localStorage 并回到空态提示
+    await user.click(screen.getByTestId('clear-recent-searches-btn'))
+    expect(screen.queryByText('盗梦空间')).not.toBeInTheDocument()
+    expect(screen.queryByText('三体')).not.toBeInTheDocument()
+    expect(localStorage.getItem('MP_RecentSearches')).toBeNull()
+    expect(screen.getByText('输入关键字开始搜索')).toBeInTheDocument()
+  })
+
   it('closes the search dropdown menu before opening SearchSiteDialog', async () => {
     const open = ref(false)
     const Host = defineComponent({

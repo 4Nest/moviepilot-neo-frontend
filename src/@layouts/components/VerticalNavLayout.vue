@@ -475,6 +475,15 @@ export default defineComponent({
   }
 
   @at-root {
+    html[data-theme-content-width='full'] .layout-wrapper.layout-nav-type-vertical:not(.layout-app-mode) {
+      .layout-navbar .navbar-content-container,
+      .layout-page-content,
+      &.layout-horizontal-nav-active .navbar-content-container,
+      &.layout-horizontal-nav-active .layout-page-content {
+        max-inline-size: none;
+      }
+    }
+
     .layout-wrapper.layout-horizontal-nav-active.layout-horizontal-nav-scrolled.layout-navbar-fixed .layout-navbar {
       background: var(--mp-canvas-bg) !important;
       border-block-end: 1px solid var(--mp-border-card);

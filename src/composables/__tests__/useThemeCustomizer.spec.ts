@@ -34,6 +34,7 @@ describe('useThemeCustomizer settings', () => {
   beforeEach(() => {
     localStorage.clear()
     persistPartialThemeCustomizerSettings({
+      contentWidth: 'standard',
       layout: 'vertical',
       primaryColor: '#8B7CF6',
       radius: 'default',
@@ -50,6 +51,7 @@ describe('useThemeCustomizer settings', () => {
 
     expect(themeCustomizerPrimaryColors[0]?.value).toBe('#8B7CF6')
     expect(settings).toEqual({
+      contentWidth: 'standard',
       layout: 'vertical',
       primaryColor: '#8B7CF6',
       radius: 'default',
@@ -77,15 +79,20 @@ describe('useThemeCustomizer settings', () => {
     expect(customizer.isCustomized.value).toBe(false)
 
     await customizer.setPrimaryColor('#00BCD4')
+    await customizer.setContentWidth('wide')
     customizer.setRadius('small')
     customizer.setSkin('bordered')
     expect(customizer.isCustomized.value).toBe(true)
     expect(vuetify.theme.current.value.colors.primary).toBe('#00BCD4')
+    expect(customizer.settings.value.contentWidth).toBe('wide')
+    expect(document.documentElement.dataset.themeContentWidth).toBe('wide')
 
     await customizer.resetSettings()
     expect(isDefaultThemeCustomizerSettings(customizer.settings.value)).toBe(true)
     expect(customizer.isCustomized.value).toBe(false)
     expect(customizer.settings.value.primaryColor).toBe('#8B7CF6')
+    expect(customizer.settings.value.contentWidth).toBe('standard')
+    expect(document.documentElement.dataset.themeContentWidth).toBe('standard')
 
     wrapper.unmount()
   })
@@ -94,6 +101,7 @@ describe('useThemeCustomizer settings', () => {
     localStorage.setItem(
       THEME_CUSTOMIZER_STORAGE_KEY,
       JSON.stringify({
+        contentWidth: 'ultra-wide',
         layout: 'floating',
         primaryColor: 'not-a-color',
         radius: 'pill',
@@ -105,6 +113,7 @@ describe('useThemeCustomizer settings', () => {
     )
 
     expect(readThemeCustomizerSettings()).toEqual({
+      contentWidth: 'standard',
       layout: 'vertical',
       primaryColor: '#8B7CF6',
       radius: 'default',
@@ -119,6 +128,7 @@ describe('useThemeCustomizer settings', () => {
     localStorage.setItem(
       THEME_CUSTOMIZER_STORAGE_KEY,
       JSON.stringify({
+        contentWidth: 'full',
         layout: 'collapsed',
         primaryColor: '#00BCD4',
         radius: 'extra',
@@ -131,6 +141,7 @@ describe('useThemeCustomizer settings', () => {
 
     const settings = readThemeCustomizerSettings()
     expect(settings).toEqual({
+      contentWidth: 'full',
       layout: 'collapsed',
       primaryColor: '#00BCD4',
       radius: 'default',
@@ -141,8 +152,9 @@ describe('useThemeCustomizer settings', () => {
     })
   })
 
-  it('syncs root dataset attributes for layout, radius, shadow, skin, and semiDarkMenu', () => {
+  it('syncs root dataset attributes for contentWidth, layout, radius, shadow, skin, and semiDarkMenu', () => {
     applyThemeCustomizerRootSettings({
+      contentWidth: 'full',
       layout: 'collapsed',
       primaryColor: '#8B7CF6',
       radius: 'large',
@@ -151,6 +163,8 @@ describe('useThemeCustomizer settings', () => {
       skin: 'bordered',
     })
 
+    expect(document.documentElement.dataset.themeContentWidth).toBe('full')
+    expect(document.body.dataset.themeContentWidth).toBe('full')
     expect(document.documentElement.dataset.themeLayout).toBe('collapsed')
     expect(document.documentElement.dataset.themeRadius).toBe('large')
     expect(document.documentElement.dataset.themeShadow).toBe('4')

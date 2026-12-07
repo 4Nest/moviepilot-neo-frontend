@@ -374,16 +374,26 @@ async function nameTest() {
   }
 }
 
-/** 将识别词文本拆分为按行的规则列表，过滤掉空白行。 */
-function parseCustomWordLines(text: string) {
-  return text.split('\n').filter(line => line.trim().length > 0)
+/** 判断单行识别词是否为临时引用全局词表的 @global 占位符。 */
+function isGlobalWordsToken(line: string) {
+  return line.trim().toLowerCase() === '@global'
 }
 
-/** 将当前输入的识别词追加保存到系统识别词表末尾。 */
+/** 将识别词文本拆分为可追加至全局词表的规则列表，过滤空白行与临时 @global 占位符。 */
+function parseSavableCustomWordLines(text: string) {
+  return text.split('\n').filter(line => {
+    const trimmed = line.trim()
+    return trimmed.length > 0 && !isGlobalWordsToken(trimmed)
+  })
+}
+
+const savableCustomWordLines = computed(() => parseSavableCustomWordLines(nameTestForm.customWords || ''))
+
+/** 将当前输入的识别词追加保存到系统识别词表末尾（自动跳过 @global 占位符）。 */
 async function saveCustomWords() {
   if (savingCustomWords.value) return
 
-  const newLines = parseCustomWordLines(nameTestForm.customWords || '')
+  const newLines = savableCustomWordLines.value
   if (!newLines.length) return
 
   savingCustomWords.value = true
@@ -485,7 +495,7 @@ async function saveCustomWords() {
               height="32"
               variant="tonal"
               color="primary"
-              :disabled="!nameTestForm.customWords?.trim()"
+              :disabled="!savableCustomWordLines.length"
               :loading="savingCustomWords"
               @click="saveCustomWords"
             >

@@ -183,16 +183,34 @@ function isMac() {
 // 计算属性：根据操作系统显示不同的按键提示
 const metaKey = computed(() => (isMac() ? '⌘+K' : 'Ctrl+K'))
 
-/** 将有效关键词保存到近期搜索记录。 */
+/** 将近期搜索记录同步持久化到 localStorage（空列表时移除键）。 */
+function persistRecentSearches() {
+  if (recentSearches.value.length === 0) {
+    localStorage.removeItem('MP_RecentSearches')
+    return
+  }
+  localStorage.setItem('MP_RecentSearches', JSON.stringify(recentSearches.value))
+}
+
+/** 将有效关键词保存到近期搜索记录（重复词条置顶，最多保留 5 条）。 */
 function saveRecentSearches(keyword: string) {
   const normalized = keyword.trim()
   if (!normalized) return
-  if (recentSearches.value.includes(normalized)) return
-  recentSearches.value.unshift(normalized)
-  if (recentSearches.value.length > 5) {
-    recentSearches.value = recentSearches.value.slice(0, 5)
-  }
-  localStorage.setItem('MP_RecentSearches', JSON.stringify(recentSearches.value))
+  recentSearches.value = [normalized, ...recentSearches.value.filter(item => item !== normalized)].slice(0, 5)
+  persistRecentSearches()
+}
+
+/** 删除单条近期搜索记录。 */
+function removeRecentSearch(keyword: string) {
+  recentSearches.value = recentSearches.value.filter(item => item !== keyword)
+  persistRecentSearches()
+}
+
+/** 一键清空全部近期搜索记录。 */
+function clearRecentSearches() {
+  if (recentSearches.value.length === 0) return
+  recentSearches.value = []
+  persistRecentSearches()
 }
 
 /** 从本地存储加载并裁剪近期搜索记录。 */
@@ -984,17 +1002,33 @@ onUnmounted(() => {
         <div v-else class="search-empty-state">
           <!-- 有最近搜索 -->
           <div v-if="!trimmedSearchWord && recentSearches.length > 0" class="recent-searches-section">
-            <div class="text-body-2 font-weight-medium text-medium-emphasis mb-3">
-              {{ t('dialog.searchBar.recentSearches') }}
+            <div class="recent-searches-header mb-3">
+              <span class="text-body-2 font-weight-medium text-medium-emphasis">
+                {{ t('dialog.searchBar.recentSearches') }}
+              </span>
+              <VBtn
+                type="button"
+                variant="text"
+                size="x-small"
+                color="secondary"
+                data-testid="clear-recent-searches-btn"
+                class="recent-searches-clear-btn"
+                @click.stop="clearRecentSearches"
+              >
+                {{ t('dialog.searchBar.clearRecentSearches') }}
+              </VBtn>
             </div>
             <div class="d-flex flex-wrap gap-2">
               <VChip
-                v-for="(word, index) in recentSearches"
-                :key="index"
+                v-for="word in recentSearches"
+                :key="word"
                 variant="tonal"
                 color="primary"
                 size="small"
+                closable
+                :close-label="t('dialog.searchBar.removeRecentSearch', { keyword: word })"
                 @click="searchWord = word"
+                @click:close.stop="removeRecentSearch(word)"
               >
                 <VIcon start size="x-small">mdi-history</VIcon>
                 {{ word }}
@@ -1291,6 +1325,17 @@ onUnmounted(() => {
 
 .recent-searches-section {
   inline-size: 100%;
+}
+
+.recent-searches-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.recent-searches-clear-btn {
+  min-inline-size: auto;
 }
 
 .empty-hint {

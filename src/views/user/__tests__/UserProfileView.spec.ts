@@ -55,6 +55,9 @@ describe('UserProfileView', () => {
       if (url === 'mfa/passkey/list') {
         return Promise.resolve({ success: true, data: [] })
       }
+      if (url === 'mcp/keys') {
+        return Promise.resolve([])
+      }
       return Promise.resolve({})
     })
   })
@@ -207,5 +210,44 @@ describe('UserProfileView', () => {
       const fallbackImg = container.querySelector('.profile-avatar img')!
       expect(fallbackImg.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/)
     })
+  })
+
+  it('opens the personal MCP API key dialog from the account security list', async () => {
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url === 'user/current') {
+        return Promise.resolve({
+          id: 1,
+          name: 'admin',
+          email: 'admin@example.com',
+          avatar: '',
+          is_otp: false,
+          settings: {},
+        })
+      }
+      if (url === 'mfa/passkey/list') return Promise.resolve({ success: true, data: [] })
+      if (url === 'mcp/keys') {
+        return Promise.resolve([
+          {
+            key_id: 'k1',
+            name: 'Claude',
+            key_prefix: 'mpm_k1...',
+            created_at: '2026-12-08T00:00:00Z',
+            expires_at: null,
+            last_used_at: null,
+            is_expired: false,
+          },
+        ])
+      }
+      return Promise.resolve({})
+    })
+
+    await renderView()
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('mcp/keys', expect.any(Object)))
+
+    await fireEvent.click(screen.getByRole('button', { name: /MCP API 密钥/ }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('MCP API 密钥')).toBeInTheDocument()
+    expect(await within(dialog).findByText('Claude')).toBeInTheDocument()
   })
 })

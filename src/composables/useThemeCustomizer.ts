@@ -53,6 +53,7 @@ export const themeCustomizerShadowLevels = [
   '24',
 ] as const
 
+export type ThemeCustomizerContentWidth = 'full' | 'standard' | 'wide'
 export type ThemeCustomizerLayout = 'collapsed' | 'horizontal' | 'vertical'
 export type ThemeCustomizerRadius = 'default' | 'extra' | 'large' | 'none' | 'small'
 export type ThemeCustomizerShadow = (typeof themeCustomizerShadowLevels)[number]
@@ -60,6 +61,8 @@ export type ThemeCustomizerSkin = 'bordered' | 'default'
 export type ThemeCustomizerTheme = 'auto' | 'dark' | 'light'
 
 export interface ThemeCustomizerSettings {
+  /** 桌面页面内容宽度档位（standard=1440px、wide=1920px、full=铺满）。 */
+  contentWidth: ThemeCustomizerContentWidth
   /** 桌面导航布局。 */
   layout: ThemeCustomizerLayout
   /** 主题强调色。 */
@@ -80,6 +83,7 @@ type VuetifyThemeApi = ReturnType<typeof useTheme>
 
 const defaultPrimaryColor = themeCustomizerPrimaryColors[0].value
 const legacyDarkThemes = new Set(['glass', 'purple', 'transparent'])
+const validContentWidths: ThemeCustomizerContentWidth[] = ['standard', 'wide', 'full']
 const validLayouts: ThemeCustomizerLayout[] = ['vertical', 'collapsed', 'horizontal']
 const validRadii: ThemeCustomizerRadius[] = ['none', 'small', 'default', 'large', 'extra']
 const validShadows: readonly ThemeCustomizerShadow[] = themeCustomizerShadowLevels
@@ -133,6 +137,7 @@ function readStoredThemePreference(): ThemeCustomizerTheme {
 /** 生成与当前主题偏好一致的定制器默认设置。 */
 function getDefaultThemeCustomizerSettings(): ThemeCustomizerSettings {
   return {
+    contentWidth: 'standard',
     layout: 'vertical',
     primaryColor: defaultPrimaryColor,
     radius: 'default',
@@ -160,6 +165,9 @@ export function normalizeThemeCustomizerSettings(settings: Partial<ThemeCustomiz
   const primaryColor = rawPrimary === '#8D51F9' ? defaultPrimaryColor : rawPrimary
 
   return {
+    contentWidth: validContentWidths.includes(settings.contentWidth as ThemeCustomizerContentWidth)
+      ? (settings.contentWidth as ThemeCustomizerContentWidth)
+      : fallback.contentWidth,
     layout: validLayouts.includes(settings.layout as ThemeCustomizerLayout)
       ? (settings.layout as ThemeCustomizerLayout)
       : fallback.layout,
@@ -268,10 +276,16 @@ export function applyPrimaryColorToVuetify(color: string, themeApi: VuetifyTheme
 
 /** 将外观设置同步为根节点属性，使主题 CSS 无需刷新即可响应。 */
 export function applyThemeCustomizerRootSettings(
-  settings: Pick<ThemeCustomizerSettings, 'layout' | 'primaryColor' | 'radius' | 'semiDarkMenu' | 'shadow' | 'skin'>,
+  settings: Pick<
+    ThemeCustomizerSettings,
+    'contentWidth' | 'layout' | 'primaryColor' | 'radius' | 'semiDarkMenu' | 'shadow' | 'skin'
+  >,
 ) {
   if (!isBrowser()) return
 
+  const contentWidth = validContentWidths.includes(settings.contentWidth) ? settings.contentWidth : 'standard'
+
+  document.documentElement.setAttribute('data-theme-content-width', contentWidth)
   document.documentElement.setAttribute('data-theme-layout', settings.layout)
   document.documentElement.setAttribute('data-theme-radius', settings.radius)
   document.documentElement.setAttribute('data-theme-semi-dark-menu', String(settings.semiDarkMenu))
@@ -279,6 +293,7 @@ export function applyThemeCustomizerRootSettings(
   document.documentElement.setAttribute('data-theme-skin', settings.skin)
 
   if (document.body) {
+    document.body.setAttribute('data-theme-content-width', contentWidth)
     document.body.setAttribute('data-theme-layout', settings.layout)
     document.body.setAttribute('data-theme-radius', settings.radius)
     document.body.setAttribute('data-theme-semi-dark-menu', String(settings.semiDarkMenu))
@@ -349,6 +364,7 @@ export function persistPartialThemeCustomizerSettings(patch: Partial<ThemeCustom
 /** 判断当前主题定制设置是否仍为默认值。 */
 export function isDefaultThemeCustomizerSettings(settings: ThemeCustomizerSettings) {
   return (
+    settings.contentWidth === 'standard' &&
     settings.layout === 'vertical' &&
     settings.primaryColor === defaultPrimaryColor &&
     settings.radius === 'default' &&
@@ -418,6 +434,11 @@ export function useThemeCustomizer() {
     return updateSettings({ layout })
   }
 
+  /** 更新桌面页面内容宽度档位。 */
+  function setContentWidth(contentWidth: ThemeCustomizerContentWidth) {
+    return updateSettings({ contentWidth })
+  }
+
   /** 更新浅色主题的半深色侧栏设置。 */
   function setSemiDarkMenu(semiDarkMenu: boolean) {
     return updateSettings({ semiDarkMenu })
@@ -426,6 +447,7 @@ export function useThemeCustomizer() {
   /** 将主题定制器恢复到默认设置。 */
   async function resetSettings() {
     await updateSettings({
+      contentWidth: 'standard',
       layout: 'vertical',
       primaryColor: defaultPrimaryColor,
       radius: 'default',
@@ -461,6 +483,7 @@ export function useThemeCustomizer() {
   return {
     isCustomized: computed(() => !isDefaultThemeCustomizerSettings(settings.value)),
     resetSettings,
+    setContentWidth,
     setLayout,
     setPrimaryColor,
     setRadius,

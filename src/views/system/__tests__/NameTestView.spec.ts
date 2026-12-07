@@ -1,6 +1,6 @@
 import { resetNameTestSession } from '@/composables/useNameTestSession'
 import NameTestView from '@/views/system/NameTestView.vue'
-import { screen } from '@testing-library/vue'
+import { screen, waitFor } from '@testing-library/vue'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@tests/support/render'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -664,5 +664,43 @@ describe('NameTestView media identity', () => {
 
     const variantChip = screen.getByTestId('name-test-content-variant')
     expect(variantChip).toHaveAttribute('title', `变体：${longVariant}`)
+  })
+
+  it('skips @global placeholder lines when saving custom words to global CustomIdentifiers', async () => {
+    mocks.apiGet.mockResolvedValueOnce({
+      success: true,
+      data: { value: ['4k => 2160p'] },
+    })
+    mocks.apiPost.mockResolvedValueOnce({ success: true })
+
+    await renderWithProviders(NameTestView, {
+      initialState: {
+        globalSettings: {
+          data: { RECOGNIZE_SOURCE: 'themoviedb' },
+        },
+      },
+    })
+    const user = userEvent.setup()
+
+    const customWordsInput = screen.getByLabelText('识别词')
+    const saveButton = screen.getByRole('button', { name: '保存识别词' })
+
+    // 仅填写 @global 时禁用保存按钮，避免把临时占位符写入全局词表
+    await user.type(customWordsInput, '  @GLOBAL  ')
+    expect(saveButton).toBeDisabled()
+
+    // 混写 @global 与普通规则时，保存时自动跳过 @global
+    await user.clear(customWordsInput)
+    await user.type(customWordsInput, 'Alias => Real\n@global\n  @GLOBAL \nSub => Main')
+    expect(saveButton).not.toBeDisabled()
+    await user.click(saveButton)
+
+    await waitFor(() => {
+      expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/CustomIdentifiers', [
+        '4k => 2160p',
+        'Alias => Real',
+        'Sub => Main',
+      ])
+    })
   })
 })

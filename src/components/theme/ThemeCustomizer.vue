@@ -2,6 +2,7 @@
 import {
   themeCustomizerPrimaryColors,
   useThemeCustomizer,
+  type ThemeCustomizerContentWidth,
   type ThemeCustomizerLayout,
   type ThemeCustomizerTheme,
 } from '@/composables/useThemeCustomizer'
@@ -15,7 +16,8 @@ const emit = defineEmits<{
 
 const customColorInput = ref<HTMLInputElement | null>(null)
 
-const { isCustomized, resetSettings, setLayout, setPrimaryColor, setTheme, settings } = useThemeCustomizer()
+const { isCustomized, resetSettings, setContentWidth, setLayout, setPrimaryColor, setTheme, settings } =
+  useThemeCustomizer()
 const { appMode } = usePWA()
 const { t } = useI18n()
 const defaultPrimaryColor = themeCustomizerPrimaryColors[0].value
@@ -69,6 +71,18 @@ const layoutOptions = computed<Array<{ title: string; value: ThemeCustomizerLayo
   { title: t('theme.customizer.layoutHorizontal'), value: 'horizontal' },
 ])
 
+const contentWidthOptions = computed<Array<{ badge: string; title: string; value: ThemeCustomizerContentWidth }>>(
+  () => [
+    { title: t('theme.customizer.contentWidthStandard'), value: 'standard', badge: '1440px' },
+    { title: t('theme.customizer.contentWidthWide'), value: 'wide', badge: '1920px' },
+    { title: t('theme.customizer.contentWidthFull'), value: 'full', badge: '100%' },
+  ],
+)
+
+const activeContentWidthBadge = computed(
+  () => contentWidthOptions.value.find(option => option.value === settings.value.contentWidth)?.badge ?? '1440px',
+)
+
 const showLayoutSection = computed(() => !nativeChromeActive.value && !appMode.value)
 const isCustomPrimaryColor = computed(
   () => !themeCustomizerPrimaryColors.some(color => color.value === settings.value.primaryColor),
@@ -109,6 +123,13 @@ function handleLayoutChange(layout: ThemeCustomizerLayout) {
   if (appMode.value) return
 
   setLayout(layout)
+}
+
+// 切换桌面页面内容宽度，App 模式下不适用。
+function handleContentWidthChange(contentWidth: ThemeCustomizerContentWidth) {
+  if (appMode.value) return
+
+  setContentWidth(contentWidth)
 }
 
 // 重置主题定制设置，App 模式只恢复可调整的外观项。
@@ -288,6 +309,42 @@ async function handleResetSettings() {
                 </span>
               </span>
               <span class="theme-customizer-layout-card__label">{{ layout.title }}</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- 分组 4：页面内容宽度 -->
+        <section v-if="showLayoutSection" class="theme-customizer-group">
+          <div class="theme-customizer-group__header">
+            <h3 class="theme-customizer-group__title">{{ t('theme.customizer.contentWidth') }}</h3>
+            <span class="theme-customizer-hex-pill" data-testid="content-width-badge">
+              {{ activeContentWidthBadge }}
+            </span>
+          </div>
+          <div class="theme-customizer-layout-grid">
+            <button
+              v-for="option in contentWidthOptions"
+              :key="option.value"
+              type="button"
+              data-testid="content-width-option"
+              :data-value="option.value"
+              :aria-pressed="settings.contentWidth === option.value"
+              class="theme-customizer-layout-card"
+              :class="{ 'is-active': settings.contentWidth === option.value }"
+              @click="handleContentWidthChange(option.value)"
+            >
+              <span class="mini-width-preview" :class="`mini-width-preview--${option.value}`" aria-hidden="true">
+                <span class="mini-width-preview__bar">
+                  <i />
+                </span>
+                <span class="mini-width-preview__canvas">
+                  <span class="mini-width-preview__stage">
+                    <i class="is-accent" />
+                    <i />
+                  </span>
+                </span>
+              </span>
+              <span class="theme-customizer-layout-card__label">{{ option.title }}</span>
             </button>
           </div>
         </section>
@@ -819,6 +876,79 @@ async function handleResetSettings() {
 
   .mini-ide-layout__bar {
     display: none;
+  }
+}
+
+// 分组 4：页面内容宽度示意图
+.mini-width-preview {
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+  border: 1px solid var(--mp-border-subtle);
+  border-radius: 5px;
+  background: var(--mp-canvas-bg);
+  block-size: 46px;
+  inline-size: 100%;
+}
+
+.mini-width-preview__bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--mp-shell-bg);
+  block-size: 9px;
+  border-block-end: 1px solid var(--mp-border-subtle);
+  padding-inline: 3px;
+
+  i {
+    display: block;
+    border-radius: 1.5px;
+    background: rgba(var(--v-theme-on-surface), 0.18);
+    block-size: 3px;
+    inline-size: 54%;
+  }
+}
+
+.mini-width-preview__canvas {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  justify-content: center;
+  padding-block: 5px;
+  padding-inline: 3px;
+}
+
+.mini-width-preview__stage {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  inline-size: 54%;
+
+  i {
+    display: block;
+    border: 1px solid var(--mp-border-subtle);
+    border-radius: 2px;
+    background: rgb(var(--v-theme-surface));
+    block-size: 9px;
+
+    &.is-accent {
+      border-color: rgba(var(--v-theme-primary), 0.32);
+      background: rgba(var(--v-theme-primary), 0.14);
+    }
+  }
+}
+
+.mini-width-preview--wide {
+  .mini-width-preview__bar i,
+  .mini-width-preview__stage {
+    inline-size: 78%;
+  }
+}
+
+.mini-width-preview--full {
+  .mini-width-preview__bar i,
+  .mini-width-preview__stage {
+    inline-size: 100%;
   }
 }
 
