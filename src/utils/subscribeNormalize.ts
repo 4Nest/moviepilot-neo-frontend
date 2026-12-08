@@ -101,6 +101,14 @@ export function normalizeOptionalEpisode(value: unknown): number | null {
   return null
 }
 
+/** 解析有效起始集号（对齐后端 _resolve_schema_start_episode）：显式 0 保留为 E00，仅空值或负数回退默认值。 */
+export function resolveEffectiveStartEpisode(rawStart: number | null | undefined, fallback = 1): number {
+  if (typeof rawStart === 'number' && Number.isSafeInteger(rawStart) && rawStart >= 0) {
+    return rawStart
+  }
+  return fallback
+}
+
 /** 将可选输入解析为正安全整数（> 0），空值、0 或非法输入返回 null。 */
 export function normalizeOptionalPositiveInt(value: unknown): number | null {
   const normalized = normalizeOptionalEpisode(value)
@@ -373,12 +381,8 @@ export function resolveSubscribeListStatus(subscribe: Partial<Subscribe>): Subsc
 
   const total = normalizeSafeEpisodeTotal(subscribe.total_episode)
   if (total > 0) {
-    const rawStart =
-      typeof subscribe.start_episode === 'number' && Number.isFinite(subscribe.start_episode)
-        ? subscribe.start_episode
-        : 1
-    const start = Math.max(rawStart, 1)
-    const prefixCompleted = Math.min(start - 1, total)
+    const start = resolveEffectiveStartEpisode(subscribe.start_episode, 1)
+    const prefixCompleted = Math.min(Math.max(start - 1, 0), total)
     const hasVersions = getValidVersionRules(subscribe).length > 0
     const enabledVersions = getEnabledVersionRules(subscribe)
     const allVersionsCompleted =

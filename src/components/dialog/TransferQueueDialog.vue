@@ -3,11 +3,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import CryptoJS from 'crypto-js'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
+import { useConfirm } from '@/composables/useConfirm'
 import { useToast } from 'vue-toastification'
 import { useFallbackImage } from '@/composables/useFallbackImage'
 import { formatFileSize } from '@/@core/utils/formatters'
 import api from '@/api'
-import type { FileItem, MediaInfo, TransferQueue } from '@/api/types'
+import type { FileItem, MediaInfo, TransferQueue, TransferQueueClearData } from '@/api/types'
 import { useBackground } from '@/composables/useBackground'
 import { useGlobalSettingsStore } from '@/stores'
 import { getDisplayImageUrl } from '@/utils/imageUtils'
@@ -27,6 +28,7 @@ interface MediaTaskGroup {
 // 多语言支持
 const { t } = useI18n()
 const { useProgressSSE } = useBackground()
+const createConfirm = useConfirm()
 const toast = useToast()
 
 // 显示器宽度
@@ -131,6 +133,16 @@ const totalTaskCount = computed(() => {
 const completedTaskCount = computed(() => {
   return mediaTaskGroups.value.reduce((total, group) => total + group.completed, 0)
 })
+
+// 是否存在可停止（等待中或运行中）的任务
+const hasStoppableTasks = computed(() => {
+  return mediaTaskGroups.value.some(group =>
+    group.tasks.some(task => task.state === 'waiting' || task.state === 'running'),
+  )
+})
+
+// 批量停止进行中标记，防止并发重复提交
+const stoppingAll = ref(false)
 
 // 当前媒体文件总大小
 const activeMediaSize = computed(() => {
@@ -279,6 +291,56 @@ async function remove_queue_task(fileitem: FileItem) {
     const released = new Set(removingTaskPaths.value)
     released.delete(lockKey)
     removingTaskPaths.value = released
+  }
+}
+
+// 根据批量停止返回摘要格式化提示文案。
+function formatStopAllMessage(summary?: TransferQueueClearData | null): string {
+  const cancelled = typeof summary?.cancelled === 'number' ? summary.cancelled : 0
+  const stopping = typeof summary?.stopping === 'number' ? summary.stopping : 0
+  if (cancelled > 0 && stopping > 0) {
+    return t('dialog.transferQueue.stopAllSuccessWithStopping', { cancelled, stopping })
+  }
+  if (cancelled > 0) {
+    return t('dialog.transferQueue.stopAllSuccessCount', { cancelled })
+  }
+  if (stopping > 0) {
+    return t('dialog.transferQueue.stopAllSuccessStoppingOnly', { stopping })
+  }
+  return summary ? t('dialog.transferQueue.stopAllNothingToStop') : t('dialog.transferQueue.stopAllSuccess')
+}
+
+// 批量停止队列中所有待整理与运行中任务。
+async function stop_all_queue_tasks() {
+  if (stoppingAll.value || !hasStoppableTasks.value) return
+  const confirmed = await createConfirm({
+    title: t('dialog.transferQueue.stopAllConfirmTitle'),
+    content: t('dialog.transferQueue.stopAllConfirmContent'),
+  })
+  if (!confirmed || !isMounted) return
+
+  stoppingAll.value = true
+  try {
+    const response = (await api.delete('transfer/queue/all')) as {
+      success?: boolean
+      message?: string
+      data?: TransferQueueClearData
+    }
+    if (!isMounted) return
+    const summary = response?.data ?? null
+    const tip = formatStopAllMessage(summary)
+    if (summary && summary.cancelled === 0 && summary.stopping === 0) {
+      toast.info(tip)
+    } else {
+      toast.success(tip)
+    }
+    void get_transfer_queue()
+  } catch (error) {
+    if (!isMounted) return
+    console.error(error)
+    toast.error(t('common.serverConnectionFailed'))
+  } finally {
+    stoppingAll.value = false
   }
 }
 
@@ -455,6 +517,20 @@ onUnmounted(() => {
             :height="6"
             rounded
           />
+          <div v-if="hasStoppableTasks" class="queue-overall__actions">
+            <VBtn
+              color="error"
+              variant="tonal"
+              size="small"
+              prepend-icon="mdi-stop-circle-outline"
+              :loading="stoppingAll"
+              :disabled="stoppingAll"
+              data-testid="queue-stop-all-btn"
+              @click="stop_all_queue_tasks"
+            >
+              {{ t('dialog.transferQueue.stopAll') }}
+            </VBtn>
+          </div>
         </section>
 
         <div class="queue-main">
@@ -610,9 +686,15 @@ onUnmounted(() => {
   align-items: center;
   border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   gap: 1.25rem;
-  grid-template-columns: auto auto auto minmax(8rem, 1fr);
+  grid-template-columns: auto auto auto minmax(8rem, 1fr) auto;
   padding-block: 1.15rem;
   padding-inline: 1.25rem;
+}
+
+.queue-overall__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
 }
 
 .queue-overall__label {
@@ -922,6 +1004,11 @@ onUnmounted(() => {
   .queue-overall__progress {
     grid-column: 1 / -1;
     margin-block-start: 0.35rem;
+  }
+
+  .queue-overall__actions {
+    grid-column: 1 / -1;
+    justify-self: end;
   }
 
   .queue-main {

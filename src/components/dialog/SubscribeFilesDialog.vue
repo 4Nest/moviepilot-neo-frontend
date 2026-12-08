@@ -12,7 +12,7 @@ import { getDisplayImageUrl } from '@/utils/imageUtils'
 import { useDisplay } from 'vuetify'
 import { useI18n } from '@/composables/useChineseText'
 import { useToast } from 'vue-toastification'
-import { toBooleanFlag } from '@/utils/subscribeNormalize'
+import { resolveEffectiveStartEpisode, toBooleanFlag } from '@/utils/subscribeNormalize'
 
 type SubscribeFileTab = 'download' | 'library'
 type EpisodeStatus = 'library' | 'download' | 'missing'
@@ -293,7 +293,7 @@ const effectiveEpisodeRange = computed<{ start: number; end: number } | null>(()
   if (subscribe.value?.type === '电影') return null
   const subscribeTotal = subscribe.value?.total_episode ?? 0
   if (subscribeTotal <= 0) return null
-  const start = Math.max(subscribe.value?.start_episode || 1, 1)
+  const start = resolveEffectiveStartEpisode(subscribe.value?.start_episode, 1)
   // 常规区间为 [start, total]；若 start > total（累计集号配置），则目标区间为 [start, start + total - 1]
   const end = subscribeTotal >= start ? subscribeTotal : start + subscribeTotal - 1
   return { start, end }
@@ -301,7 +301,7 @@ const effectiveEpisodeRange = computed<{ start: number; end: number } | null>(()
 
 const hasCustomEpisodeRange = computed(() => {
   const range = effectiveEpisodeRange.value
-  return Boolean(range && range.start > 1)
+  return Boolean(range && range.start !== 1)
 })
 
 function isEpisodeInRange(episodeNumber: number): boolean {

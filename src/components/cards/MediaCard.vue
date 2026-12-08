@@ -128,12 +128,15 @@ const isSubscribed = ref(false)
 // 本地存在状态
 const isExists = ref(false)
 
-// 视口懒加载与状态查询落定标记（用于 keep-alive 切页取消请求后在 onActivated 中恢复查询）
+// 视口懒加载与状态查询落定标记（用于 keep-alive 切页取消请求后在 onActivated 中恢复查询，并串行化快速往返）
 let hasEnteredViewport = false
 let subscribeStatusSettled = false
 let subscribeStatusCanceled = false
 let existsStatusSettled = false
 let existsStatusCanceled = false
+let statusRevision = 0
+let pendingStatusCheck: Promise<unknown> | undefined
+let isCardActive = false
 
 // 当前媒体已订阅的季号
 const subscribedSeasons = ref<number[]>([])
@@ -494,16 +497,18 @@ function formatCardScore(rating?: number) {
 
 // 查询当前媒体是否已订阅
 async function handleCheckSubscribe() {
+  const revision = statusRevision
   const requestKey = getSubscribeStatusKey(props.media?.season ?? null)
   subscribeStatusCanceled = false
   try {
     const subscribed = await getCachedMediaSubscribeStatus(requestKey, () =>
       checkSubscribe(props.media?.season ?? null),
     )
-    if (getSubscribeStatusKey(props.media?.season ?? null) !== requestKey) return
+    if (revision !== statusRevision || getSubscribeStatusKey(props.media?.season ?? null) !== requestKey) return
     isSubscribed.value = subscribed
     subscribeStatusSettled = true
   } catch (error) {
+    if (revision !== statusRevision) return
     if (isRequestCanceledError(error)) {
       subscribeStatusCanceled = true
       return
@@ -546,6 +551,7 @@ async function querySubscribedSeasons() {
 
 // 查询当前媒体是否已入库
 async function handleCheckExists() {
+  const revision = statusRevision
   const requestKey = getExistsStatusKey()
   const identity = resolveMediaSubscribeIdentity(props.media)
   existsStatusCanceled = false
@@ -566,11 +572,12 @@ async function handleCheckExists() {
       return Boolean(result.success)
     })
 
-    if (getExistsStatusKey() !== requestKey) return
+    if (revision !== statusRevision || getExistsStatusKey() !== requestKey) return
     isExists.value = exists
     setCachedMediaExistsStatus(requestKey, exists)
     existsStatusSettled = true
   } catch (error) {
+    if (revision !== statusRevision) return
     if (isRequestCanceledError(error)) {
       existsStatusCanceled = true
       return
@@ -696,36 +703,60 @@ function searchSites(sites: number[], ruleGroups?: string) {
   handleSearch()
 }
 
+// 统一串行化状态补查，确保快速切页返回时等待旧被取消请求退出共享缓存后再按需补查。
+async function runPendingStatusChecks(forceSubscribe = false, forceExists = false) {
+  const revision = statusRevision
+  if (pendingStatusCheck) {
+    await pendingStatusCheck
+  }
+  if (!isCardActive || revision !== statusRevision || props.media?.collection_id) return
+  const needSubscribe = forceSubscribe || subscribeStatusCanceled || !subscribeStatusSettled
+  const needExists = forceExists || existsStatusCanceled || !existsStatusSettled
+  if (!needSubscribe && !needExists) return
+
+  const check = Promise.all([
+    needSubscribe ? handleCheckSubscribe() : undefined,
+    needExists ? handleCheckExists() : undefined,
+  ])
+  pendingStatusCheck = check
+  await check
+  if (pendingStatusCheck === check) {
+    pendingStatusCheck = undefined
+  }
+}
+
 // 懒加载检查
 function handleCheckLazy() {
   if (props.media?.collection_id) {
     return
   }
   hasEnteredViewport = true
-  void handleCheckSubscribe()
-  void handleCheckExists()
+  void runPendingStatusChecks(true, true)
   scheduleViewportDetailPrefetch()
+}
+
+function stopIntersectionObserver() {
+  observer.value?.disconnect()
+  observer.value = null
 }
 
 // 在元素进入视窗时触发懒加载函数
 function setupIntersectionObserver() {
-  if (mediaCardRef.value) {
-    observer.value = new IntersectionObserver(
-      entries => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            // 只要MediaCard进入视窗，就调用懒加载的操作
-            handleCheckLazy()
-            // 加载后销毁观察者实例
-            observer.value?.disconnect()
-            observer.value = null
-          }
-        })
-      },
-      { rootMargin: '120px 240px', threshold: 0.1 },
-    )
-    observer.value.observe(mediaCardRef.value)
-  }
+  if (!isCardActive || observer.value || !mediaCardRef.value) return
+  observer.value = new IntersectionObserver(
+    entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          // 只要MediaCard进入视窗，就调用懒加载的操作
+          handleCheckLazy()
+          // 加载后销毁观察者实例
+          stopIntersectionObserver()
+        }
+      })
+    },
+    { rootMargin: '120px 240px', threshold: 0.1 },
+  )
+  observer.value.observe(mediaCardRef.value)
 }
 
 // 计算图片地址
@@ -808,6 +839,8 @@ watch(
     resetMediaCardDetailState()
     clearViewportPrefetch()
     subscribedSeasonsRequestId += 1
+    statusRevision += 1
+    pendingStatusCheck = undefined
     isSubscribed.value = false
     isExists.value = false
     hasEnteredViewport = false
@@ -823,8 +856,7 @@ watch(
     subscribedSeasonModesByGroup.value = {}
     subscribedSeasonsLoaded.value = false
     subscribedSeasonsLoading.value = false
-    observer.value?.disconnect()
-    observer.value = null
+    stopIntersectionObserver()
     if (mediaCardRef.value) {
       setupIntersectionObserver()
     }
@@ -833,6 +865,7 @@ watch(
 )
 
 onMounted(() => {
+  isCardActive = true
   setupIntersectionObserver()
   if (isTouchLikePointer.value) {
     document.addEventListener('pointerdown', handleDocumentPointerDown)
@@ -840,34 +873,34 @@ onMounted(() => {
 })
 
 onActivated(() => {
+  isCardActive = true
   resetMediaCardDetailState()
   if (props.media?.collection_id) return
   if (hasEnteredViewport) {
-    if (subscribeStatusCanceled || !subscribeStatusSettled) {
-      void handleCheckSubscribe()
-    }
-    if (existsStatusCanceled || !existsStatusSettled) {
-      void handleCheckExists()
-    }
+    void runPendingStatusChecks()
     scheduleViewportDetailPrefetch()
-  } else if (!observer.value) {
+  } else {
     setupIntersectionObserver()
   }
 })
 onDeactivated(() => {
+  isCardActive = false
   resetMediaCardDetailState()
   clearViewportPrefetch()
   closeSearchSiteDialog()
+  stopIntersectionObserver()
 })
 
 onBeforeUnmount(() => {
+  isCardActive = false
+  statusRevision += 1
+  pendingStatusCheck = undefined
   subscribedSeasonsRequestId += 1
   resetMediaCardDetailState()
   clearViewportPrefetch()
   closeSearchSiteDialog()
   document.removeEventListener('pointerdown', handleDocumentPointerDown)
-  observer.value?.disconnect()
-  observer.value = null
+  stopIntersectionObserver()
 })
 </script>
 

@@ -25,6 +25,7 @@ import {
   normalizeSubscribeStringList,
   normalizeSubscribeVariantTypes,
   resolveEffectiveDecisionSummary,
+  resolveEffectiveStartEpisode,
   resolveSubscribeDownloadedEpisode,
   resolveSubscribeEffectiveLackEpisode,
   resolveSubscribeListStatus,
@@ -369,6 +370,14 @@ describe('subscribeNormalize', () => {
     expect(isValidOptionalEpisode(MAX_SUBSCRIBE_EPISODE + 1)).toBe(false)
     expect(isValidOptionalEpisode('999999999')).toBe(false)
     expect(isValidOptionalEpisode(Number.MAX_SAFE_INTEGER)).toBe(false)
+
+    // resolveEffectiveStartEpisode 显式 0 保留为 E00，仅 null/undefined/非法值回退默认值
+    expect(resolveEffectiveStartEpisode(0)).toBe(0)
+    expect(resolveEffectiveStartEpisode(null)).toBe(1)
+    expect(resolveEffectiveStartEpisode(undefined)).toBe(1)
+    expect(resolveEffectiveStartEpisode(-1)).toBe(1)
+    expect(resolveEffectiveStartEpisode(Number.NaN, 3)).toBe(3)
+    expect(resolveEffectiveStartEpisode(5)).toBe(5)
 
     // season === 0（特别篇）正确判为电视剧，NaN / 负数 total_episode 不误判
     expect(isTvSubscribeRecord({ season: 0 })).toBe(true)

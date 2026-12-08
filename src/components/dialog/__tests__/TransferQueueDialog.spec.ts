@@ -9,12 +9,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   apiDelete: vi.fn(),
   apiGet: vi.fn(),
+  createConfirm: vi.fn(),
   progressControllers: [] as Array<{
     handler: (event: MessageEvent) => void
     start: ReturnType<typeof vi.fn>
     stop: ReturnType<typeof vi.fn>
   }>,
   toastError: vi.fn(),
+  toastInfo: vi.fn(),
+  toastSuccess: vi.fn(),
   useProgressSSE: vi.fn(),
 }))
 
@@ -31,8 +34,16 @@ vi.mock('@/composables/useBackground', () => ({
   }),
 }))
 
+vi.mock('@/composables/useConfirm', () => ({
+  useConfirm: () => mocks.createConfirm,
+}))
+
 vi.mock('vue-toastification', () => ({
-  useToast: () => ({ error: mocks.toastError }),
+  useToast: () => ({
+    error: mocks.toastError,
+    info: mocks.toastInfo,
+    success: mocks.toastSuccess,
+  }),
 }))
 
 function createMetaInfo(overrides: Partial<MetaInfo> = {}): MetaInfo {
@@ -577,5 +588,85 @@ describe('TransferQueueDialog', () => {
     const badges = await screen.findAllByTestId('queue-task-variant')
     expect(badges).toHaveLength(1)
     expect(badges[0]).toHaveTextContent('Plus')
+  })
+
+  it('supports stopping all stoppable queue tasks after confirmation and hides button when all tasks finished', async () => {
+    const user = userEvent.setup()
+    const queue = createQueueItem({
+      id: 7601,
+      path: '/downloads/batch-run.mkv',
+      state: 'running',
+      title: '批量停止测试',
+    })
+    queue.tasks.push({
+      fileitem: {
+        name: 'batch-wait.mkv',
+        path: '/downloads/batch-wait.mkv',
+        size: 1024,
+        storage: 'local',
+        type: 'file',
+      },
+      meta: createMetaInfo(),
+      state: 'waiting',
+    })
+    mocks.apiGet.mockResolvedValueOnce([queue]).mockResolvedValueOnce([])
+    mocks.createConfirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    mocks.apiDelete.mockResolvedValueOnce({
+      data: { cancelled: 1, stopping: 1 },
+      success: true,
+    })
+
+    await renderDialog()
+
+    const stopAllBtn = await screen.findByTestId('queue-stop-all-btn')
+    // 取消二次确认时不发送删除请求
+    await user.click(stopAllBtn)
+    expect(mocks.apiDelete).not.toHaveBeenCalled()
+
+    // 确认后调用 DELETE transfer/queue/all、弹出合并计数提示并刷新队列
+    await user.click(stopAllBtn)
+    await waitFor(() => {
+      expect(mocks.apiDelete).toHaveBeenCalledWith('transfer/queue/all')
+      expect(mocks.toastSuccess).toHaveBeenCalledWith('已取消 1 个待整理任务，并向 1 个运行中任务发送停止信号')
+      expect(screen.getByText('没有正在整理的任务')).toBeInTheDocument()
+    })
+    expect(screen.queryByTestId('queue-stop-all-btn')).not.toBeInTheDocument()
+  })
+
+  it('covers stop-all summary branches (cancelled-only, stopping-only, nothing-to-stop, and failure)', async () => {
+    const user = userEvent.setup()
+    const queue = createQueueItem({
+      id: 7602,
+      path: '/downloads/branch-test.mkv',
+      state: 'waiting',
+      title: '批量停止分支测试',
+    })
+    mocks.apiGet.mockResolvedValue([queue])
+    mocks.createConfirm.mockResolvedValue(true)
+    mocks.apiDelete
+      .mockResolvedValueOnce({ data: { cancelled: 2, stopping: 0 }, success: true })
+      .mockResolvedValueOnce({ data: { cancelled: 0, stopping: 1 }, success: true })
+      .mockResolvedValueOnce({ data: { cancelled: 0, stopping: 0 }, success: true })
+      .mockResolvedValueOnce({ success: true })
+      .mockRejectedValueOnce(new Error('network error'))
+
+    await renderDialog()
+
+    const stopAllBtn = await screen.findByTestId('queue-stop-all-btn')
+
+    await user.click(stopAllBtn)
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('已停止并清空 2 个待整理任务'))
+
+    await user.click(stopAllBtn)
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('已向 1 个运行中整理任务发送停止信号'))
+
+    await user.click(stopAllBtn)
+    await waitFor(() => expect(mocks.toastInfo).toHaveBeenCalledWith('当前没有可停止的整理任务'))
+
+    await user.click(stopAllBtn)
+    await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('已停止整理队列'))
+
+    await user.click(stopAllBtn)
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('服务器连接失败'))
   })
 })

@@ -6,7 +6,7 @@ import { useI18n } from '@/composables/useChineseText'
 import { useToast } from 'vue-toastification'
 import { useConfirm } from '@/composables/useConfirm'
 import { formatSeason } from '@/@core/utils/formatters'
-import { formatDecisionSummary, toBooleanFlag } from '@/utils/subscribeNormalize'
+import { formatDecisionSummary, resolveEffectiveStartEpisode, toBooleanFlag } from '@/utils/subscribeNormalize'
 
 // i18n
 const { t } = useI18n()
@@ -92,7 +92,10 @@ function downloadedEpisodes(rule: SubscribeVersionRule) {
     const lack = versionProgress(rule)?.lack_episode ?? 0
     return Math.min(Math.max(total - lack, 0), total)
   }
-  const start = Math.max((rule.settings?.start_episode ?? sub?.start_episode) || 1, 1)
+  const parentStart = resolveEffectiveStartEpisode(sub?.start_episode, 1)
+  const start = resolveEffectiveStartEpisode(rule.settings?.start_episode, parentStart)
+  const targetCount = Math.max(total - start + 1, 0)
+  if (targetCount === 0) return Math.min(Math.max(start - 1, 0), total)
   const progress = versionProgress(rule)
   const downloaded = Array.isArray(progress?.note) ? progress.note : []
   const usesLibrary =
@@ -106,8 +109,9 @@ function downloadedEpisodes(rule: SubscribeVersionRule) {
       .map(Number)
       .filter(episode => Number.isInteger(episode) && episode >= start && episode <= total),
   ).size
-  // 与原版卡片口径一致：起始集之前视为已完成，但不重复计入下载记录。
-  return Math.min(start - 1, total) + completed
+  // 与后端 _compute_version_completed_episode 口径一致：按目标区间缺口折算（兼容 start=0 包含 E00）。
+  const missing = Math.max(targetCount - completed, 0)
+  return Math.min(Math.max(total - missing, 0), total)
 }
 
 // 洗版版本真实洗版完成集数：仅统计 [start, total] 区间内 episode_priority == 100 的集数 + 起始集之前集数。
@@ -118,7 +122,10 @@ function bestVersionCompletedEpisodes(rule: SubscribeVersionRule) {
   if (sub?.type !== '电视剧') {
     return isCompleted(rule) ? total : 0
   }
-  const start = Math.max((rule.settings?.start_episode ?? sub?.start_episode) || 1, 1)
+  const parentStart = resolveEffectiveStartEpisode(sub?.start_episode, 1)
+  const start = resolveEffectiveStartEpisode(rule.settings?.start_episode, parentStart)
+  const targetCount = Math.max(total - start + 1, 0)
+  if (targetCount === 0) return Math.min(Math.max(start - 1, 0), total)
   const progress = versionProgress(rule)
   const priorityMap = progress?.episode_priority ?? {}
   const washed = new Set(
@@ -127,7 +134,8 @@ function bestVersionCompletedEpisodes(rule: SubscribeVersionRule) {
       .map(([ep]) => Number(ep))
       .filter(episode => Number.isInteger(episode) && episode >= start && episode <= total),
   ).size
-  return Math.min(start - 1, total) + washed
+  const missing = Math.max(targetCount - washed, 0)
+  return Math.min(Math.max(total - missing, 0), total)
 }
 
 // 第 2 行进度文案:普通版本显示「已下载 X · 共 Y 集」，洗版版本显示「已洗版 N · 已下载 X · 共 Y 集」

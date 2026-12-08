@@ -1875,6 +1875,14 @@ export interface ManualTransferPreviewData {
   message?: string
 }
 
+// 批量停止整理队列结果
+export interface TransferQueueClearData {
+  // 已取消待整理任务数
+  cancelled: number
+  // 已发送停止信号的运行中任务数
+  stopping: number
+}
+
 // 整理队列
 export interface TransferQueue {
   // 媒体信息

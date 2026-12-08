@@ -1340,4 +1340,61 @@ describe('MediaCard', () => {
     expect(secondView.container.querySelector('.media-card__actors')).toHaveTextContent('主演甲 / 主演乙')
     secondView.unmount()
   })
+
+  it('awaits in-flight canceled status requests on rapid keep-alive return before retrying (#999)', async () => {
+    const media = createMediaInfo({
+      season: 1,
+      title: '快速往返补查剧',
+      tmdb_id: 9971,
+      type: '电视剧',
+    })
+    let subscribeAttempts = 0
+    let rejectFirstSub!: (reason?: unknown) => void
+    const canceledError = Object.assign(new Error('canceled'), {
+      code: 'ERR_CANCELED',
+      name: 'CanceledError',
+    })
+
+    const apiGetSpy = vi.spyOn(api, 'get').mockImplementation((url: string) => {
+      if (url === 'subscribe/media/tmdb:9971') {
+        subscribeAttempts += 1
+        if (subscribeAttempts === 1) {
+          return new Promise((_resolve, reject) => {
+            rejectFirstSub = reject
+          })
+        }
+        return Promise.resolve({ id: 971, season: 1 })
+      }
+      if (url === 'mediaserver/exists') {
+        return Promise.resolve({ data: { item: { id: 'lib-971' } }, success: true })
+      }
+      return Promise.resolve({})
+    })
+
+    const active = ref(true)
+    const KeepAliveHarness = defineComponent({
+      setup() {
+        return () => h(KeepAlive, null, () => (active.value ? [h(MediaCard, { media, width: '9rem' })] : []))
+      },
+    })
+
+    const { container } = await renderWithProviders(KeepAliveHarness)
+    getStatusObservers()[0]?.trigger()
+    await waitFor(() => expect(subscribeAttempts).toBe(1))
+
+    // 切离后立即返回，此时首轮请求尚未 reject，应等待首轮退出共享缓存后再发起第 2 次查询
+    active.value = false
+    await waitFor(() => expect(container.querySelector('.media-card')).toBeNull())
+    active.value = true
+    await waitFor(() => expect(container.querySelector('.media-card')).not.toBeNull())
+    expect(subscribeAttempts).toBe(1)
+
+    rejectFirstSub(canceledError)
+    await waitFor(() => {
+      expect(subscribeAttempts).toBe(2)
+      expect(getActionButtons(container).at(-1)).toHaveClass('text-error')
+    })
+
+    apiGetSpy.mockRestore()
+  })
 })
