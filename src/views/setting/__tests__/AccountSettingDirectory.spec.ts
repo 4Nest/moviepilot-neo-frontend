@@ -86,7 +86,7 @@ const AceEditorStub = defineComponent({
   template: '<div />',
 })
 
-function mockSettings(settingValue: boolean | null) {
+function mockSettings(settingValue: boolean | null, mediaInfoProbeValue: boolean | null = null) {
   mocks.apiGet.mockImplementation((endpoint: string) => {
     if (endpoint === 'system/setting/public/Directories') return { data: { value: [] } }
     if (endpoint === 'system/setting/Storages') return { data: { value: [] } }
@@ -94,6 +94,9 @@ function mockSettings(settingValue: boolean | null) {
     if (endpoint === 'system/env') return { data: {}, success: true }
     if (endpoint === 'system/setting/MountedLocalDiskDeleteEmptyDirs') {
       return { data: { value: settingValue }, success: true }
+    }
+    if (endpoint === 'system/setting/TransferMediaInfoProbe') {
+      return { data: { value: mediaInfoProbeValue }, success: true }
     }
     throw new Error(`Unexpected GET ${endpoint}`)
   })
@@ -171,6 +174,25 @@ describe('mounted local disk empty directory cleanup setting', () => {
     expect(mocks.toastSuccess).toHaveBeenCalledWith('整理选项设置保存成功')
   })
 
+  it('defaults MediaInfo probe switch to disabled and saves enabled state with organization settings', async () => {
+    mockSettings(true, null)
+    await renderDirectorySettings()
+    const probeSwitch = await screen.findByRole('checkbox', { name: 'MediaInfo 补全参数' })
+    expect(probeSwitch).not.toBeChecked()
+
+    await fireEvent.click(probeSwitch)
+    expect(probeSwitch).toBeChecked()
+
+    const organizeCard = screen.getByText('整理 & 刮削').closest('.v-card')
+    expect(organizeCard).not.toBeNull()
+    await fireEvent.click(within(organizeCard as HTMLElement).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/TransferMediaInfoProbe', true)
+    })
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('整理选项设置保存成功')
+  })
+
   it('keeps rename changes local until the organize settings are saved', async () => {
     mockSettings(true)
     await renderDirectorySettings()
@@ -207,6 +229,9 @@ describe('mounted local disk empty directory cleanup setting', () => {
         if (endpoint === 'system/env') return { data: { TV_RENAME_FORMAT: tvFormat }, success: true }
         if (endpoint === 'system/setting/MountedLocalDiskDeleteEmptyDirs') {
           return { data: { value: true }, success: true }
+        }
+        if (endpoint === 'system/setting/TransferMediaInfoProbe') {
+          return { data: { value: false }, success: true }
         }
         throw new Error(`Unexpected GET ${endpoint}`)
       })
@@ -270,6 +295,9 @@ describe('mounted local disk empty directory cleanup setting', () => {
       if (endpoint === 'system/env') return Promise.resolve({ data: {}, success: true })
       if (endpoint === 'system/setting/MountedLocalDiskDeleteEmptyDirs') {
         return Promise.resolve({ data: { value: true }, success: true })
+      }
+      if (endpoint === 'system/setting/TransferMediaInfoProbe') {
+        return Promise.resolve({ data: { value: false }, success: true })
       }
       throw new Error(`Unexpected GET ${endpoint}`)
     })

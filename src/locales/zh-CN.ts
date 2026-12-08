@@ -2398,6 +2398,8 @@ export default {
       scrapSourceHint: '刮削时的元数据来源',
       mountedLocalDiskDeleteEmptyDirs: '挂载盘删除空目录',
       mountedLocalDiskDeleteEmptyDirsHint: '关闭后，移动整理不会清理网络或 FUSE 挂载的本地源目录。',
+      transferMediaInfoProbe: 'MediaInfo 补全参数',
+      transferMediaInfoProbeHint: '缺参时按需读本地视频头，跳过网盘与 STRM。',
       movieRenameFormat: '电影重命名格式',
       movieRenameFormatHint: '使用Jinja2语法，格式参考：https://jinja.palletsprojects.com/en/3.0.x/templates',
       tvRenameFormat: '电视剧重命名格式',

@@ -153,6 +153,10 @@ const SystemSettings = ref<DirectorySystemSettings>({
 const mountedLocalDiskDeleteEmptyDirs = ref(true)
 const mountedLocalDiskDeleteEmptyDirsKey = 'MountedLocalDiskDeleteEmptyDirs'
 
+// 重命名缺参时按需 MediaInfo 本地探测开关（默认关闭）
+const transferMediaInfoProbe = ref(false)
+const transferMediaInfoProbeKey = 'TransferMediaInfoProbe'
+
 // 分区已保存快照，用于在静默刷新或存储子弹窗回写时保护未保存编辑
 const savedStoragesSnapshot = ref('')
 const savedDirectoriesSnapshot = ref('')
@@ -170,6 +174,7 @@ function computeOrganizeSnapshot() {
   return JSON.stringify({
     systemSettings: SystemSettings.value,
     mountedLocalDiskDeleteEmptyDirs: mountedLocalDiskDeleteEmptyDirs.value,
+    transferMediaInfoProbe: transferMediaInfoProbe.value,
   })
 }
 
@@ -256,6 +261,16 @@ async function loadMountedLocalDiskDeleteEmptyDirs() {
       `system/setting/${mountedLocalDiskDeleteEmptyDirsKey}`,
     )
     mountedLocalDiskDeleteEmptyDirs.value = result.data?.value ?? true
+  } catch (error) {
+    console.log(error)
+  }
+}
+
+// 加载整理缺参 MediaInfo 探测开关设置
+async function loadTransferMediaInfoProbe() {
+  try {
+    const result: { data?: { value?: boolean | null } } = await api.get(`system/setting/${transferMediaInfoProbeKey}`)
+    transferMediaInfoProbe.value = Boolean(result.data?.value ?? false)
   } catch (error) {
     console.log(error)
   }
@@ -608,14 +623,18 @@ async function saveSystemSettings(value: Record<string, unknown>) {
   savingOrganize.value = true
   try {
     // 响应拦截器返回业务响应体，并行组合前需收窄 Axios 的静态返回类型。
-    const [envResult, mountedDiskResult] = await Promise.all([
+    const [envResult, mountedDiskResult, mediaInfoProbeResult] = await Promise.all([
       api.post('system/env', value) as unknown as Promise<ApiResponse>,
       api.post(
         `system/setting/${mountedLocalDiskDeleteEmptyDirsKey}`,
         mountedLocalDiskDeleteEmptyDirs.value,
       ) as unknown as Promise<ApiResponse>,
+      api.post(
+        `system/setting/${transferMediaInfoProbeKey}`,
+        transferMediaInfoProbe.value,
+      ) as unknown as Promise<ApiResponse>,
     ])
-    if (envResult?.success && mountedDiskResult?.success) {
+    if (envResult?.success && mountedDiskResult?.success && mediaInfoProbeResult?.success) {
       if (Object.prototype.hasOwnProperty.call(value, 'TV_RENAME_FORMAT')) {
         syncTvRenameVariantFlag(value.TV_RENAME_FORMAT)
       }
@@ -637,6 +656,7 @@ async function loadPageData() {
     loadMediaCategories(),
     loadSystemSettings(),
     loadMountedLocalDiskDeleteEmptyDirs(),
+    loadTransferMediaInfoProbe(),
   ])
   savedStoragesSnapshot.value = computeStoragesSnapshot()
   savedDirectoriesSnapshot.value = computeDirectoriesSnapshot()
@@ -828,6 +848,18 @@ useSilentSettingRefresh(
                   v-model="mountedLocalDiskDeleteEmptyDirs"
                   :label="t('setting.directory.mountedLocalDiskDeleteEmptyDirs')"
                   :hint="t('setting.directory.mountedLocalDiskDeleteEmptyDirsHint')"
+                  color="primary"
+                  density="compact"
+                  inset
+                />
+              </div>
+            </VCol>
+            <VCol cols="12" md="6">
+              <div class="mp-switch-card" :title="t('setting.directory.transferMediaInfoProbeHint')">
+                <VSwitch
+                  v-model="transferMediaInfoProbe"
+                  :label="t('setting.directory.transferMediaInfoProbe')"
+                  :hint="t('setting.directory.transferMediaInfoProbeHint')"
                   color="primary"
                   density="compact"
                   inset
