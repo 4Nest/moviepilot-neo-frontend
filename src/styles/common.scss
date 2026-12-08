@@ -153,33 +153,33 @@ html {
   --mp-page-max-width: var(--mp-page-max-width-default);
   --mp-page-inline-padding: clamp(20px, 2.2vw, 32px);
 
-  --mp-shell-bg: #12141a;
-  --mp-canvas-bg: #171921;
-  --mp-elevated-bg: #262a37;
-  --mp-border-subtle: rgba(255, 255, 255, 0.075);
-  --mp-border-card: rgba(255, 255, 255, 0.095);
-  --mp-border-hover: rgba(255, 255, 255, 0.165);
+  --mp-shell-bg: #0d0e11;
+  --mp-canvas-bg: #131418;
+  --mp-elevated-bg: #212329;
+  --mp-border-subtle: rgba(255, 255, 255, 0.07);
+  --mp-border-card: rgba(255, 255, 255, 0.09);
+  --mp-border-hover: rgba(255, 255, 255, 0.16);
   --mp-overlay-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 42px -6px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.34);
-  --mp-navbar-scrolled-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.05);
-  --mp-tab-groove-bg: rgba(0, 0, 0, 0.26);
-  --mp-tab-active-bg: #2a2f3e;
-  --mp-tab-active-border: rgba(255, 255, 255, 0.11);
-  --mp-tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.34);
-  --mp-item-bg: rgba(255, 255, 255, 0.036);
-  --mp-item-active-bg: rgba(255, 255, 255, 0.068);
-  --mp-surface-recessed: rgba(255, 255, 255, 0.032);
+    inset 0 1px 0 rgba(255, 255, 255, 0.065), 0 18px 42px -6px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.38);
+  --mp-navbar-scrolled-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.46), 0 1px 0 rgba(255, 255, 255, 0.05);
+  --mp-tab-groove-bg: rgba(0, 0, 0, 0.3);
+  --mp-tab-active-bg: #24262d;
+  --mp-tab-active-border: rgba(255, 255, 255, 0.1);
+  --mp-tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 2px 6px rgba(0, 0, 0, 0.38);
+  --mp-item-bg: rgba(255, 255, 255, 0.032);
+  --mp-item-active-bg: rgba(255, 255, 255, 0.065);
+  --mp-surface-recessed: rgba(255, 255, 255, 0.03);
   --mp-hairline: rgba(255, 255, 255, 0.065);
-  --mp-tile-bg: rgba(255, 255, 255, 0.038);
-  --mp-tile-hover-bg: rgba(255, 255, 255, 0.072);
-  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.13);
-  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.4);
-  --mp-nav-pill-active-bg: rgba(255, 255, 255, 0.085);
-  --mp-nav-pill-active-border: rgba(255, 255, 255, 0.09);
-  --mp-nav-pill-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.22);
-  --mp-switch-off-bg: #363b4c;
-  --mp-field-bg: rgba(9, 11, 16, 0.32);
-  --mp-field-hover-bg: rgba(9, 11, 16, 0.44);
+  --mp-tile-bg: rgba(255, 255, 255, 0.035);
+  --mp-tile-hover-bg: rgba(255, 255, 255, 0.068);
+  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.14);
+  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.42);
+  --mp-nav-pill-active-bg: rgba(255, 255, 255, 0.08);
+  --mp-nav-pill-active-border: rgba(255, 255, 255, 0.085);
+  --mp-nav-pill-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 1px 2px rgba(0, 0, 0, 0.26);
+  --mp-switch-off-bg: #333640;
+  --mp-field-bg: rgba(7, 8, 10, 0.38);
+  --mp-field-hover-bg: rgba(7, 8, 10, 0.5);
   --mp-field-inset-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
   --mp-primary-btn-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.28),
@@ -245,33 +245,33 @@ html[data-theme-content-width='wide'] {
 
 html[data-theme='dark'],
 .v-theme--dark {
-  --mp-shell-bg: #12141a;
-  --mp-canvas-bg: #171921;
-  --mp-elevated-bg: #262a37;
-  --mp-border-subtle: rgba(255, 255, 255, 0.075);
-  --mp-border-card: rgba(255, 255, 255, 0.095);
-  --mp-border-hover: rgba(255, 255, 255, 0.165);
+  --mp-shell-bg: #0d0e11;
+  --mp-canvas-bg: #131418;
+  --mp-elevated-bg: #212329;
+  --mp-border-subtle: rgba(255, 255, 255, 0.07);
+  --mp-border-card: rgba(255, 255, 255, 0.09);
+  --mp-border-hover: rgba(255, 255, 255, 0.16);
   --mp-overlay-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 42px -6px rgba(0, 0, 0, 0.56), 0 4px 12px rgba(0, 0, 0, 0.34);
-  --mp-navbar-scrolled-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.05);
-  --mp-tab-groove-bg: rgba(0, 0, 0, 0.26);
-  --mp-tab-active-bg: #2a2f3e;
-  --mp-tab-active-border: rgba(255, 255, 255, 0.11);
-  --mp-tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.34);
-  --mp-item-bg: rgba(255, 255, 255, 0.036);
-  --mp-item-active-bg: rgba(255, 255, 255, 0.068);
-  --mp-surface-recessed: rgba(255, 255, 255, 0.032);
+    inset 0 1px 0 rgba(255, 255, 255, 0.065), 0 18px 42px -6px rgba(0, 0, 0, 0.62), 0 4px 12px rgba(0, 0, 0, 0.38);
+  --mp-navbar-scrolled-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.46), 0 1px 0 rgba(255, 255, 255, 0.05);
+  --mp-tab-groove-bg: rgba(0, 0, 0, 0.3);
+  --mp-tab-active-bg: #24262d;
+  --mp-tab-active-border: rgba(255, 255, 255, 0.1);
+  --mp-tab-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.075), 0 2px 6px rgba(0, 0, 0, 0.38);
+  --mp-item-bg: rgba(255, 255, 255, 0.032);
+  --mp-item-active-bg: rgba(255, 255, 255, 0.065);
+  --mp-surface-recessed: rgba(255, 255, 255, 0.03);
   --mp-hairline: rgba(255, 255, 255, 0.065);
-  --mp-tile-bg: rgba(255, 255, 255, 0.038);
-  --mp-tile-hover-bg: rgba(255, 255, 255, 0.072);
-  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.13);
-  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.4);
-  --mp-nav-pill-active-bg: rgba(255, 255, 255, 0.085);
-  --mp-nav-pill-active-border: rgba(255, 255, 255, 0.09);
-  --mp-nav-pill-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.22);
-  --mp-switch-off-bg: #363b4c;
-  --mp-field-bg: rgba(9, 11, 16, 0.32);
-  --mp-field-hover-bg: rgba(9, 11, 16, 0.44);
+  --mp-tile-bg: rgba(255, 255, 255, 0.035);
+  --mp-tile-hover-bg: rgba(255, 255, 255, 0.068);
+  --mp-tile-selected-bg: rgba(var(--v-theme-primary), 0.14);
+  --mp-tile-selected-border: rgba(var(--v-theme-primary), 0.42);
+  --mp-nav-pill-active-bg: rgba(255, 255, 255, 0.08);
+  --mp-nav-pill-active-border: rgba(255, 255, 255, 0.085);
+  --mp-nav-pill-active-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055), 0 1px 2px rgba(0, 0, 0, 0.26);
+  --mp-switch-off-bg: #333640;
+  --mp-field-bg: rgba(7, 8, 10, 0.38);
+  --mp-field-hover-bg: rgba(7, 8, 10, 0.5);
   --mp-field-inset-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.22);
   --mp-primary-btn-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 1px 2px rgba(0, 0, 0, 0.28),
@@ -347,6 +347,11 @@ html[data-theme-skin='bordered'] {
   --app-card-light-border-width: 1px;
   --app-card-light-border-opacity: 0.14;
   --app-card-light-border: 1px solid var(--mp-border-hover);
+}
+
+// 同步在 html[data-theme-radius] 绑定 --app-surface-radius，避免第三方联邦插件的 :root 覆盖劫持宿主全局圆角。
+html[data-theme-radius] {
+  --app-surface-radius: var(--app-theme-surface-radius);
 }
 
 // 默认档位对齐 Antigravity IDE 圆角规范：卡片 12px、浮层 14px、输入与按钮 8px。

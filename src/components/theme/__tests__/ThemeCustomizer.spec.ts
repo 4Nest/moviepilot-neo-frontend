@@ -135,4 +135,55 @@ describe('ThemeCustomizer', () => {
 
     wrapper.unmount()
   })
+
+  it('closes when clicking outside the panel while keeping clicks inside interactive', () => {
+    const outsideNode = document.createElement('div')
+    document.body.appendChild(outsideNode)
+    const onClose = vi.fn()
+
+    const wrapper = mount(ThemeCustomizer, {
+      attachTo: document.body,
+      props: {
+        onClose,
+      },
+      global: {
+        plugins: [vuetify],
+        stubs: {
+          IconBtn: {
+            template: '<button type="button" v-bind="$attrs"><slot /></button>',
+          },
+          VTooltip: {
+            template: '<span><slot name="activator" :props="{}" /></span>',
+          },
+        },
+      },
+    })
+
+    try {
+      const dispatchPointerDown = (target: EventTarget, button = 0) => {
+        const event = new MouseEvent('pointerdown', { bubbles: true, button })
+        Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+        target.dispatchEvent(event)
+      }
+
+      // 点击面板内部控件不触发关闭
+      dispatchPointerDown(wrapper.find('[data-testid="theme-mode-option"][data-value="dark"]').element)
+      expect(onClose).not.toHaveBeenCalled()
+
+      // 面板外右键不触发关闭
+      dispatchPointerDown(outsideNode, 2)
+      expect(onClose).not.toHaveBeenCalled()
+
+      // 点击面板外部主指针立即关闭
+      dispatchPointerDown(outsideNode, 0)
+      expect(onClose).toHaveBeenCalledTimes(1)
+
+      // 卸载后彻底移除全局监听
+      wrapper.unmount()
+      dispatchPointerDown(outsideNode, 0)
+      expect(onClose).toHaveBeenCalledTimes(1)
+    } finally {
+      outsideNode.remove()
+    }
+  })
 })

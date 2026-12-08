@@ -24,7 +24,7 @@ export const themeRootPalettes: Record<ResolvedThemeName, ThemeRootPalette> = {
     primary: '#6E5DCF',
   },
   dark: {
-    background: '#12141A',
+    background: '#0D0E11',
     primary: '#8B7CF6',
   },
 }

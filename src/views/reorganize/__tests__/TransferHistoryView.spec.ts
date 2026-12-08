@@ -117,6 +117,8 @@ const HistoryTableStub = defineComponent({
         Array<{
           key: string
           title?: string
+          headerProps?: { class?: string }
+          cellProps?: { class?: string }
           sortRaw?: (left: TransferHistory, right: TransferHistory) => number
         }>
       >,
@@ -157,6 +159,7 @@ const HistoryTableStub = defineComponent({
 
       const displayedItems = stubDisplayOrder(props.items)
       const headerKeys = props.headers.map(header => header.key)
+      const titleHeader = props.headers.find(header => header.key === 'title')
 
       return h(
         'section',
@@ -166,6 +169,8 @@ const HistoryTableStub = defineComponent({
           'data-header-keys': headerKeys.join(','),
           'data-header-titles': props.headers.map(header => header.title ?? '').join(','),
           'data-hide-default-header': String(props.hideDefaultHeader),
+          'data-title-cell-class': titleHeader?.cellProps?.class ?? '',
+          'data-title-header-class': titleHeader?.headerProps?.class ?? '',
         },
         [
           h('div', { class: 'v-table__wrapper' }, [
@@ -1229,7 +1234,61 @@ describe('TransferHistoryView', () => {
     const table = screen.getByLabelText('整理历史桌面列表')
     expect(table).toHaveAttribute('data-header-keys', 'title,src,size,actions')
     expect(table.getAttribute('data-header-titles')).toBe('季集/类别,路径,状态 / 大小,')
+    expect(table).toHaveAttribute('data-title-header-class', 'history-title-th history-title-th--grouped')
+    expect(table).toHaveAttribute('data-title-cell-class', 'history-title-td history-title-td--grouped')
     expect(container.querySelector('.history-title-cell--grouped')).not.toBeNull()
+    expect(container.querySelector('.history-title-episode')).toBeNull()
+  })
+
+  it('keeps long desktop TV titles single-line with fixed column classes and separates episode tags into the meta row', async () => {
+    renderTitleSlot = true
+    const longTitle = '一觉醒来就有了最强装备跟太空船，决定以自家独栋建筑为目标当佣兵自由过活'
+    const histories = [
+      createHistory(1, longTitle, {
+        category: '日番',
+        episodes: 'E04',
+        seasons: 'S01',
+        type: '电视剧',
+      }),
+      createHistory(2, '星际穿越', {
+        category: '科幻片',
+        type: '电影',
+      }),
+      createHistory(3, '无分类电影', {
+        category: '',
+        type: '电影',
+      }),
+    ]
+    mocks.apiGet.mockImplementation((path: string) =>
+      Promise.resolve(path === 'system/setting/public/Storages' ? storageResponse() : historyResponse(histories)),
+    )
+
+    const { container } = await renderHistory()
+    expect(await screen.findByText(longTitle)).toBeInTheDocument()
+
+    const table = screen.getByLabelText('整理历史桌面列表')
+    expect(table).toHaveAttribute('data-title-header-class', 'history-title-th')
+    expect(table).toHaveAttribute('data-title-cell-class', 'history-title-td')
+
+    // 长标题剧集：主行仅渲染完整作品名并挂 title 供省略态 Tooltip 展示，季集独立落在副行不被截断
+    const tvRow = container.querySelector('[data-history-id="1"]')!
+    const tvPrimary = tvRow.querySelector('.history-title-primary')
+    expect(tvPrimary?.textContent?.trim()).toBe(longTitle)
+    expect(tvPrimary).toHaveAttribute('title', longTitle)
+    expect(tvRow.querySelector('.history-title-episode')?.textContent?.trim()).toBe('S01E04')
+    expect(tvRow.querySelector('.history-title-dot')?.textContent?.trim()).toBe('·')
+    expect(tvRow.querySelector('.history-title-category')?.textContent?.trim()).toBe('日番')
+
+    // 电影记录：不渲染季集与分隔点，副行仅展示分类
+    const movieRow = container.querySelector('[data-history-id="2"]')!
+    expect(movieRow.querySelector('.history-title-primary')?.textContent?.trim()).toBe('星际穿越')
+    expect(movieRow.querySelector('.history-title-episode')).toBeNull()
+    expect(movieRow.querySelector('.history-title-dot')).toBeNull()
+    expect(movieRow.querySelector('.history-title-category')?.textContent?.trim()).toBe('科幻片')
+
+    // 无季集且无分类记录：不渲染空白副行
+    const bareRow = container.querySelector('[data-history-id="3"]')!
+    expect(bareRow.querySelector('.history-title-meta')).toBeNull()
   })
 
   it('uses compact 4-column desktop layout by default even on wide screens (>= 1440px)', async () => {

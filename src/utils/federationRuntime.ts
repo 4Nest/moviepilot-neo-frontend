@@ -4,6 +4,7 @@ import {
   __federation_method_unwrapDefault,
   // @ts-expect-error -- virtual 模块由 federation 插件在开发与生产构建时提供。
 } from 'virtual:__federation__'
+import { acquirePluginStyleLease, registerPluginStyleOrigin } from '@/utils/pluginStyleGuard'
 
 /** 模块联邦运行时接受的远程入口配置。 */
 export interface FederationRemoteConfig {
@@ -29,24 +30,31 @@ export function setFederationRemote(id: string, config: FederationRemoteConfig):
   const retryVersion = failedRemotes.has(id) ? (remoteRetryVersions.get(id) ?? 0) + 1 : 0
   if (retryVersion > 0) {
     remoteRetryVersions.set(id, retryVersion)
-    __federation_method_setRemote(id, {
-      ...config,
-      url: async () => withRemoteRetryVersion(await config.url(), retryVersion),
-    })
-  } else {
-    __federation_method_setRemote(id, config)
   }
+  __federation_method_setRemote(id, {
+    ...config,
+    url: async () => {
+      const rawUrl = await config.url()
+      const entryUrl = retryVersion > 0 ? withRemoteRetryVersion(rawUrl, retryVersion) : rawUrl
+      registerPluginStyleOrigin(id, entryUrl)
+      return entryUrl
+    },
+  })
   failedRemotes.delete(id)
 }
 
 /** 从已注册远程入口加载指定 expose；失败状态由后续重新注册消费。 */
 export async function getFederationRemote(id: string, componentName: string): Promise<unknown> {
+  // 加载期间保持临时样式租约，确保浏览器正常下载并触发 link onload；加载结束后交由挂载宿主接管生命周期。
+  const releaseLoadingLease = acquirePluginStyleLease([id])
   try {
     const module = await __federation_method_getRemote(id, componentName)
     failedRemotes.delete(id)
+    releaseLoadingLease()
     return module
   } catch (error) {
     failedRemotes.add(id)
+    releaseLoadingLease()
     throw error
   }
 }

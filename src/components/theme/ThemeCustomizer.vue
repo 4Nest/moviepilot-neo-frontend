@@ -14,6 +14,7 @@ const emit = defineEmits<{
   'close': []
 }>()
 
+const panelRef = ref<HTMLElement | null>(null)
 const customColorInput = ref<HTMLInputElement | null>(null)
 
 const { isCustomized, resetSettings, setContentWidth, setLayout, setPrimaryColor, setTheme, settings } =
@@ -47,9 +48,19 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') emit('close')
 }
 
+// 点击外观与布局面板外部区域时直接关闭抽屉（忽略右键及面板内部点击）。
+function handleGlobalPointerDown(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+  const target = event.target
+  if (!(target instanceof Node)) return
+  if (panelRef.value?.contains(target)) return
+  emit('close')
+}
+
 onMounted(() => {
   syncThemeCustomizerOpenState(true)
   window.addEventListener('keydown', handleGlobalKeydown)
+  document.addEventListener('pointerdown', handleGlobalPointerDown, true)
 })
 
 onScopeDispose(clearThemeCustomizerOpenState)
@@ -57,6 +68,7 @@ onScopeDispose(() => {
   if (typeof window === 'undefined') return
 
   window.removeEventListener('keydown', handleGlobalKeydown)
+  document.removeEventListener('pointerdown', handleGlobalPointerDown, true)
 })
 
 const themeOptions = computed<Array<{ icon: string; title: string; value: ThemeCustomizerTheme }>>(() => [
@@ -147,6 +159,7 @@ async function handleResetSettings() {
 
 <template>
   <aside
+    ref="panelRef"
     class="theme-customizer-panel-host"
     role="dialog"
     :data-native-sheet-size="nativeChromeActive ? 'medium' : undefined"

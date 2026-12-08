@@ -7,6 +7,7 @@ import { isNullOrEmptyObject } from '@/@core/utils'
 import { loadRemoteComponent } from '@/utils/federationLoader'
 import { useToast } from 'vue-toastification'
 import { usePluginNativeSubscribe } from '@/composables/usePluginNativeSubscribe'
+import { usePluginStyleLease } from '@/composables/usePluginStyleLease'
 import { useRetryableRemoteComponent } from '@/composables/useRetryableRemoteComponent'
 
 type DashboardComponentLoader = () => Promise<any>
@@ -112,6 +113,7 @@ const emit = defineEmits(['update:refreshStatus', 'loaded'])
 
 // 当前仪表盘节点是否已经向页面层报告过加载完成。
 const isDashboardElementLoaded = ref(false)
+const isDashboardActive = ref(true)
 
 let isDashboardElementUnmounted = false
 let pluginDashboardComponentLoadPromise: Promise<any> | null = null
@@ -170,6 +172,19 @@ function isBuiltInDashboardElement() {
 function isVuePluginDashboardElement() {
   return !isBuiltInDashboardElement() && pluginRenderMode.value === 'vue' && !isNullOrEmptyObject(props.config)
 }
+
+// 仪表盘处于活跃态且渲染 Vue 联邦插件卡片时保持样式租约，离开仪表盘或卸载时释放。
+usePluginStyleLease(() =>
+  isDashboardActive.value && isVuePluginDashboardElement() && props.config?.id ? [props.config.id] : [],
+)
+
+onActivated(() => {
+  isDashboardActive.value = true
+})
+
+onDeactivated(() => {
+  isDashboardActive.value = false
+})
 
 // 向页面层上报当前仪表盘节点已完成首次组件加载。
 function emitDashboardElementLoaded() {

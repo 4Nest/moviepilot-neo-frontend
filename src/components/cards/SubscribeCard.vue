@@ -558,6 +558,7 @@ function handleCardClick() {
               :key="props.media?.id"
               class="subscribe-card flex flex-col h-full overflow-hidden"
               :class="{
+                'subscribe-card--image-loaded': imageLoaded,
                 'subscribe-card-paused': subscribeState === 'S',
                 'subscribe-card-pending-tint': subscribeState === 'P',
                 'subscribe-card-best-version-tint': display.xs.value && hasBestVersion && subscribeState === 'R',
@@ -598,18 +599,13 @@ function handleCardClick() {
               <template #image v-if="display.smAndUp.value">
                 <VImg
                   :src="backdropUrl || posterUrl"
-                  class="w-full h-full"
+                  class="subscribe-card-desktop-image w-full h-full"
                   height="100%"
                   cover
                   @load="imageLoadHandler"
                   @error="imageLoadHandler"
                   position="top"
                 >
-                  <template #placeholder>
-                    <div class="w-full h-full">
-                      <VSkeletonLoader class="w-full h-full object-cover" />
-                    </div>
-                  </template>
                   <template #default>
                     <div class="absolute inset-0 outline-none subscribe-card-background"></div>
                   </template>
@@ -619,17 +615,14 @@ function handleCardClick() {
               <template v-if="display.xs.value">
                 <div class="subscribe-card-mobile-media">
                   <VImg
+                    class="subscribe-card-mobile-image"
                     :src="backdropUrl || posterUrl"
                     :aspect-ratio="16 / 9"
                     cover
                     position="top"
                     @load="imageLoadHandler"
                     @error="imageLoadHandler"
-                  >
-                    <template #placeholder>
-                      <VSkeletonLoader class="h-full w-full" />
-                    </template>
-                  </VImg>
+                  />
                   <div class="subscribe-card-mobile-image-scrim subscribe-card-background"></div>
 
                   <div v-if="lastUpdateText" class="subscribe-card-mobile-image-meta">
@@ -851,9 +844,20 @@ function handleCardClick() {
 }
 
 .subscribe-card {
+  background-color: #17181c;
   border: var(--app-card-light-border);
   border-radius: var(--app-surface-radius) !important;
   box-shadow: var(--app-card-rest-shadow) !important;
+}
+
+/* 桌面端背景图待图片就绪后平滑淡入，避免加载阶段闪烁骨架块。 */
+.subscribe-card-desktop-image {
+  opacity: 0;
+  transition: opacity 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.subscribe-card--image-loaded .subscribe-card-desktop-image {
+  opacity: 1;
 }
 
 .subscribe-card-desktop-menu-wrap {
@@ -967,10 +971,26 @@ function handleCardClick() {
   aspect-ratio: 16 / 9;
   flex-shrink: 0;
   inline-size: 100%;
+  background-color: #17181c;
 }
 
 .subscribe-card-mobile-media .v-img {
   block-size: 100%;
+  transition:
+    filter 0.22s ease,
+    opacity 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* 移动端封面与压暗遮罩同步在图片加载完成后淡入，避免无图前先露光影层。 */
+.subscribe-card-mobile-image,
+.subscribe-card-mobile-image-scrim {
+  opacity: 0;
+  transition: opacity 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.subscribe-card--image-loaded .subscribe-card-mobile-image,
+.subscribe-card--image-loaded .subscribe-card-mobile-image-scrim {
+  opacity: 1;
 }
 
 .subscribe-card-mobile-image-scrim {
@@ -1002,7 +1022,7 @@ function handleCardClick() {
   gap: 3px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 6px;
-  background: rgba(15, 23, 42, 0.74);
+  background: rgba(13, 14, 17, 0.74);
   color: rgba(255, 255, 255, 0.94);
   line-height: 1.2;
   padding-block: 2px;
@@ -1126,7 +1146,7 @@ function handleCardClick() {
 }
 
 .subscribe-card-background {
-  background-image: linear-gradient(180deg, rgba(31, 41, 55, 47%) 0%, rgb(31, 41, 55) 100%);
+  background-image: linear-gradient(180deg, rgba(13, 14, 17, 48%) 0%, rgba(13, 14, 17, 94%) 100%);
 }
 
 /**
@@ -1157,7 +1177,13 @@ function handleCardClick() {
   box-shadow: inset 0 0 48px rgba(var(--v-theme-info), 0.28);
   content: '';
   inset: 0;
+  opacity: 0;
   pointer-events: none;
+  transition: opacity 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.subscribe-card-pending-tint.subscribe-card--image-loaded::after {
+  opacity: 1;
 }
 
 /**
@@ -1195,7 +1221,7 @@ function handleCardClick() {
   margin-inline-start: 4px;
   border: 1px solid rgba(255, 255, 255, 16%);
   border-radius: 6px;
-  background: rgba(15, 23, 42, 82%);
+  background: rgba(13, 14, 17, 82%);
   block-size: 18px;
   color: white;
   font-size: 10.5px;
@@ -1213,7 +1239,7 @@ function handleCardClick() {
   gap: 3px;
   border: 1px solid rgba(255, 255, 255, 14%);
   border-radius: 5px;
-  background: rgba(15, 20, 30, 74%);
+  background: rgba(13, 14, 17, 74%);
   block-size: 19px;
   color: rgba(255, 255, 255, 90%);
   font-size: 11px;
@@ -1273,8 +1299,8 @@ function handleCardClick() {
 
   .subscribe-card-background.subscribe-card-mobile-image-scrim {
     background-image:
-      linear-gradient(180deg, rgba(8, 12, 18, 0.28) 0%, rgba(8, 12, 18, 0) 44%),
-      linear-gradient(0deg, rgba(8, 12, 18, 0.7) 0%, rgba(8, 12, 18, 0) 72%);
+      linear-gradient(180deg, rgba(13, 14, 17, 0.32) 0%, rgba(13, 14, 17, 0) 44%),
+      linear-gradient(0deg, rgba(13, 14, 17, 0.76) 0%, rgba(13, 14, 17, 0) 72%);
   }
 
   .subscribe-card-paused {
@@ -1306,6 +1332,16 @@ function handleCardClick() {
     content: '';
     inset: 0;
     pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subscribe-card-desktop-image,
+  .subscribe-card-mobile-media .v-img,
+  .subscribe-card-mobile-image,
+  .subscribe-card-mobile-image-scrim,
+  .subscribe-card-pending-tint::after {
+    transition: none;
   }
 }
 </style>

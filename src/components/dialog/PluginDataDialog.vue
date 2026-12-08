@@ -7,6 +7,7 @@ import { loadRemoteComponent } from '@/utils/federationLoader'
 import { useToast } from 'vue-toastification'
 import { useI18n } from '@/composables/useChineseText'
 import { usePluginNativeSubscribe } from '@/composables/usePluginNativeSubscribe'
+import { usePluginStyleLease } from '@/composables/usePluginStyleLease'
 import { useRetryableRemoteComponent } from '@/composables/useRetryableRemoteComponent'
 
 // 国际化
@@ -49,6 +50,9 @@ const isLoading = ref(false)
 // 渲染模式: 'vuetify' 或 'vue'
 type PluginRenderMode = 'vue' | 'vuetify'
 const renderMode = ref<PluginRenderMode>('vuetify')
+
+// Vue 联邦详情页打开时激活插件样式表，弹窗卸载后自动禁用避免样式泄漏到宿主页面。
+usePluginStyleLease(() => (renderMode.value === 'vue' && props.plugin?.id ? [props.plugin.id] : []))
 
 // 插件数据页面配置项
 const pluginPageItems = ref<RenderProps[]>([])

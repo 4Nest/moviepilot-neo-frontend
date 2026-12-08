@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest'
 describe('theme palette', () => {
   it('defines Antigravity Dark and Light launch palettes and migrates legacy themes seamlessly to dark', () => {
     expect(themeRootPalettes.dark).toEqual({
-      background: '#12141A',
+      background: '#0D0E11',
       primary: '#8B7CF6',
     })
     expect(themeRootPalettes.light).toEqual({
@@ -41,7 +41,7 @@ describe('theme palette', () => {
 
     try {
       const result = applyDocumentThemeChrome('dark', {
-        background: '#12141A',
+        background: '#0D0E11',
         primary: '#00BCD4',
       })
       const event = handleFaviconChange.mock.calls[0]?.[0] as CustomEvent<{ color: string }>
@@ -57,13 +57,13 @@ describe('theme palette', () => {
 
   it('persists the resolved auto theme for the next PWA resume', () => {
     applyDocumentThemeChrome('auto', {
-      background: '#12141A',
+      background: '#0D0E11',
       persistLoaderColors: true,
       primary: '#8B7CF6',
       resolvedTheme: 'dark',
     })
 
-    expect(localStorage.getItem('materio-initial-loader-bg')).toBe('#12141A')
+    expect(localStorage.getItem('materio-initial-loader-bg')).toBe('#0D0E11')
     expect(localStorage.getItem('materio-initial-resolved-theme')).toBe('dark')
   })
 

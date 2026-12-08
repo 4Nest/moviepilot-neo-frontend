@@ -112,6 +112,8 @@ const headers = [
     key: 'title',
     sortable: true,
     sortRaw: sortByTitle,
+    headerProps: { class: 'history-title-th' },
+    cellProps: { class: 'history-title-td' },
   },
   {
     title: t('transferHistory.pathColumn'),
@@ -140,6 +142,8 @@ const groupHeaders = [
     key: 'title',
     sortable: true,
     sortRaw: sortByTitle,
+    headerProps: { class: 'history-title-th history-title-th--grouped' },
+    cellProps: { class: 'history-title-td history-title-td--grouped' },
   },
   {
     title: t('transferHistory.pathColumn'),
@@ -1013,6 +1017,21 @@ function getHistoryEpisodeText(item: TransferHistory) {
   return `${item.seasons || ''}${item.episodes || ''}`
 }
 
+// 获取桌面端标题列主行文案：列表态展示作品名，分组态剧集优先展示季集，缺失时回退作品名。
+function getDesktopPrimaryTitle(item: TransferHistory) {
+  const fallbackTitle = item.title || item.year || item.type || t('common.unknown')
+  if (group.value && item.type === '电视剧') {
+    return getHistoryEpisodeText(item) || fallbackTitle
+  }
+  return fallbackTitle
+}
+
+// 获取桌面端标题列副行中的季集文本：仅在非分组剧集行独立展示，避免被超长标题截断。
+function getDesktopTitleEpisode(item: TransferHistory) {
+  if (group.value || item.type !== '电视剧') return ''
+  return getHistoryEpisodeText(item)
+}
+
 // 获取移动端卡片标题，剧集记录会追加季集信息。
 function getHistoryDisplayTitle(item: TransferHistory) {
   const title = item.title || t('common.unknown')
@@ -1477,7 +1496,7 @@ onUnmounted(() => {
       <template v-if="group" v-slot:group-header="{ item, columns, toggleGroup, isGroupOpen }">
         <tr class="history-group-row">
           <td :colspan="columns.length">
-            <div class="d-flex align-center gap-2 py-1">
+            <div class="history-group-header">
               <VBtn
                 :icon="isGroupOpen(item) ? '$expand' : '$next'"
                 size="x-small"
@@ -1495,7 +1514,11 @@ onUnmounted(() => {
                 "
                 @update:modelValue="checked => toggleGroupSelection(checked, item.items)"
               />
-              <span class="font-weight-medium text-high-emphasis">{{ item.value }}</span>
+              <span
+                class="history-group-title font-weight-medium text-high-emphasis"
+                :title="String(item.value || '')"
+                >{{ item.value }}</span
+              >
               <span class="history-group-count">{{ item.items.length }}</span>
             </div>
           </td>
@@ -1518,17 +1541,18 @@ onUnmounted(() => {
             <VIcon :icon="getIcon(item.type || '')" size="16" />
           </span>
           <div class="history-title-copy">
-            <span
-              v-if="item.type === '电视剧'"
-              class="history-title-primary text-high-emphasis"
-              :title="getHistoryDisplayTitle(item)"
-            >
-              <template v-if="!group">{{ item?.title }} </template>{{ item?.seasons }}{{ item?.episodes }}
+            <span class="history-title-primary text-high-emphasis" :title="getDesktopPrimaryTitle(item)">
+              {{ getDesktopPrimaryTitle(item) }}
             </span>
-            <span v-else class="history-title-primary text-high-emphasis" :title="getHistoryDisplayTitle(item)">
-              {{ item?.title || item?.year || item?.type }}
-            </span>
-            <span v-if="item?.category" class="history-title-category">{{ item?.category }}</span>
+            <div v-if="getDesktopTitleEpisode(item) || item?.category" class="history-title-meta">
+              <span v-if="getDesktopTitleEpisode(item)" class="history-title-episode">
+                {{ getDesktopTitleEpisode(item) }}
+              </span>
+              <span v-if="getDesktopTitleEpisode(item) && item?.category" class="history-title-dot">·</span>
+              <span v-if="item?.category" class="history-title-category" :title="item.category">
+                {{ item.category }}
+              </span>
+            </div>
           </div>
         </div>
       </template>
@@ -2257,6 +2281,30 @@ onUnmounted(() => {
   vertical-align: middle;
 }
 
+/* 锁定桌面端标题列宽，避免长短标题切换或虚拟滚动时造成列宽抖动与左右不齐 */
+:deep(.v-table thead th.history-title-th),
+:deep(.v-table tbody td.history-title-td) {
+  inline-size: 16.5rem;
+  max-inline-size: 16.5rem;
+  min-inline-size: 16.5rem;
+}
+
+.transfer-history-card--compact :deep(.v-table thead th.history-title-th),
+.transfer-history-card--compact :deep(.v-table tbody td.history-title-td) {
+  inline-size: 14.5rem;
+  max-inline-size: 14.5rem;
+  min-inline-size: 14.5rem;
+}
+
+.transfer-history-card--compact :deep(.v-table thead th.history-title-th--grouped),
+.transfer-history-card--compact :deep(.v-table tbody td.history-title-td--grouped),
+:deep(.v-table thead th.history-title-th--grouped),
+:deep(.v-table tbody td.history-title-td--grouped) {
+  inline-size: 10rem;
+  max-inline-size: 10rem;
+  min-inline-size: 10rem;
+}
+
 :deep(.v-table tbody td.history-path-td) {
   inline-size: 100%;
   max-inline-size: 0;
@@ -2273,7 +2321,23 @@ onUnmounted(() => {
   background: rgba(var(--v-theme-on-surface), 0.02);
 }
 
+.history-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  padding-block: 4px;
+}
+
+.history-group-title {
+  overflow: hidden;
+  min-inline-size: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .history-group-count {
+  flex-shrink: 0;
   padding: 1px 7px;
   border-radius: 999px;
   background: rgba(var(--v-theme-on-surface), 0.06);
@@ -2286,82 +2350,82 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  max-inline-size: 15rem;
-  min-inline-size: 9rem;
-}
-
-.history-title-cell--grouped {
-  max-inline-size: 10.5rem;
-  min-inline-size: 6.25rem;
+  inline-size: 100%;
+  min-inline-size: 0;
 }
 
 .history-title-icon {
   display: inline-flex;
-  flex: 0 0 32px;
+  flex: 0 0 30px;
   align-items: center;
   justify-content: center;
   border: 1px solid var(--mp-border-subtle);
   border-radius: 8px;
   background: var(--mp-item-bg, rgba(var(--v-theme-on-surface), 0.04));
-  block-size: 32px;
+  block-size: 30px;
   color: rgba(var(--v-theme-on-surface), 0.72);
-  inline-size: 32px;
+  inline-size: 30px;
 }
 
 .history-title-copy {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-inline-size: 0;
 }
 
 .history-title-primary {
+  display: block;
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1.38;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.history-title-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  line-height: 1.35;
+  min-inline-size: 0;
+}
+
+.history-title-episode {
+  flex-shrink: 0;
+  color: rgba(var(--v-theme-on-surface), 0.76);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.history-title-dot {
+  flex-shrink: 0;
+  color: rgba(var(--v-theme-on-surface), 0.36);
+  font-size: 11px;
+}
+
 .history-title-category {
+  overflow: hidden;
   color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
   font-size: 11.5px;
-  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* 窄桌面模式：缩减图标并放宽标题至最多 2 行自然折行 */
-.transfer-history-table--compact .history-title-cell {
-  align-items: flex-start;
+/* 窄桌面（<1440px）适度收紧标题图标与间距，保持单行截断与整行垂直居中对齐 */
+.transfer-history-card--compact .history-title-cell {
   gap: 8px;
-  max-inline-size: 15.5rem;
-  min-inline-size: 11rem;
 }
 
-.transfer-history-table--compact .history-title-cell--grouped {
-  max-inline-size: 10rem;
-  min-inline-size: 6.5rem;
-}
-
-.transfer-history-table--compact .history-title-icon {
+.transfer-history-card--compact .history-title-icon {
   flex: 0 0 28px;
   border-radius: 7px;
   block-size: 28px;
   inline-size: 28px;
-  margin-block-start: 1px;
-}
-
-.transfer-history-table--compact .history-title-primary {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  font-size: 13px;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  line-height: 1.35;
-  text-overflow: ellipsis;
-  white-space: normal;
-  word-break: break-word;
 }
 
 /* 双行结构化路径组件：自然换行完整展示文件名，目录前缀弱化、文件名高对比突出 */

@@ -9,6 +9,7 @@ import ProgressDialog from '../dialog/ProgressDialog.vue'
 import { useI18n } from '@/composables/useChineseText'
 import { loadRemoteComponent } from '@/utils/federationLoader'
 import { usePluginNativeSubscribe } from '@/composables/usePluginNativeSubscribe'
+import { usePluginStyleLease } from '@/composables/usePluginStyleLease'
 import { usePluginSidebarNavStore } from '@/stores/pluginSidebarNav'
 import { useRetryableRemoteComponent } from '@/composables/useRetryableRemoteComponent'
 
@@ -65,6 +66,9 @@ const remoteRenderKey = ref(0)
 // 渲染模式: 'vuetify' 或 'vue'
 type PluginRenderMode = 'vue' | 'vuetify'
 const renderMode = ref<PluginRenderMode>('vuetify')
+
+// Vue 联邦配置页挂载期间保持样式租约，关闭弹窗后立即停用对应样式表。
+usePluginStyleLease(() => (renderMode.value === 'vue' && props.plugin?.id ? [props.plugin.id] : []))
 
 // 插件未声明布局偏好时沿用标准配置弹窗宽度。
 const dialogMaxWidth = ref('60rem')

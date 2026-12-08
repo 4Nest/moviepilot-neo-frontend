@@ -4,6 +4,7 @@ import api from '@/api'
 import { loadRemoteAppPageComponent } from '@/utils/federationLoader'
 import { useToast } from 'vue-toastification'
 import { usePluginNativeSubscribe } from '@/composables/usePluginNativeSubscribe'
+import { usePluginStyleLease } from '@/composables/usePluginStyleLease'
 
 const route = useRoute()
 
@@ -22,6 +23,9 @@ let hasDeactivated = false
 let loadedRouteKey = ''
 let loadingRouteKey = ''
 let loadGeneration = 0
+
+// KeepAlive 切离全页插件时立即释放样式租约，切回时自动恢复，避免插件全局样式污染其它页面。
+usePluginStyleLease(() => (isPageActive.value && activePluginId.value ? [activePluginId.value] : []))
 
 function isOwnedRouteActive() {
   if (!isPageActive.value) return false

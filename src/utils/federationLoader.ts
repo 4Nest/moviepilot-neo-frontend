@@ -1,6 +1,7 @@
 import api from '@/api'
 import { getFederationRemote, setFederationRemote, unwrapFederationDefault } from '@/utils/federationRuntime'
 import { resolveFederationRemoteUrl } from '@/utils/federationUrl'
+import { registerPluginStyleOrigin } from '@/utils/pluginStyleGuard'
 
 // 创建一个专用的AbortController，用于federationLoader请求
 const federationController = new AbortController()
@@ -164,6 +165,7 @@ async function fetchRemoteModules(): Promise<RemoteModule[]> {
  */
 export function injectRemoteModule(module: RemoteModule): void {
   const remoteEntryUrl = resolveFederationRemoteUrl(module.url, import.meta.env.VITE_API_BASE_URL, document.baseURI)
+  registerPluginStyleOrigin(module.id, remoteEntryUrl)
   setFederationRemote(module.id, {
     url: () => Promise.resolve(remoteEntryUrl),
     format: 'esm',

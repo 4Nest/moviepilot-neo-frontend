@@ -6,13 +6,13 @@
     overflow: hidden;
     --safe-area-inset-bottom: env(safe-area-inset-bottom);
     --safe-area-inset-top: env(safe-area-inset-top);
-    --initial-loader-bg: #16171d;
+    --initial-loader-bg: #0d0e11;
     --initial-loader-color: #8b7cf6;
     --initial-loader-height: 100svh;
     --initial-loader-width: 100vw;
     --initial-color-scheme: dark;
-    background: var(--initial-loader-bg, #16171d);
-    background-color: var(--initial-loader-bg, #16171d);
+    background: var(--initial-loader-bg, #0d0e11);
+    background-color: var(--initial-loader-bg, #0d0e11);
     color-scheme: dark;
   "
 >
@@ -304,16 +304,16 @@
     <style>
       html,
       body {
-        background: var(--initial-loader-bg, #16171d);
-        background-color: var(--initial-loader-bg, #16171d);
+        background: var(--initial-loader-bg, #0d0e11);
+        background-color: var(--initial-loader-bg, #0d0e11);
         color-scheme: var(--initial-color-scheme, dark);
       }
 
       /* Keep a theme-colored surface behind Vuetify while its CSS variables
          are being restored after iOS suspends and resumes the WebView. */
       #app {
-        background: var(--initial-loader-bg, #16171d);
-        background-color: var(--initial-loader-bg, #16171d);
+        background: var(--initial-loader-bg, #0d0e11);
+        background-color: var(--initial-loader-bg, #0d0e11);
       }
 
       html[data-launch-loading='true'],
@@ -327,8 +327,8 @@
 
       html[data-launch-loading='true'] #app {
         min-block-size: var(--initial-loader-height, 100svh);
-        background: var(--initial-loader-bg, #16171d);
-        background-color: var(--initial-loader-bg, #16171d);
+        background: var(--initial-loader-bg, #0d0e11);
+        background-color: var(--initial-loader-bg, #0d0e11);
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
       }
@@ -345,8 +345,8 @@
         z-index: 99999;
         display: block;
         overflow: hidden;
-        background: var(--initial-loader-bg, #16171d);
-        background-color: var(--initial-loader-bg, #16171d);
+        background: var(--initial-loader-bg, #0d0e11);
+        background-color: var(--initial-loader-bg, #0d0e11);
       }
 
       .loading-shell {
@@ -541,13 +541,21 @@
           primary: '#6E5DCF',
         },
         dark: {
-          background: '#16171D',
+          background: '#0D0E11',
           primary: '#8B7CF6',
         },
       }
 
       const legacyDarkLaunchThemes = new Set(['glass', 'purple', 'transparent'])
-      const legacyLoaderBackgrounds = new Set(['#0E1116', '#0B1322', '#28243D', '#1C1C1C', '#F4F5FA'])
+      const legacyLoaderBackgrounds = new Set([
+        '#0E1116',
+        '#0B1322',
+        '#12141A',
+        '#16171D',
+        '#28243D',
+        '#1C1C1C',
+        '#F4F5FA',
+      ])
 
       // iOS 从后台恢复或重新创建 WebView 时，媒体查询可能先返回浅色，
       // 下一帧才恢复真实的系统深色。自动主题优先沿用最近一次已确认的明暗结果，
