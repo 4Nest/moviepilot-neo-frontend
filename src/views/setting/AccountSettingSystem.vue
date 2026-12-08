@@ -143,8 +143,30 @@ const scrapingConfig = [
   },
 ]
 
+type ScrapingPolicyValue = 'skip' | 'missingOnly' | 'overwrite'
+
+const validScrapingKeys = new Set(scrapingConfig.flatMap(section => section.items.map(item => item.key)))
+
+const scrapingPolicyAliases: Record<string, ScrapingPolicyValue> = {
+  skip: 'skip',
+  跳过: 'skip',
+  missingonly: 'missingOnly',
+  仅缺失: 'missingOnly',
+  overwrite: 'overwrite',
+  覆盖: 'overwrite',
+}
+
+function normalizeScrapingPolicyValue(raw: unknown): ScrapingPolicyValue {
+  if (typeof raw === 'boolean') return raw ? 'missingOnly' : 'skip'
+  if (typeof raw === 'string') {
+    const mapped = scrapingPolicyAliases[raw.trim().toLowerCase()]
+    if (mapped) return mapped
+  }
+  return 'missingOnly'
+}
+
 // 刮削策略设置
-const ScrapingPolicies = ref<Record<string, 'skip' | 'missingOnly' | 'overwrite'>>(
+const ScrapingPolicies = ref<Record<string, ScrapingPolicyValue>>(
   Object.fromEntries(scrapingConfig.flatMap(section => section.items.map(item => [item.key, 'missingOnly']))),
 )
 
@@ -865,15 +887,15 @@ const fanartLanguageSelection = computed({
 async function loadScrapingSwitchs() {
   try {
     const result: { [key: string]: any } = await api.get('system/setting/ScrapingSwitchs')
-    if (result.success && result.data?.value) {
-      const loadedSwitches = result.data.value
-      for (const key in loadedSwitches) {
-        if (typeof loadedSwitches[key] === 'boolean') {
-          // 兼容旧数据
-          loadedSwitches[key] = loadedSwitches[key] ? 'missingOnly' : 'skip'
-        }
+    if (result.success && result.data?.value && typeof result.data.value === 'object') {
+      const loadedSwitches = result.data.value as Record<string, unknown>
+      const sanitizedSwitches: Record<string, ScrapingPolicyValue> = {}
+      for (const [rawKey, rawValue] of Object.entries(loadedSwitches)) {
+        const key = rawKey.trim().toLowerCase()
+        if (!validScrapingKeys.has(key)) continue
+        sanitizedSwitches[key] = normalizeScrapingPolicyValue(rawValue)
       }
-      ScrapingPolicies.value = { ...ScrapingPolicies.value, ...loadedSwitches }
+      ScrapingPolicies.value = { ...ScrapingPolicies.value, ...sanitizedSwitches }
     }
   } catch (error) {
     console.log(error)
@@ -883,7 +905,10 @@ async function loadScrapingSwitchs() {
 // 保存刮削开关设置
 async function saveScrapingSwitchs() {
   try {
-    const result: { [key: string]: any } = await api.post('system/setting/ScrapingSwitchs', ScrapingPolicies.value)
+    const payload = Object.fromEntries(
+      Array.from(validScrapingKeys).map(key => [key, normalizeScrapingPolicyValue(ScrapingPolicies.value[key])]),
+    )
+    const result: { [key: string]: any } = await api.post('system/setting/ScrapingSwitchs', payload)
     if (result.success) {
       return true
     } else {

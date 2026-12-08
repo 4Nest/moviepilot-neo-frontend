@@ -307,4 +307,71 @@ describe('AccountSettingSystem 高级设置双栏面板', () => {
       }),
     ])
   })
+
+  it('加载包含 v3 music_* 与不兼容策略的 ScrapingSwitchs 时自动过滤并规范化，保存不回写脏键', async () => {
+    mocks.apiGet.mockImplementation((endpoint: string) => {
+      if (endpoint === 'system/setting/Downloaders') return Promise.resolve({ data: { value: [] } })
+      if (endpoint === 'system/setting/MediaServers') return Promise.resolve({ data: { value: [] } })
+      if (endpoint === 'system/setting/ScrapingSwitchs') {
+        return Promise.resolve({
+          success: true,
+          data: {
+            value: {
+              movie_nfo: 'overwrite',
+              movie_poster: 'upgrade',
+              tv_nfo: false,
+              episode_thumb: '仅缺失',
+              music_nfo: 'missingOnly',
+              music_poster: 'missingOnly',
+              music_lyrics: 'upgrade',
+            },
+          },
+        })
+      }
+      if (endpoint === 'system/env') {
+        return Promise.resolve({
+          success: true,
+          data: {
+            DB_TYPE: 'sqlite',
+            GLOBAL_IMAGE_CACHE: false,
+            RECOGNIZE_SOURCE: 'douban',
+            RUST_ACCEL_AVAILABLE: true,
+            RUST_ACCEL: false,
+          },
+        })
+      }
+      return Promise.resolve({ success: true, data: {} })
+    })
+
+    await renderWithProviders(AccountSettingSystem, {
+      global: {
+        stubs: {
+          VDialogCloseBtn: {
+            emits: ['click'],
+            template: '<button type="button" aria-label="关闭" @click="$emit(`click`)" />',
+          },
+        },
+      },
+    })
+
+    await waitFor(() => expect(mocks.apiGet).toHaveBeenCalledWith('system/setting/ScrapingSwitchs'))
+    await fireEvent.click(screen.getByRole('button', { name: /高级设置/ }))
+    const dialog = await screen.findByRole('dialog')
+    await fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
+
+    await waitFor(() => {
+      expect(mocks.apiPost).toHaveBeenCalledWith('system/setting/ScrapingSwitchs', expect.any(Object))
+    })
+
+    const scrapingCall = mocks.apiPost.mock.calls.find(call => call[0] === 'system/setting/ScrapingSwitchs')
+    expect(scrapingCall).toBeDefined()
+    const submitted = scrapingCall![1] as Record<string, string>
+    expect(submitted).not.toHaveProperty('music_nfo')
+    expect(submitted).not.toHaveProperty('music_poster')
+    expect(submitted).not.toHaveProperty('music_lyrics')
+    expect(submitted.movie_nfo).toBe('overwrite')
+    expect(submitted.movie_poster).toBe('missingOnly')
+    expect(submitted.tv_nfo).toBe('skip')
+    expect(submitted.episode_thumb).toBe('missingOnly')
+  })
 })
